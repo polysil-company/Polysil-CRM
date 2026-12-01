@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-139 changes, newest first. Each title opens its entry.
+140 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
 | 2026-11-28 | [The subsidy shows no figures left from other inputs](changelog/entries/2026-11-28--fix--SUBS-019--the-subsidy-shows-no-figures-left-from-other-inputs.md) | `fix` | `SUBS-019` `SUBS-002` `SUBS-004` `QUOT-014` |
 | 2026-11-17 | [An item over the ₹10 crore ceiling says so in rupees, with no old figures beside it](changelog/entries/2026-11-17--fix--QUOT-017--an-item-over-the-10-crore-ceiling-says-so-in-rupees-with-no.md) | `fix` | `QUOT-017` `QUOT-004` `SO-005` |
 | 2026-11-13 | [Installation and fittings charges, the industrial approval ladder, and Polysil Sarthi](changelog/entries/2026-11-13--feature--QUOT-016--installation-and-fittings-charges-the-industrial-approval.md) | `feature` | `QUOT-016` `APPR-003` `APP-013` `QUOT-015` |
@@ -150,6 +151,41 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 1 December 2026
+
+### A walkthrough of the full release, screen by screen
+
+`docs` · `APP-001` · Claude · [entry](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md)
+
+#### Before
+
+`Docs/Demo-Guide.md` (10 Oct) and `Docs/Client-Feature-Walkthrough.md` (22 Oct) describe the app before the full release of 23 Nov. Nothing in plain words covered every screen production now shows, grouped as the menu is, for the team preparing the client's walkthrough.
+
+#### Now
+
+`Docs/Full-Release-Walkthrough.md`, for the team preparing a client walkthrough:
+
+- **Before the demo:** a checklist, and a suggested 45–60 minute order with the login for each step.
+- **Getting around:** the menu, Ctrl + K, the bell, downloads, documents and the Android app.
+- **Who sees what:** the sixteen roles.
+- **Every screen in the menu,** section by section: where it is, its tabs, and what can be done there, with the buttons' names.
+- **The pages outside the app:** the enquiry form, the quotation link, the dealer application and the farmers' portal.
+- **What a dealer sees.**
+- **Four flows from start to end:** enquiry to cash, Gujarat subsidy, complaint to refund, and recruiting a dealer.
+- **Known gaps,** with the Gujarat subsidy tables that production's deploy doesn't load.
+
+#### Discussion
+
+Written from `Docs/Tested-Features.md`, the menu in `navigation.ts` and the deploy script's `RELEASED_NAV`. It describes what the code releases; it was not walked through on production. The older guides are left as they are: they record the earlier demos.
+
+#### Files changed
+
+- `Docs/Full-Release-Walkthrough.md` — new.
+
+#### Tests
+
+None: documentation only.
 
 ## 28 November 2026
 
