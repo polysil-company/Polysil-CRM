@@ -28,7 +28,13 @@ describe("[APP-004] mock handler sets", () => {
     }
   });
 
-  it("mocks nothing in partial mode now that every screen is connected", () => {
-    expect(unbuiltHandlers).toEqual([]);
+  it("mocks only a partner's own stock and invoices in partial mode, until BE-046 ships", () => {
+    const unbuilt = paths(unbuiltHandlers);
+    expect(unbuilt.length).toBeGreaterThan(0);
+    for (const path of unbuilt) {
+      expect(path.includes("/partner-stock") || path.includes("/partner-invoices"), path).toBe(
+        true,
+      );
+    }
   });
 });

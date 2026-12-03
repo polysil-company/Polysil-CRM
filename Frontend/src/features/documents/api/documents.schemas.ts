@@ -13,6 +13,8 @@ export const RECORD_TYPES = [
   "dispatch",
   "payment",
   "dealer_application",
+  // CHNL-011 · the file of a partner's own invoice (BE-046)
+  "partner_invoice",
 ] as const;
 export type RecordType = (typeof RECORD_TYPES)[number];
 

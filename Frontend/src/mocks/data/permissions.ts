@@ -56,6 +56,9 @@ function fieldStaff(scope: Scope): MockModulePermission[] {
     grant("tracking", ["view", "create"], scope),
     grant("tasks", ["view", "create", "edit"], scope),
     grant("partners", ["view"], scope),
+    // CHNL-009 … CHNL-011 (BE-046): staff covering a partner read its stock and invoices.
+    grant("partner_stock", ["view"], scope),
+    grant("partner_invoices", ["view"], scope),
     // Officers see their own targets; managers set them for their team (migration 035).
     grant("targets", ["view"], scope),
     // RBAC.md §6.1: rewards V:own for a field officer, V:org for managers.
@@ -113,6 +116,10 @@ function channelPartner(role: "distributor" | "dealer" | "sub_dealer"): MockModu
     grant("rewards", ["view", "create"], "partner_subtree"),
     // RBAC.md §6.3: their own tasks, completed, while `tasks_for_dealers` is on (FS-037).
     grant("tasks", ["view", "edit"], "own"),
+    // CHNL-009 … CHNL-011 (Q51, 3 Dec): its own stock and invoices; a distributor also reads
+    // its dealers'. Only the partner's own users write its books (the backend checks).
+    grant("partner_stock", ["view", "create"], "partner_subtree"),
+    grant("partner_invoices", ["view", "create"], "partner_subtree"),
     SCHEMES_VIEW,
     ...CATALOGUE_VIEW,
   ];
