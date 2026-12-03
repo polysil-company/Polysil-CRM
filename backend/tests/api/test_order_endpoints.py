@@ -154,6 +154,8 @@ async def shop(sessions: Callable[[], AsyncSession]) -> AsyncIterator[Shop]:
             f"DELETE FROM approval_request WHERE entity_id IN {quotations}",
             # FS-023: a dispatch line moves stock; the movement points at it
             f"DELETE FROM stock_movement WHERE dispatch_line_id IN (SELECT dl.id FROM dispatch_line dl JOIN dispatch d ON d.id = dl.dispatch_id WHERE d.sales_order_id IN {orders})",
+            # FS-092: a partner's order fills its stock; the receipts point at the lines
+            f"DELETE FROM partner_stock_movement WHERE sales_order_id IN {orders}",
             f"DELETE FROM dispatch WHERE sales_order_id IN {orders}",
             f"DELETE FROM activity_event WHERE entity_id IN {orders}",
             "DELETE FROM sales_order WHERE territory_id = CAST(:d AS uuid)",
