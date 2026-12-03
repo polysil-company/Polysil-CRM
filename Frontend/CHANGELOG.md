@@ -196,6 +196,7 @@ The client answered Q51 on 3 Dec: a partner keeps only its own books. It records
 - `src/features/documents/` — the `partner_invoice` record type and its label.
 - `src/lib/auth/permissions.ts` — the `partner_stock` and `partner_invoices` modules.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md` — CHNL-009, CHNL-010 and CHNL-011.
+- `src/mocks/handlers/index.test.ts` — partial mode now mocks only this module.
 - `src/mocks/` — the partner books seed, their handlers on `unbuiltHandlers`, invoices in the documents mock, and the grants: partners view and create on their subtree, staff who see partners view.
 - `../docs/Backend-Tasks.md` — BE-046.
 - `Docs/Open-Questions.md` — Q51 answered.
@@ -228,6 +229,8 @@ The client answered Q51 on 3 Dec: a partner keeps only its own books. It records
 - `[CHNL-009] PartnerBooksCard`:
   - staff read only;
   - hidden from Dispatch.
+
+`src/mocks/handlers/index.test.ts`: `[APP-004] mock handler sets` used to require that partial mode mocks nothing. It now requires that partial mode mocks only the `/partner-stock` and `/partner-invoices` endpoints, until BE-046 ships. Every connected module still goes to the real API.
 
 By hand: run `npm run dev`, switch the role to Dealer, and open My stock and My invoices.
 
