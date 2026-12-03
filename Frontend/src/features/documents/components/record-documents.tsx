@@ -79,6 +79,7 @@ const RECORD_TYPE_LABELS: Readonly<Record<RecordType, string>> = {
   dispatch: "Dispatch",
   payment: "Payment",
   dealer_application: "Dealer application",
+  partner_invoice: "Invoice",
 };
 
 export interface RecordDocumentsProps {

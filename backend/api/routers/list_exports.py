@@ -27,6 +27,7 @@ from api.routers import (
     dealer_applications,
     holidays,
     masters,
+    partner_stock,
     payments,
     pricing,
     products,
@@ -125,6 +126,13 @@ add_export(stock.router, "", stem="stock", title="Stock", columns=exports.STOCK,
            what="stock balances", once=True)
 add_export(stock.router, "/movements", stem="stock-movements", title="Stock movements",
            columns=exports.STOCK_MOVEMENTS, what="stock movements")
+add_export(partner_stock.stock, "", stem="partner-stock", title="Partner stock",
+           columns=exports.PARTNER_STOCK, what="a partner's stock", once=True)
+add_export(partner_stock.stock, "/movements", stem="partner-stock-movements",
+           title="Partner stock movements", columns=exports.PARTNER_STOCK_MOVEMENTS,
+           what="a partner's stock movements")
+add_export(partner_stock.invoices, "", stem="partner-invoices", title="Partner invoices",
+           columns=exports.PARTNER_INVOICES, what="a partner's invoices")
 add_export(stock.warehouses, "", stem="warehouses", title="Warehouses", columns=exports.WAREHOUSES,
            what="the warehouses", once=True)
 add_export(payments.router, "", stem="payments", title="Payments", columns=exports.PAYMENTS,

@@ -142,6 +142,14 @@ in the same shape. Never renumber or reuse a number.
 
 - [x] **BE-044** · Raise the ₹10 crore ceiling on one line and on a document · QUOT-004, QUOT-017, SO-005 · high
 
+**From the client's report of 28 Nov**: a GGRC drip quotation's items, installation and sump are typed, not taken from the price list
+
+- [ ] **BE-045** · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area · SUBS-002, SUBS-004, QUOT-014 · high · **with decisions**
+
+**From the client's decision of 3 Dec**: dealers keep their own stock and invoices (Q51)
+
+- [x] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high
+
 ---
 
 ## Details
@@ -931,3 +939,134 @@ in the same shape. Never renumber or reuse a number.
   - No pricing migration: the columns already held it. Migration 091 caps order reward points, which could overflow on a very large order and stop the dispatch.
   - Both figures are our assumption (client question 44.1).
 - **Frontend meanwhile (QUOT-017):** a refused line clears its old figures and says its value and the ceiling in rupees. A refused document says so above the totals.
+
+### BE-045 · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area
+
+- **Status:** ⬜ Open · **with decisions** (below)
+- **Asked:** 28 Nov 2026 · SUBS-002, SUBS-004, QUOT-014 · the client's screenshot of *Start a subsidy application* (GGRC, Drip, POL/GJ/2026-27/00015)
+- **What the client said:**
+  - "Product and price not linked."
+  - "Installation rate from the price list, with auto multiplication by the crop group's area."
+  - "Sump auto-selected from the price list."
+  - "GGRC > Drip / Mini Sprinkler quotation > in the field unit, secondary transportation and PVC/HDPE fitting rates come from the price list, but the quantity is automatic from the crop group's area."
+  - "No product and rate, so checking is pending."
+- **What happens today:**
+  - `POST /subsidy/calculate`, the application's create and `PUT /quotations/{id}/subsidy` take each field-unit and head-unit `Line` as typed: `description`, `uom`, `rate`, `qty`.
+  - `product_id` is optional and only checks the block and subsidy eligibility. The rate always comes from the request.
+  - `installation_rate_per_ha` and `sump.rate_per_ha` are typed rupees.
+  - `backend/api/schemas/subsidy.py` says why: "GAP-080: keyed on the description and carrying its own rate, because there is no product master with item codes yet. When module F lands, this becomes a `product_id` and the rate comes from the price list in force." Module F has landed.
+- **What is asked:**
+  1. **Lines from the price list:** a `Line` with `product_id` takes its description, unit and rate from the **subsidised** price list in force (FS-061 `sales_type: subsidised`), the way a quotation's lines do, with the preview's ids and `rate_changed`. The typed rate stays only for a line with no product, if the client still wants that (decision 3).
+  2. **Per-hectare items:** installation, sump, secondary transportation and PVC/HDPE fittings become price-list products priced per hectare. The backend fills their quantity from the area (decision 1). Installation replaces `installation_rate_per_ha`, and the sump `sump.rate_per_ha`. The calculation, the application and the quotation's subsidy all use the same figures.
+  3. **Sump selection:** pick the sump automatically by the rule the client gives (decision 2).
+  4. **The data:** the product master has no real prices (`load_product_master.py` loads stand-ins, GAP-089). A subsidised price list needs the GGRC rates, including the four per-hectare items. Say who loads it and from which file.
+- **Decisions needed (from the client, through the user):**
+  1. **Area:** is "crop group area" the **group's total area** (`group_total_area`, e.g. 4.00 Ha) or **each crop block's area** (e.g. 1.61 Ha)?
+  2. **Sump:** what is the selection rule? By area range, by system, or one sump item?
+  3. **Rates:** may a designer still change a price-list rate by hand on a subsidy quotation, or is it locked?
+- **Why:** the designer can't cost a GGRC quotation without the rates, so the subsidy shows only what was typed (on 28 Nov, ₹1,000 of farmer education).
+- **Done when:**
+  - a field-unit or head-unit line priced from the subsidised list, and the four per-hectare items with their area quantity, calculate, save and print;
+  - the request and response shapes are in `subsidy.md`, `subsidy-applications.md` and `quotations.md`.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then (plan item 52, waiting on this):**
+  - a product search in each field-unit and head-unit row, filling the unit and rate;
+  - automatic rows for the per-hectare items, showing their quantity from the area;
+  - no rate typed for a priced item.
+
+### BE-046 · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded
+
+- **Status:** ✅ Done
+- **Asked:** 3 Dec 2026 · CHNL-009, CHNL-010, CHNL-011 · the client's answer to Q51 (`Frontend/Docs/Open-Questions.md`), ISS-026
+- **The client decided (3 Dec, through the user):**
+  - Each distributor, dealer and sub-dealer keeps **only its own** stock and invoices in the app.
+  - **Recording only.** Stock is a count of movements by product. Invoices are files with a few details. No valued stock, no GST invoicing: that stays with the ERP.
+  - **Stock in is automatic.** What Polysil dispatches on an order placed through the partner (`sales_orders.partner_id`) comes into its stock by itself. The partner types in only what goes out ("sold or used") and corrections.
+  - **Who sees it:**
+    - the partner's own users;
+    - a distributor, for the dealers under it (read only);
+    - Polysil staff who see the partner (`partners` view scope), read only.
+  - **Invoices carry details:** the number, the date, the amount, the buyer, and the file.
+- **What is asked:**
+  1. **Two modules for the permission matrix.**
+     - `partner_stock`: **view** for every partner role (`partner_subtree`) and for staff roles that view partners (their partner scope); **create** for distributor, dealer and sub-dealer only.
+     - `partner_invoices`: the same grants.
+
+     Admin reads both. Staff never record: a partner's books are the partner's.
+  2. **Stock movements.** One table, a signed quantity per product per partner. Kinds:
+     - `receipt`: Polysil's dispatch, written by the dispatch itself, positive;
+     - `receipt_void`: that dispatch voided, the same quantity negative;
+     - `sale`: typed in by the partner, negative;
+     - `adjustment`: typed in by the partner, either sign, not 0. An opening balance is an adjustment referenced "Opening".
+
+     A dispatch on an order with a `partner_id` writes one `receipt` row per line, in the partner's stock. Voiding it writes `receipt_void`. An order without a partner (a direct sale) writes nothing. The ledger rows carry the dispatch and order numbers.
+  3. **`GET /partner-stock`** (CHNL-009) `?partner_id=&product_id=&limit=&cursor=`. One row per product the partner has ever held:
+     ```json
+     { "data": [{ "partner": {"id": "…", "name": "Shah Agro Traders"},
+                  "product": {"id": "…", "code": "DL-16", "name": "Drip lateral 16 mm"},
+                  "on_hand": "1250", "uom": "MTR",
+                  "last_movement_at": "2026-12-01T10:00:00+05:30" }],
+       "meta": {"limit": 50, "next_cursor": null} }
+     ```
+     - `partner_id` is required for staff. A partner user may leave it out, which means its own.
+     - A partner outside the caller's scope gives `404`.
+  4. **`GET /partner-stock/movements`** (CHNL-009) `?partner_id=&product_id=&kind=&limit=&cursor=`, newest first. Each row:
+     - `id`, `partner`, `product`, `qty` (signed decimal string), `kind`;
+     - `reference`, `note`, `dispatch_no`, `order` (the order number);
+     - `created_by` (`{id, full_name}`, null for the system), `created_at`.
+  5. **`POST /partner-stock/movements`** (CHNL-010), with an `Idempotency-Key`, the partner's own users only:
+     ```json
+     { "kind": "sale", "reference": "INV-221", "note": "Sold to Ramesh Patel",
+       "lines": [{ "product_id": "…", "qty": "250" }] }
+     ```
+     - `kind`: `sale` or `adjustment`.
+     - For a `sale`, `qty` is how many went out, more than 0; the movement is stored negative.
+     - For an `adjustment`, `qty` is signed and not 0.
+     - 1 to 30 lines, each product once. Up to 3 decimals, and none for a whole-unit product: `422 qty_precision` on `lines.N.qty`.
+     - Answers `201` with `{"data": {"movements": [{id, product_id, qty, on_hand_after}]}}`.
+     - Refusals:
+       - `409 negative_stock`, naming the line: stock may not go below zero;
+       - `409 product_inactive`;
+       - `403` for staff and for a distributor writing a dealer's stock.
+  6. **Invoices** (CHNL-011): a `partner_invoice` record.
+     - Fields: `invoice_no`, `invoice_date`, `amount` (rupees, GST included), `buyer_name`, `buyer_mobile` (optional), `note` (optional).
+     - **The file goes through `POST /documents`** with `record_type=partner_invoice` and `doc_type=invoice`, as on any record. `GET /documents/types?record_type=partner_invoice` offers `invoice` (and `other`). The usual 10 MB and type checks apply.
+     - **`GET /partner-invoices`** `?partner_id=&q=&from=&to=&include_voided=&limit=&cursor=`. Newest invoice date first. `q` searches the number, the buyer's name and the mobile. Each row:
+       - its fields;
+       - `partner`, `status` (`active` or `voided`), `void_reason`;
+       - `file`: the first `invoice` document's `{id, filename, content_type}`, or null;
+       - `created_by`, `created_at`.
+     - **`POST /partner-invoices`**, the partner's own users only.
+       - Refusals: `409 invoice_no_taken` on `invoice_no` (the same number already active for this partner, ignoring case); `422` for a date after today or an amount of 0 or less.
+       - Answers `201` with the row.
+     - **`POST /partner-invoices/{id}/void`** `{"reason": "…"}` (1 to 300 characters), the partner's own users only. The invoice stays on record, marked voided. A second void gives `409 already_voided`.
+  7. **Downloads** (FS-081 shape):
+     - `GET /partner-stock/export`, `GET /partner-stock/movements/export` and `GET /partner-invoices/export`;
+     - each takes the list's filters and `format=xlsx|csv`.
+  8. **The menu.** Add `dealer-stock` and `dealer-invoices` to `RELEASED_NAV` in `backend/scripts/deploy_staging.py` once this is on the box (APP-007). Until then the screens stay out of the client's menu.
+- **Why:** the client's DMS list asks for "Inventory Add" and "Invoices of Dealer", and dealers today keep these on paper. Taking stock in from our own dispatches keeps their figures matched to what we sent.
+- **Done when:**
+  - a dispatch on a dealer's order shows in that dealer's stock, and voiding it takes it back out;
+  - a dealer records a sale and a correction, and is refused below zero;
+  - a dealer adds an invoice with its file, finds it and voids it;
+  - its distributor and the staff who see it read both, and record nothing;
+  - the shapes are in `backend/docs/api/partner-stock.md` and `partner-invoices.md`.
+- **Done in:** branch `fix/be-046-partner-stock` (FS-092, migration 093)
+- **Backend notes:**
+  - **Read `backend/docs/handover/dealer-stock-and-invoices.md`.** It lists the eight places the backend differs from this ask. The ones your screens must handle:
+    - a `sale` is sent positive, and every `qty` read back is signed (a sale of 250 reads `"-250"`);
+    - `product_inactive` comes only when stock goes in; a switched-off product can still be sold off;
+    - a quantity of 0, or a negative sale, is `422 validation_error` on `lines.N.qty`;
+    - after a `409`, retry with a new `Idempotency-Key`: the same key replays the refusal;
+    - staff send `partner_id` on all three lists and exports, or get `422`.
+  - **One API doc.** Both modules are in `backend/docs/api/partner-stock.md`; there is no separate `partner-invoices.md`.
+  - **Which dispatches fill a dealer's stock.** Only a commercial or industrial order the dealer bought (`partner_id` set, no `lead_id`). A farmer's order naming the dealer, a replacement, a sample and an export add nothing. This is our assumption, sent to the client as question 46.1.
+  - **No backfill.** Past dispatches are not added. Each partner types its opening balance once, as an `adjustment` referenced "Opening".
+  - **Menu.** `dealer-stock` and `dealer-invoices` are in `RELEASED_NAV`. They reach the client's menu when this is deployed.
+- **Frontend then:** already built to this shape on the mock (CHNL-009 to CHNL-011, `Frontend/src/features/partner-stock/`):
+  - **My stock** and **My invoices** for partner users;
+  - a **Stock and invoices** card on a partner's page.
+
+  It is connected when the endpoints land. Tell us of any difference in names or codes.
+

@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PartnerBooksCard } from "@/features/partner-stock/components/partner-books-card";
 import { useSetPartnerOpen } from "@/features/partners/api/partners.mutations";
 import { partnerDetailQueryOptions } from "@/features/partners/api/partners.queries";
 import type { Partner } from "@/features/partners/api/partners.schemas";
@@ -310,6 +311,8 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
       </div>
 
       {seesPayments ? <PartnerLedgerCard partnerId={partner.id} /> : null}
+
+      <PartnerBooksCard partnerId={partner.id} />
 
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent size="sm">

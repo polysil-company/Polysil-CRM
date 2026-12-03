@@ -1,10 +1,10 @@
 """Half one of the parity suite: the permission matrix (FS-002 5.5).
 
-22 modules x 16 roles x 5 actions = 1,760 cells, enumerated from RBAC.md section
+24 modules x 16 roles x 5 actions = 1,920 cells, enumerated from RBAC.md section
 6 by the seed generator and never from what happens to be seeded. For each cell
 both layers must agree with the document: app_has_permission() is true exactly
 where the matrix has a cell, app_scope() is the cell's scope, and require()
-raises 403 where it is blank. the rest of the 1,760 are blank; those are the
+raises 403 where it is blank. the rest of the 1,920 are blank; those are the
 assertions that matter (FS-002 9.3 A-1).
 
 The matrix rows are written inside the rolled-back transaction, over whatever the
@@ -43,9 +43,9 @@ def test_the_matrix_is_sixteen_by_twenty_two_by_five() -> None:
     """ISS-031: 1,600, not 1,440; FS-021 adds `tracking`, FS-025 `targets`. The generator enumerates
     rather than hard-codes, so this is the one place the count is asserted."""
     assert len(ROLES) == 16
-    assert len(MODULES) == 22
+    assert len(MODULES) == 24
     assert len(ACTIONS) == 5
-    assert len(GRANTED) + len(DENIED) == 1760
+    assert len(GRANTED) + len(DENIED) == 1920
     assert "tracking" in MODULES
 
 
@@ -105,7 +105,7 @@ async def _claim(db: AsyncSession, user_id: str) -> None:
 
 async def test_the_database_answers_every_cell_from_the_matrix(
         db: AsyncSession, matrix: dict[str, str]) -> None:
-    """All 1,760, one statement per role, as app_role. A cell the document leaves
+    """All 1,920, one statement per role, as app_role. A cell the document leaves
     blank must be false, and app_scope() must be the view row's scope or NULL."""
     await enter_role(db, "app_role")
     wrong: list[tuple[str, str, str, object, object]] = []
@@ -122,7 +122,7 @@ async def test_the_database_answers_every_cell_from_the_matrix(
             expected_scope = GRANTED.get((role, module, "view"))
             if allowed != expected or scope != expected_scope:
                 wrong.append((role, module, action, allowed, scope))
-    assert checked == 1760
+    assert checked == 1920
     assert not wrong, f"{len(wrong)} cells disagree with RBAC.md: {wrong[:10]}"
 
 
@@ -130,7 +130,7 @@ async def test_require_answers_403_exactly_where_the_cell_is_blank(
         db: AsyncSession, matrix: dict[str, str]) -> None:
     """The service gate. require() asks app_has_permission() inside the same
     transaction, so one granted and one blank cell per role is the assertion that
-    it reads the same row the policies read; the full 1,760 are the test above."""
+    it reads the same row the policies read; the full 1,920 are the test above."""
     await enter_role(db, "app_role")
     for role, user in matrix.items():
         await _claim(db, user)

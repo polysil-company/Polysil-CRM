@@ -27,6 +27,9 @@ shop = endpoints.shop
 Shop = endpoints.Shop
 Sessions = Callable[[], AsyncSession]
 
+# filled with the shop's dealer when the test runs
+PARTNER = "<the shop's dealer>"
+
 # every new export, with filters that keep it small on a shared database
 NEW: dict[str, dict[str, Any]] = {
     "products": {"q": "zz no such product"}, "tax-rates": {"hsn_code": "00000000"},
@@ -38,6 +41,9 @@ NEW: dict[str, dict[str, Any]] = {
     "scheme-entitlements": {}, "rewards/ledger": {}, "rewards/gift-redemptions": {},
     "reward-rules": {}, "gifts": {}, "subsidy-schemes": {}, "holidays": {"year": "2026"},
     "seller-gstins": {}, "ratings": {"max_score": "1"},
+    # FS-092: staff name the partner
+    "partner-stock": {"partner_id": PARTNER}, "partner-stock/movements": {"partner_id": PARTNER},
+    "partner-invoices": {"partner_id": PARTNER},
 }
 
 
@@ -50,6 +56,7 @@ async def test_every_new_export_answers_excel_and_csv(client: httpx.AsyncClient,
     await s.close()
     paths = {**NEW, f"price-lists/{list_id}/items": {"q": "zz none"}}
     for path, params in paths.items():
+        params = {k: shop.partner if v == PARTNER else v for k, v in params.items()}
         base._rows(await client.get(f"{V1}/{path}/export", headers=h, params=params))
         base._csv(await client.get(f"{V1}/{path}/export", headers=h, params={**params, "format": "csv"}))
         r = await client.get(f"{V1}/{path}/export", headers=h, params={**params, "format": "pdf"})

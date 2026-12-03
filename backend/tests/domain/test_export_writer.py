@@ -144,7 +144,7 @@ def test_every_column_path_names_a_field_of_its_list_item() -> None:
 
     # FS-081: the 24 lists registered by add_export, item model read from the route
     from api.routers.list_exports import REGISTERED
-    assert len(REGISTERED) == 24
+    assert len(REGISTERED) == 27  # FS-092 adds three
     for route, cols in REGISTERED:
         data = route.response_model.model_fields["data"].annotation
         item = getattr(data, "__args__", (data,))[0]

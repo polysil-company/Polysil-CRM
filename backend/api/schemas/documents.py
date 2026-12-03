@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from api.schemas.leads import UserRef
 
-RecordType = Literal["lead", "quotation", "sales_order", "dispatch", "payment", "dealer_application"]
+RecordType = Literal["lead", "quotation", "sales_order", "dispatch", "payment", "dealer_application", "partner_invoice"]
 DocType = Literal["purchase_order", "payment_proof", "signed_quotation", "invoice", "delivery_challan",
                   "transport_receipt", "site_photo", "land_record", "subsidy_document", "other",
                   "gst_certificate", "pan_card", "cancelled_cheque", "shop_photo", "shop_licence",
@@ -47,6 +47,8 @@ _GENERAL_DOCS: Final = (*(k for k in DOC_TYPE_LABELS if k not in _DEALER_DOCS), 
 DOC_TYPES_BY_RECORD: Final[dict[str, tuple[str, ...]]] = {
     "lead": _GENERAL_DOCS, "quotation": _GENERAL_DOCS, "sales_order": _GENERAL_DOCS,
     "dispatch": _GENERAL_DOCS, "payment": _GENERAL_DOCS, "dealer_application": _DEALER_DOCS,
+    # FS-092: an invoice takes its file and other papers; enforced on upload
+    "partner_invoice": ("invoice", "other"),
 }
 
 

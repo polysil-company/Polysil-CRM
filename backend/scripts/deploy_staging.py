@@ -58,7 +58,9 @@ RELEASED_NAV = ("dashboard", "messages", "leads", "qr-codes", "quotations", "sal
                 "help", "customers", "ledger", "subsidy", "targets", "complaints", "ratings",
                 "dealer-tasks", "marketing", "campaigns", "schemes", "rewards", "accounts",
                 "receipts", "dealer-commissions", "stock", "complaint-targets",
-                "subsidy-masters", "masters")
+                "subsidy-masters", "masters",
+                # FS-092 (BE-046), the DMS screens
+                "dealer-stock", "dealer-invoices")
 # --source: the code comes from a checkout of the shared repo (its backend/ and
 # Frontend/), the release branch; the client's data files always come from here
 CODE_ROOT = ROOT
@@ -468,12 +470,16 @@ def deploy_prod(env: dict[str, str]) -> None:
 
 def seed_prod(env: dict[str, str]) -> None:
     """Roles, the release-scope permissions, the stand-in thresholds, the states and
-    the first administrator; then the product master. No demo data."""
+    the first administrator; then the product master and the subsidy grids. No demo data."""
     guard(env)
     run_remote(env, compose(env, "run", "--rm", "tools", "python", "scripts/seed_prod.py",
                             profile="tools"))
     run_remote(env, compose(env, "run", "--rm", "tools", "python",
                             "scripts/load_product_master.py", profile="tools"))
+    # the GGRC unit cost and quantity grids and the crop spacings, from data/boq. Without
+    # them the subsidy calculator has nothing to price from (ISS-244). Idempotent.
+    run_remote(env, compose(env, "run", "--rm", "tools", "python",
+                            "scripts/load_subsidy_masters.py", profile="tools"))
     # the company's GST registrations: a quotation or order is priced from one
     run_remote(env, compose(env, "run", "--rm", "tools", "python", "scripts/load_seller_gstins.py",
                             "--csv", "/app/data/masters/seller-gstins.csv", profile="tools"))
