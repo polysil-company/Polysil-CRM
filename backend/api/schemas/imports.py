@@ -7,7 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ImportKind = Literal["partners", "price_list_items", "lines", "products"]
+from api.schemas.leads import UUID_RE
+
+ImportKind = Literal["partners", "price_list_items", "lines", "products", "stock"]
 ImportStatus = Literal["uploaded", "checked", "committed", "discarded"]
 
 
@@ -60,6 +62,38 @@ class ProductImportCounts(BaseModel):
                                          "answers 409 when the catalogue changed meanwhile.")
 
 
+class StockWarehouse(BaseModel):
+    id: str
+    code: str
+    name: str
+
+
+class StockEarlier(BaseModel):
+    at: dt.datetime = Field(description="When the latest receipt with this reference was saved.")
+    by: str | None = Field(description="Who saved it.")
+
+
+class StockImportSummary(BaseModel):
+    """A stock import's good rows, by what saving them does (FS-093)."""
+
+    warehouse: StockWarehouse
+    mode: Literal["add", "count"]
+    reference: str = Field(description="Written on every movement.")
+    as_of: dt.date | None = Field(description="The count date, count mode only.")
+    changes: int = Field(description="Rows that write a movement.")
+    unchanged: int = Field(description="Count rows equal to the stock. Nothing is written for "
+                                       "them, and they are not in the preview. 0 for add.")
+    decreases: int = Field(description="Rows that take stock down.")
+    below_zero: int = Field(description="Add only: rows whose product is below zero in this "
+                                        "warehouse now. A warning goes with it.")
+    earlier: StockEarlier | None = Field(
+        description="Add only: receipts with this reference already exist in this warehouse. "
+                    "Saving again adds them again. A warning goes with it.")
+    fingerprint: str = Field(description="Opaque. Commit compares it with a fresh check, and "
+                                         "answers 409 when a row's product, unit or quantity "
+                                         "changed meanwhile.")
+
+
 class ImportCheck(BaseModel):
     total: int
     ok: int
@@ -80,6 +114,11 @@ class ImportCheck(BaseModel):
                     "`{from, to}`, plus `confirmed: true` when the row only confirms a "
                     "stand-in value) and, on a new row, `near`: an existing product with a "
                     "close name.")
+    stock: StockImportSummary | None = Field(
+        default=None,
+        description="`stock` imports only. The preview then holds the first 20 rows that write "
+                    "a movement, decreases first. Each has `product`, `item_code`, `uom`, `qty` "
+                    "(the sheet's figure), `on_hand` (now), `change` and `after`.")
 
 
 class ImportBatch(BaseModel):
@@ -121,6 +160,23 @@ class ImportOptions(BaseModel):
         default="replace",
         description="price_list_items only. replace: the file becomes the whole list. merge: "
                     "the list keeps its rates for products not in the file.")
+    # FS-093: stock only, and refused on every other kind
+    warehouse_id: str | None = Field(
+        default=None, pattern=UUID_RE,
+        description="stock only, required: the warehouse the sheet is for. One per import.")
+    stock_mode: Literal["add", "count"] | None = Field(
+        default=None,
+        description="stock only, required. add: the sheet lists what came in; each row is a "
+                    "receipt. count: the sheet lists what the warehouse holds; each row whose "
+                    "count differs from the stock is an adjustment.")
+    reference: str | None = Field(
+        default=None, max_length=200,
+        description="stock only. Written on every movement. Blank: \"Import <file name>\".")
+    as_of: dt.date | None = Field(
+        default=None,
+        description="stock count only. The day the count was taken (IST), today or earlier. "
+                    "Each row compares with the stock at the end of that day, so later "
+                    "dispatches and receipts stay. A product adjusted after it is a row error.")
 
 
 class ImportCheckRequest(BaseModel):
@@ -141,9 +197,11 @@ class ImportCommitRequest(BaseModel):
 
 class ImportCommitResult(BaseModel):
     status: ImportStatus
-    created: int = Field(description="Partners or products created, or rates written.")
+    created: int = Field(description="Partners or products created, rates written, or stock "
+                                     "movements written.")
     skipped: int
     updated: int = Field(default=0, description="Products changed. 0 for other kinds.")
     unchanged: int = Field(default=0, description="Product rows that matched the catalogue "
-                                                  "already. 0 for other kinds.")
+                                                  "already, or stock rows that wrote nothing. 0 "
+                                                  "for other kinds.")
     price_list_id: str | None = None

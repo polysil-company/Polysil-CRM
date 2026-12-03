@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from api.domain.imports.cells import key
 
-KINDS = ("partners", "price_list_items", "lines", "products")
+KINDS = ("partners", "price_list_items", "lines", "products", "stock")
 
 
 @dataclass(frozen=True)
@@ -143,6 +143,20 @@ FIELDS: dict[str, tuple[FieldSpec, ...]] = {
                   "Yes or no. No switches the product off; it stays on past documents.",
                   ("active", "isactive", "status", "sold"), example="Yes"),
     ),
+    # FS-093. The quantity's meaning depends on the mode chosen at check.
+    "stock": (
+        *_PRODUCT,
+        FieldSpec("qty", "Quantity", True,
+                  "Add to stock: how many came in, more than 0. Set to the count: how many "
+                  "the warehouse holds, 0 or more. In the product's unit.",
+                  ("qty", "quantity", "qnty", "closingstock", "closingqty", "closing",
+                   "closingbalance", "balance", "onhand", "qtyonhand", "stock", "physicalstock",
+                   "count", "received", "receivedqty", "inward", "inwards", "nos", "units"),
+                  example="250"),
+        FieldSpec("uom", "Unit", False,
+                  "Optional. When given, it must be the product's unit, by code or name.",
+                  ("unit", "uom", "unitofmeasure", "measure", "unitname"), example="NOS."),
+    ),
 }
 
 # At least one of each group must be mapped.
@@ -151,6 +165,7 @@ ONE_OF: dict[str, tuple[tuple[str, ...], ...]] = {
     "price_list_items": (("item_code", "description"),),
     "lines": (("item_code", "description"),),
     "products": (("item_code", "description"),),
+    "stock": (("item_code", "description"),),
 }
 
 
@@ -171,6 +186,8 @@ def header_score(kind: str) -> Callable[[Sequence[str]], int]:
 # FS-067 rule 4a: a remembered rate column is the wrong state's prices on the next list
 # FS-083 EC-3: nor is an MRP column, beside the client's state price columns
 NEVER_REMEMBERED = frozenset({"rate", "mrp"})
+# FS-093: a statement with one quantity column per depot would be guessed wrong
+NEVER_REMEMBERED_BY_KIND: dict[str, frozenset[str]] = {"stock": frozenset({"qty"})}
 
 
 def suggest(kind: str, headers: list[str], remembered: dict[str, str] | None = None, *,
@@ -193,7 +210,8 @@ def suggest(kind: str, headers: list[str], remembered: dict[str, str] | None = N
     by_key: dict[str, int] = {}
     for i, h in enumerate(headers):
         by_key.setdefault(key(h), i)
-    known = {f.key for f in FIELDS[kind]} - NEVER_REMEMBERED
+    known = ({f.key for f in FIELDS[kind]} - NEVER_REMEMBERED
+             - NEVER_REMEMBERED_BY_KIND.get(kind, frozenset()))
     own = {f.key: {key(f.key), key(f.label)} for f in FIELDS[kind]}
     for field_key, header in (remembered or {}).items():
         own_here = field_key in own and any(n in by_key for n in own[field_key])

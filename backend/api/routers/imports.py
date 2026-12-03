@@ -33,13 +33,16 @@ _ERRORS: dict[int | str, dict[str, object]] = {
     400: {"model": ErrorResponse, "description": "`idempotency_key_required` on a write."},
     401: {"model": ErrorResponse, "description": "Not signed in."},
     403: {"model": ErrorResponse, "description": "No permission for this kind of import. Partner, "
-                                                 "price and product imports are staff only."},
+                                                 "price, product and stock imports are staff "
+                                                 "only."},
     404: {"model": ErrorResponse, "description": "No such import, one uploaded by someone else, "
                                                  "or one purged after seven days."},
     409: {"model": ErrorResponse, "description": "`import_wrong_state` (committed, discarded, not "
                                                  "checked, a lines import at commit, or a product "
                                                  "import whose catalogue changed since the "
-                                                 "check); `price_list_published`."},
+                                                 "check, a stock import whose rows changed "
+                                                 "since the check); `price_list_published`; "
+                                                 "`warehouse_inactive` (stock)."},
     413: {"model": ErrorResponse, "description": "`attachment_too_large`: over 10 MB."},
     422: {"model": ErrorResponse, "description": "`import_unreadable` on `fields.file` (also a "
                                                  "header with no rows under it), "
@@ -61,7 +64,8 @@ async def upload(db: DbSession, caller: CallerDep, claims: Claims, idem: IdemKey
     The answer has the column headers, five sample rows, this kind's fields and a
     suggested match for each. Nothing is saved to partners, prices or documents
     until commit. `target_id` is the draft price list, for `price_list_items` only.
-    `products` adds and updates catalogue products (FS-083).
+    `products` adds and updates catalogue products (FS-083). `stock` loads a
+    warehouse's stock (FS-093): the warehouse and the mode are chosen at check.
     Choose `sheet` and `header_row` when the guess is wrong. The defaults are the
     first visible sheet, and the row among the first ten that names the most of this
     kind's fields. A header with no rows under it is refused: the blank template
@@ -102,7 +106,8 @@ async def download_template(kind: Annotated[ImportKind, Query()], db: DbSession,
 
     The same permission as upload. Fetch it with the bearer token as a blob, and
     save it as `partner-import-template.xlsx`, `price-list-template.xlsx`,
-    `order-lines-template.xlsx` or `product-import-template.xlsx`:
+    `order-lines-template.xlsx`, `product-import-template.xlsx` or
+    `stock-import-template.xlsx`:
     `Content-Disposition` is not readable from another origin."""
     data = await service.template(db, caller, kind)
     return Response(content=data, media_type=XLSX,
@@ -125,7 +130,12 @@ async def check_import(batch_id: Id, body: ImportCheckRequest, db: DbSession, ca
     good rows as they will be saved, and warnings about whole columns. For `lines`,
     `lines` holds every good row for the line editor. Run it again with a new
     mapping as often as needed. Saves the mapping, so the next upload of this kind
-    suggests it."""
+    suggests it.
+
+    A `stock` import needs `options.warehouse_id` and `options.stock_mode` (`add`:
+    the sheet lists what came in; `count`: what the warehouse holds), and takes
+    `reference` and, for a count, `as_of`. Other kinds refuse those four. The result
+    gains `stock`: the counts, and the warnings sit in `column_warnings`."""
 
     async def run() -> tuple[int, dict[str, Any]]:
         result = await service.check(db, caller, batch_id, body)
@@ -141,7 +151,7 @@ async def check_import(batch_id: Id, body: ImportCheckRequest, db: DbSession, ca
              responses=_ERRORS)
 async def commit_import(batch_id: Id, body: ImportCommitRequest, db: DbSession,
                         caller: CallerDep, claims: Claims, idem: IdemKey) -> Response:
-    """Step 3: save a checked partner, price or product import. Every row is checked again
+    """Step 3: save a checked partner, price, product or stock import. Every row is checked again
     first, because masters may have changed. All or nothing: with any bad row and
     `skip_invalid` false, nothing is saved (`import_has_errors`, the rows in
     `fields` as `rows[<sheet row>].<field>`). A partner import never creates a
@@ -150,7 +160,14 @@ async def commit_import(batch_id: Id, body: ImportCommitRequest, db: DbSession,
     A product import also returns `updated` and `unchanged`. It answers `409
     import_wrong_state` when the catalogue changed since the check, and `422
     import_has_errors` with `fields.rows` (not a sheet row) when a name or an HSN
-    row clashed at the moment of saving: check again."""
+    row clashed at the moment of saving: check again.
+
+    A stock import writes one movement per row that changes the stock: `created`.
+    `unchanged` counts the count rows equal to the stock. `409 import_wrong_state`
+    when a row's product, unit or quantity changed since the check, including a
+    product switched off, deleted or adjusted after the count date: that is the
+    usual answer to a change. `422 import_has_errors` naming `rows[<sheet row>].qty`
+    comes only when such a change lands during the save itself."""
 
     async def run() -> tuple[int, dict[str, Any]]:
         result = await service.commit(db, caller, batch_id, body)

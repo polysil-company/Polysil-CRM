@@ -29,6 +29,7 @@ from api.authz.predicate import Caller
 from api.db import locks
 from api.domain.imports import fields as import_fields
 from api.domain.imports import products as product_rows
+from api.domain.imports import stock as stock_rows
 from api.domain.imports import template as import_template
 from api.domain.imports.cells import key, name_key, redact
 from api.domain.imports.reader import ImportUnreadableError, SheetRow, read_upload
@@ -46,7 +47,8 @@ from api.domain.imports.rows import (
 )
 from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import imports as sch
-from api.services.clock import today_ist
+from api.services import stock as stock_service
+from api.services.clock import IST, today_ist
 from api.services.pricing import PUBLISHED_LIST, _raw_list
 from api.services.users import _pg_text, _sqlstate
 
@@ -54,7 +56,7 @@ MAX_ERROR_ROWS = 500
 PREVIEW_ROWS = 20
 SAMPLE_ROWS = 5
 MAX_LINES = 200
-STAFF_ONLY = ("partners", "price_list_items", "products")
+STAFF_ONLY = ("partners", "price_list_items", "products", "stock")
 
 
 # ── reading and writing the batch ────────────────────────────────────────────
@@ -99,6 +101,8 @@ PERMISSIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "lines": (("sales_orders", "create"), ("quotations", "create")),
     # FS-083: the same permission as POST and PATCH /products
     "products": (("products", "edit"),),
+    # FS-093: the same permission as POST /stock/movements
+    "stock": (("stock", "create"),),
 }
 
 
@@ -197,6 +201,7 @@ class Evaluation:
     # FS-083 EC-12: the day this evaluation read. At commit it is the commit's own
     # re-check, so the HSN rows open on the day whose rates and guards were checked
     today: dt.date | None = None
+    stock: sch.StockImportSummary | None = None
 
 
 def _empty_columns(rows: Sequence[SheetRow], width: int) -> set[int]:
@@ -413,8 +418,159 @@ def _product_warnings(results: list[RowResult]) -> dict[str, str]:
     return out
 
 
+# ── stock (FS-093) ───────────────────────────────────────────────────────────
+
+STOCK_OPTIONS = ("warehouse_id", "stock_mode", "reference", "as_of")
+
+
+def refuse_stock_options(kind: str, options: sch.ImportOptions) -> None:
+    """The four stock options belong to a stock import only. `mode` belongs to a
+    price import; a stock import ignores it (EC-12)."""
+    if kind == "stock":
+        return
+    bad = {f"options.{f}": "only a stock import takes this"
+           for f in STOCK_OPTIONS if getattr(options, f) is not None}
+    if bad:
+        raise ValidationFailed("Fix the options.", fields=bad)
+
+
+@dataclass
+class StockTarget:
+    warehouse: sch.StockWarehouse
+    mode: stock_rows.Mode
+    reference: str
+    as_of: dt.date | None
+
+    @property
+    def before(self) -> dt.datetime | None:
+        """Rule 10: the end of the count date in IST, as the first moment after it.
+        GAP-612: compared with when movements were recorded, not a business date."""
+        if self.as_of is None:
+            return None
+        return dt.datetime.combine(self.as_of + dt.timedelta(days=1), dt.time(0), tzinfo=IST)
+
+
+async def _stock_target(db: AsyncSession, options: sch.ImportOptions,
+                        file_name: str) -> StockTarget:
+    # GAP-607: one warehouse per import; a several-depot sheet is imported per depot
+    problems = {}
+    if options.warehouse_id is None:
+        problems["options.warehouse_id"] = "required"
+    if options.stock_mode is None:
+        problems["options.stock_mode"] = "required: add or count"
+    if options.as_of is not None:
+        if options.stock_mode == "add":
+            problems["options.as_of"] = "a count date goes with Set to the count only"
+        elif options.as_of > today_ist():
+            problems["options.as_of"] = "today or earlier"
+    if problems or options.stock_mode is None:
+        raise ValidationFailed("Fix the options.", fields=problems)
+    w = (await db.execute(text(
+        "SELECT id::text, code::text, name, is_active FROM warehouse WHERE id = CAST(:w AS uuid)"),
+        {"w": options.warehouse_id})).one_or_none()
+    if w is None:
+        raise ValidationFailed("No such warehouse.",
+                               fields={"options.warehouse_id": "no such warehouse"})
+    if not w.is_active:
+        raise ConflictError("The warehouse is inactive.", code="warehouse_inactive",
+                            fields={"options.warehouse_id": "inactive"})
+    # EC-13: blank is absent; the default fits stock_movement.reference (200)
+    reference = (options.reference or "").strip() or f"Import {file_name}"[:200]
+    return StockTarget(warehouse=sch.StockWarehouse(id=w.id, code=w.code, name=w.name),
+                       mode=options.stock_mode, reference=reference, as_of=options.as_of)
+
+
+async def _stock_sums(db: AsyncSession, warehouse_id: str, products: list[str],
+                      before: dt.datetime | None = None) -> dict[str, Decimal]:
+    """EC-15: one grouped read for every product in the file, not one per row."""
+    found = (await db.execute(text(
+        "SELECT product_id::text, sum(qty) FROM stock_movement "
+        "WHERE warehouse_id = CAST(:w AS uuid) AND product_id = ANY(CAST(:p AS uuid[])) "
+        "  AND (CAST(:b AS timestamptz) IS NULL OR created_at < CAST(:b AS timestamptz)) "
+        "GROUP BY product_id"), {"w": warehouse_id, "p": products, "b": before})).all()
+    return {r[0]: Decimal(r[1]) for r in found}
+
+
+async def _evaluate_stock(db: AsyncSession, rows: list[SheetRow], mapping: dict[str, int],
+                          options: sch.ImportOptions, headers: Sequence[str],
+                          file_name: str) -> Evaluation:
+    target = await _stock_target(db, options, file_name)
+    found = (await db.execute(text(
+        "SELECT p.id::text, p.description::text, p.item_code::text, p.is_active, u.code::text, "
+        "       u.decimals, p.pack_multiple "
+        "FROM product p JOIN uom u ON u.id = p.uom_id WHERE p.deleted_at IS NULL"))).all()
+    refs = [ProductRef(id=r[0], description=r[1], item_code=r[2], is_active=r[3], uom_code=r[4],
+                       uom_decimals=int(r[5]), pack_multiple=None) for r in found]
+    units: dict[str, str] = {}
+    uoms = (await db.execute(text(
+        "SELECT code::text, name FROM uom WHERE deleted_at IS NULL ORDER BY code"))).all()
+    for r in uoms:   # a code wins over another unit's name
+        units.setdefault(key(r[0]), r[0])
+    for r in uoms:
+        units.setdefault(key(r[1]), r[0])
+    results = stock_rows.parse_stock(rows, mapping, ProductLookups.build(refs), units, target.mode)
+    products = sorted({r.values["product_id"] for r in results if r.ok})
+    wid = target.warehouse.id
+    now = await _stock_sums(db, wid, products)
+    base = adjusted = None
+    if target.before is not None:
+        base = await _stock_sums(db, wid, products, target.before)
+        adjusted = {r[0]: r[1].astimezone(IST).date().isoformat() for r in (await db.execute(text(
+            "SELECT product_id::text, max(created_at) FROM stock_movement "
+            "WHERE warehouse_id = CAST(:w AS uuid) AND product_id = ANY(CAST(:p AS uuid[])) "
+            "  AND kind = 'adjustment' AND created_at >= CAST(:b AS timestamptz) "
+            "GROUP BY product_id"), {"w": wid, "p": products, "b": target.before})).all()}
+    stock_rows.finish_stock(results, mode=target.mode, now=now,
+                            active={r.id: r.is_active for r in refs}, base=base,
+                            adjusted=adjusted)
+
+    warnings = _column_warnings(rows, mapping)
+    by_name = sum(1 for r in results if r.ok and r.notes.get("item_code"))
+    if by_name:
+        warnings.setdefault("item_code", f"{by_name} item code{'s are' if by_name > 1 else ' is'} "
+                                         f"not in the catalogue; matched by description.")
+    qty_notes = []
+    if "qty" in mapping and mapping["qty"] < len(headers):
+        said = stock_rows.header_warning(target.mode, str(headers[mapping["qty"]]))
+        if said:
+            qty_notes.append(said)
+    c = stock_rows.counts(results, target.mode)
+    if c["below_zero"]:
+        # EC-2: dispatches have run with no stock loaded
+        qty_notes.append(f"{c['below_zero']} product{'s are' if c['below_zero'] > 1 else ' is'} "
+                         f"below zero here. If this sheet is what the warehouse holds, use Set "
+                         f"to the count.")
+    if qty_notes:
+        warnings.setdefault("qty", " ".join(qty_notes))
+    earlier = None
+    if target.mode == "add":
+        # EC-4: the same GRN twice. The ledger lasts; batches are purged after a week
+        hit = (await db.execute(text(
+            "SELECT m.created_at, u.full_name FROM stock_movement m "
+            "LEFT JOIN app_user u ON u.id = m.created_by "
+            "WHERE m.warehouse_id = CAST(:w AS uuid) AND m.kind = 'receipt' AND m.reference = :r "
+            "ORDER BY m.created_at DESC LIMIT 1"), {"w": wid, "r": target.reference})).first()
+        if hit is not None:
+            earlier = sch.StockEarlier(at=hit[0], by=hit[1])
+            warnings.setdefault("reference", (
+                f"Receipts with this reference were saved on "
+                f"{hit[0].astimezone(IST):%d %b %Y}{' by ' + hit[1] if hit[1] else ''}. Saving "
+                f"again adds them again."))
+    else:
+        warnings.setdefault("description", "Products not in this file keep their stock.")
+    summary = sch.StockImportSummary(
+        warehouse=target.warehouse, mode=target.mode, reference=target.reference,
+        as_of=target.as_of, earlier=earlier, fingerprint=stock_rows.fingerprint(results), **c)
+    return Evaluation(results, warnings, stock=summary)
+
+
 async def _evaluate(db: AsyncSession, kind: str, rows: list[SheetRow],
-                    mapping: dict[str, int], *, at_commit: bool = False) -> Evaluation:
+                    mapping: dict[str, int], *, at_commit: bool = False,
+                    options: sch.ImportOptions | None = None, headers: Sequence[str] = (),
+                    file_name: str = "upload") -> Evaluation:
+    if kind == "stock":
+        return await _evaluate_stock(db, rows, mapping, options or sch.ImportOptions(),
+                                     headers, file_name)
     if kind == "products":
         lk = await _catalogue_lookups(db)
         results = product_rows.parse_products(rows, mapping, lk)
@@ -463,6 +619,9 @@ def _summary(kind: str, ev: Evaluation) -> sch.ImportCheck:
         # switch-offs first (EC-7)
         shown = sorted((r for r in good if r.values["action"] != "unchanged"),
                        key=product_rows.preview_order)
+    if kind == "stock":
+        shown = sorted((r for r in good if Decimal(r.values["change"]) != 0),
+                       key=stock_rows.preview_order)
     lines = None
     if kind == "lines":
         lines = [sch.ImportLine(row=r.row, **{k: r.values[k] for k in (
@@ -473,7 +632,7 @@ def _summary(kind: str, ev: Evaluation) -> sch.ImportCheck:
         error_rows=[sch.ImportRowError(row=r.row, errors=r.errors) for r in bad[:MAX_ERROR_ROWS]],
         preview=[sch.ImportPreviewRow(row=r.row, values=_preview_values(kind, r.values))
                  for r in shown[:PREVIEW_ROWS]],
-        column_warnings=ev.column_warnings, lines=lines, products=counts)
+        column_warnings=ev.column_warnings, lines=lines, products=counts, stock=ev.stock)
 
 
 def _open(row: Any) -> None:
@@ -492,7 +651,9 @@ async def check(db: AsyncSession, caller: Caller, batch_id: str,
         raise ValidationFailed("Fix the column matches.", fields=problems)
     if row.kind == "price_list_items" and (await _raw_list(db, row.target_id)).status != "draft":
         raise PUBLISHED_LIST
-    ev = await _evaluate(db, row.kind, _sheet_rows(row), body.mapping)
+    refuse_stock_options(row.kind, body.options)
+    ev = await _evaluate(db, row.kind, _sheet_rows(row), body.mapping, options=body.options,
+                         headers=list(row.headers), file_name=row.file_name)
     result = _summary(row.kind, ev)
     if row.kind == "lines" and result.ok > MAX_LINES:
         raise ValidationFailed(f"A document holds at most {MAX_LINES} lines; this sheet has "
@@ -560,9 +721,14 @@ async def commit(db: AsyncSession, caller: Caller, batch_id: str,
         # EC-11: one product import commits at a time, and the product page's
         # edits wait for it (code review F-1). Taken before the re-read below
         await db.execute(text(locks.PRODUCT_CATALOGUE))
-    ev = await _evaluate(db, row.kind, _sheet_rows(row), mapping, at_commit=True)
+    # commit uses the options of the last check, never new ones (EC-18)
+    checked = sch.ImportOptions.model_validate(row.options or {})
+    ev = await _evaluate(db, row.kind, _sheet_rows(row), mapping, at_commit=True,
+                         options=checked, headers=list(row.headers), file_name=row.file_name)
     if row.kind == "products":
         _same_as_checked(row.check_result, ev)
+    if row.kind == "stock":
+        _same_stock(row.check_result, ev)
     good = [r for r in ev.results if r.ok]
     bad = len(ev.results) - len(good)
     if bad and not body.skip_invalid:
@@ -582,6 +748,9 @@ async def commit(db: AsyncSession, caller: Caller, batch_id: str,
         target = None
     elif row.kind == "products":
         created, updated, unchanged = await _commit_products(db, good, ev.today or today_ist())
+        target = None
+    elif row.kind == "stock":
+        created, unchanged = await _commit_stock(db, ev, good, checked, row.file_name)
         target = None
     else:
         options = dict(row.options or {})
@@ -802,3 +971,83 @@ FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS x(p uuid, h text)"""),
         raise
     unchanged = sum(1 for r in good if r.values["action"] == "unchanged")
     return len(new), len(changed), unchanged
+
+
+# ── stock commit (FS-093) ────────────────────────────────────────────────────
+
+def _same_stock(stored: Any, ev: Evaluation) -> None:
+    """EC-9: a row's product, unit or quantity changed since the check. Saving now
+    would write what nobody looked at."""
+    before = sch.ImportCheck.model_validate(stored) if stored else None
+    if before is None or before.stock is None or ev.stock is None \
+            or before.stock.fingerprint != ev.stock.fingerprint:
+        raise ConflictError("The stock or the catalogue changed since the check. Check again.",
+                            code="import_wrong_state", fields={"status": "check again"})
+
+
+_PRODUCT_IN_MESSAGE = re.compile(r"product (?P<id>[0-9a-f-]{36})")
+_LATE = {"STKPI": "switched off since the check", "STKPR": "its unit's decimals changed",
+         "STKNF": "deleted since the check", "STKCL": "adjusted after the count date"}
+
+
+def _stock_refusal(exc: DBAPIError, good: list[RowResult]) -> Exception:
+    """EC-6: a refusal only seen under the lock, named by its row."""
+    state = _sqlstate(exc)
+    if state not in _LATE:
+        return stock_service.map_error(exc)   # STKWI 409, 42501 403
+    found = _PRODUCT_IN_MESSAGE.search(_pg_text(exc))
+    rows = [r.row for r in good if found and r.values["product_id"] == found.group("id")]
+    where = f"rows[{rows[0]}].qty" if rows else "rows"
+    return ValidationFailed("A product changed since the check. Check again.",
+                            code="import_has_errors", fields={where: _LATE[state]})
+
+
+async def _commit_stock(db: AsyncSession, ev: Evaluation, good: list[RowResult],
+                        options: sch.ImportOptions, file_name: str) -> tuple[int, int]:
+    """`add`: one stock_record call, every row a receipt. `count`: one stock_count
+    call with every good row, so a stock that moved since the check still ends at
+    the count. The stored result is rebuilt from what was written (EC-8).
+    GAP-608: products not in the file keep their stock."""
+    assert ev.stock is not None
+    s = ev.stock
+    target = StockTarget(warehouse=s.warehouse, mode=s.mode, reference=s.reference,
+                         as_of=options.as_of)
+    lines = json.dumps([{"product_id": r.values["product_id"], "qty": r.values["qty"]}
+                        for r in good])
+    note = f"Imported from {file_name}"[:1000]
+    written: list[dict[str, Any]] | None
+    try:
+        async with db.begin_nested():
+            if target.mode == "add":
+                written = (await db.execute(text(
+                    "SELECT stock_record(CAST(:w AS uuid), 'receipt', :r, :n, CAST(:l AS jsonb))"),
+                    {"w": s.warehouse.id, "r": s.reference, "n": note, "l": lines})).scalar_one()
+            else:
+                written = (await db.execute(text(
+                    "SELECT stock_count(CAST(:w AS uuid), CAST(:b AS timestamptz), :r, :n, "
+                    "CAST(:l AS jsonb))"),
+                    {"w": s.warehouse.id, "b": target.before, "r": s.reference, "n": note,
+                     "l": lines})).scalar_one()
+    except DBAPIError as exc:
+        mapped = _stock_refusal(exc, good)
+        if mapped is exc:
+            raise
+        raise mapped from exc
+    done: list[dict[str, Any]] = written or []
+    by_product = {str(m["product_id"]): m for m in done}
+    for r in good:
+        hit = by_product.get(r.values["product_id"])
+        if hit is None:
+            r.values["change"] = "0"
+            r.values["after"] = r.values["on_hand"]
+        else:
+            # all three from the locked read, so on_hand + change = after (code review F-2)
+            change = Decimal(str(hit["qty"]))
+            after = Decimal(str(hit["on_hand_after"]))
+            r.values["on_hand"] = stock_rows.qty_text(after - change)
+            r.values["change"] = stock_rows.qty_text(change)
+            r.values["after"] = stock_rows.qty_text(after)
+    s.changes = len(by_product)
+    s.unchanged = len(good) - len(by_product)
+    s.decreases = len([m for m in by_product.values() if Decimal(str(m["qty"])) < 0])
+    return s.changes, s.unchanged

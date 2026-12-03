@@ -2112,6 +2112,44 @@ def f_partner_stock() -> None:
     write("31b-partner-stock", e)
 
 
+def f_stock_import() -> None:
+    e, n = [], {}
+    e += title("Stock import from Excel",
+               sub="A warehouse's stock from a sheet: the FS-062 import with kind=stock, a "
+                   "warehouse and a mode chosen at check (FS-093).",
+               status="BUILT (backend). POST /imports kind=stock; migration 094 (stock_count).",
+               status_colour=GREEN)
+    _column(e, n, [
+        ("a1", "upload, match: item code or description,\nquantity, unit (optional)", BLUE),
+        ("a2", "check: warehouse_id, stock_mode add|count,\nreference, as_of (count only)", BLUE),
+        ("a3", "each row: product, quantity in its unit's\ndecimals, the sheet's unit = the product's", VIOLET),
+        ("a4", "stock now, change, after; a match is unchanged;\nfingerprint of product, unit, quantity", GREEN),
+    ], 0)
+    _column(e, n, [
+        ("c1", "commit: re-check; fingerprint differs\n= 409 import_wrong_state", VIOLET),
+        ("c2", "add: stock_record(receipt), one call,\nevery row a receipt", BLUE),
+        ("c3", "count: stock_count(), stock_record's lock key;\nchange = count - stock (before as_of)", BLUE),
+        ("c4", "movements: reference + note 'Imported from\nfile'; the batch is purged after 7 days", GREEN),
+    ], 620)
+    e += note("nRed1", 1240, 0,
+              "A PAST-DATED COUNT UNDOES LATER DISPATCHES\n\n"
+              "Without as_of the count is as of now. A statement\n"
+              "'as at 30 Nov' loaded on 3 Dec needs as_of = 30 Nov.", w=420, colour=RED)
+    e += note("nRed2", 1240, 200,
+              "AN OPENING BALANCE IS A COUNT\n\n"
+              "Dispatches ran with no stock loaded; products sit below 0.\n"
+              "add warns with below_zero; count sets the figure.", w=420, colour=RED)
+    e += note("nRed3", 1240, 380,
+              "TWO DEFINERS, ONE SET OF CHECKS\n\n"
+              "stock_count repeats stock_record's refusals and lock key.\n"
+              "Change one, change both.", w=420, colour=RED)
+    e += note("nYellow1", 1240, 540,
+              "Assumed: one warehouse (GAP-607); missing products keep\n"
+              "their stock (608); repeats and blanks refused (609);\n"
+              "610 switched-off count up; 611 cap; 612 count date.", w=420, colour=YELLOW)
+    write("31c-stock-import", e)
+
+
 def f_reports() -> None:
     e, n = [], {}
     e += title("Reports and the lead 360",
@@ -2798,7 +2836,7 @@ if __name__ == "__main__":
     f_system(); f_request(); f_permissions(); f_lead()
     f_approval(); f_subsidy(); f_outbox(); f_money(); f_pricing()
     f_quotation(); f_order(); f_auth(); f_admin(); f_tasks(); f_complaints(); f_bell_and_messages()
-    f_subsidy_applications(); f_field_tracking(); f_payments(); f_stock(); f_partner_stock()
+    f_subsidy_applications(); f_field_tracking(); f_payments(); f_stock(); f_partner_stock(); f_stock_import()
     f_reports(); f_targets()
     f_exports(); f_schemes(); f_rewards(); f_commission(); f_marketing()
     f_subsidy_follow_ups(); f_lead_small_gaps()
