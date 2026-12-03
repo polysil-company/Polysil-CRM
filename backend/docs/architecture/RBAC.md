@@ -587,6 +587,8 @@ Three rules per report: the aggregate keeps its scope dimensions, `REVOKE` on th
 | tracking | V:own CE | V:org CE | V:org CE | V:org CE | V:global CE | V:global CE |
 | stock | V:global | V:global | V:global | V:global | V:global CE | V:global CE |
 | targets | V:own | V:org C | V:org C | V:org C | V:global C | V:global C |
+| partner_stock | V:org | V:org | V:org | V:org | V:global | V:global |
+| partner_invoices | V:org | V:org | V:org | V:org | V:global | V:global |
 
 *V = view · C = create · E = edit · A = approve · D = delete*
 
@@ -609,6 +611,8 @@ Three rules per report: the aggregate keeps its scope dimensions, `REVOKE` on th
 | tasks | V:own CE | V:own CE | V:own CE | V:own CE | V:own CE | V:own CE |
 | chat | V:own CE | V:own CE | V:own CE | V:own CE | V:own CE | V:own CE |
 | stock | V:global | V:global C | V:global | V:global | V:global | V:global |
+| partner_stock | V:global | | | | | |
+| partner_invoices | V:global | | | | | |
 
 *FS-040: every staff user reads the campaign list (the lead form's picker), whatever this row says. The service hides cost from anyone without `campaigns` view; RLS is the row floor (ADR-039).*
 
@@ -640,10 +644,14 @@ Scope is `partner_subtree` throughout, served by the partner permissive branch (
 | marketing_material | V C | V C | V C |
 | rewards | V + redeem | V + redeem | V + redeem |
 | reports | V *(own subtree)* | V | V |
+| partner_stock | V C | V C | V C |
+| partner_invoices | V C | V C | V C |
 
 > **Pricing visibility across tiers is a hard rule, not a UI choice.** A sub-dealer must never resolve dealer pricing, and a dealer must never see distributor pricing. Enforced by a restrictive policy on `price_list` keyed to the user's own `partner_type`.
 
 > **`products` is a portal row because a picker cannot work without one.** The catalogue is the same 1,092 rows for everyone and carries no commercial figure: the rate lives on the price list, which the tier rule above narrows. Without this row a dealer could read the table through RLS and still be refused at the endpoint, which is the disagreement ADR-039's dual enforcement exists to make impossible (FS-010 rule 12).
+
+> **`partner_stock` and `partner_invoices` (FS-092): a partner's own books.** Only the partner's own users create, through definers that write for `app_current_partner()` alone; a distributor reads its dealers' books and writes none. **Reach follows the caller's `partners` reach, not this row's scope:** the policies read `channel_partner` under its own RLS, and the documents path asks `partner_visible_to_caller()`. So the scope cell is the same as the role's `partners` cell, and changing it in the role editor changes nothing; only removing the row does. A dealer reads its sub-dealers' books, as it reads them as partners.
 
 ### 6.4 Board
 
@@ -657,7 +665,7 @@ Scope is `partner_subtree` throughout, served by the partner permissive branch (
 
 `tests/db/test_matrix_005.py` enumerates the cells from this file, through `api/domain/authz.py:parse_matrix()`, the same parser that seeds `role_permission`. Never hand-edited; a cell changed here changes the seed and the assertions together.
 
-**16 roles × 22 modules × 5 actions = 1,760 assertions** (ISS-031: an earlier count of 18 modules and 1,440 missed `campaigns` and `stock`; FS-021 added `tracking`, FS-025 `targets`), and the negatives matter more than the positives:
+**16 roles × 24 modules × 5 actions = 1,920 assertions** (ISS-031: an earlier count of 18 modules and 1,440 missed `campaigns` and `stock`; FS-021 added `tracking`, FS-025 `targets`, FS-092 `partner_stock` and `partner_invoices`), and the negatives matter more than the positives:
 
 | Class | Assertion |
 |---|---|
