@@ -121,6 +121,15 @@ Status text on its soft background meets 4.5:1 in both themes.
 `chart-1 … chart-5` for data series. They are never used for text. `toneForLabel("Cotton")` gives
 the same colour for the same label everywhere.
 
+**Charts colour by meaning (RPT-001).** A status says how something stands: `success` met,
+`warning` close, `danger` behind, `info` still running. A series colour (`ProportionBar`'s
+`tone="teal"` …, `seriesTone(index)`) tells rows apart where none is better than another. The
+dashboard's choices live in `features/dashboard/lib/chart-tones.ts`. Show a key whenever colour
+carries a status, and keep the label and figure on every row.
+
+`gift-red` and `gift-gold` are only for the Rewards and Schemes nudge (§8): the gift's ribbon and
+bow, the tag's per cent sign.
+
 ---
 
 ## 4. Typography
@@ -267,6 +276,9 @@ There is no `ease-in`: it makes interfaces feel slow.
 | `duration-base` | 200ms | Menus, popovers, state swaps |
 | `duration-slow` | 300ms | Dialogs, sheets |
 | page tokens | 120 / 220 / 320ms | Page transitions (CSS only): the leaving page's fade and slide; enter is the Suspense reveal |
+| `--duration-chart` | 700ms | **The one exception to ≤ 300ms:** chart data entering once, on load (RPT-001). Nothing waits on it |
+| `--chart-stagger-step` | 45ms | The delay between one chart row and the next (`chart-stagger`) |
+| `--nudge-cycle` | 7s | The Schemes and Rewards nudge: about a second of motion, then rest |
 
 ### Patterns — use the utility, do not hand-roll
 
@@ -290,6 +302,15 @@ There is no `ease-in`: it makes interfaces feel slow.
   it with `motion-reduce:animate-none`.
 - **Ambient decoration** is allowed only where people rarely are — the sign-in brand panel's drip
   lines (`DripField`) animate opacity and transform, and are not drawn at all under reduced motion.
+- **Charts enter once (RPT-001):** `chart-grow-x` grows a bar's fill from the left,
+  `chart-fade-in` fades in a marker or area just after it, and `chart-draw` draws a line that has
+  `pathLength={1}`. Put `chart-stagger` on the list so its rows enter one after another.
+  `ProportionBar` and `Sparkline` do this by default (`animated={false}` turns a bar off).
+- **The nudge (APP-014)** is ambient decoration on two sidebar items only, Schemes and Rewards:
+  `nudge-shimmer` passes a soft warm light (`--nudge-shine`) across the item, `nudge-gift` lifts the
+  gift's lid and bow and turns it `gift-red` and `gift-gold`, and `nudge-tag` swings the discount
+  tag. It is driven from `NavItem.nudge`, runs only on items that aren't the current page, stops on
+  hover and focus, and is off under reduced motion. Don't add it elsewhere without the client asking.
 - **Reduced motion:** Motion follows the OS setting (`MotionConfig reducedMotion="user"`), page
   transitions drop to zero duration, press scale and shimmer switch off.
 

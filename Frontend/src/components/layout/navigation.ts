@@ -41,6 +41,8 @@ import { APP_NAME } from "@/lib/brand";
 import type { DataId } from "@/lib/data-ids";
 import { clientEnv } from "@/lib/env/client";
 
+import type { NudgeKind } from "./nudge-glyphs";
+
 export interface NavItem {
   readonly id: string;
   readonly label: string;
@@ -71,6 +73,11 @@ export interface NavItem {
    * switches on that the permissions don't show (TASK-009: tasks for dealers).
    */
   readonly gate?: NavGate;
+  /**
+   * APP-014 · Draws the eye now and then (the client's ask, 3 Dec): a passing light, and the
+   * icon comes alive. Not while on the item's own page.
+   */
+  readonly nudge?: NudgeKind;
 }
 
 /** A condition outside the permissions that an item waits on; see `useNavGates`. */
@@ -354,6 +361,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         module: "schemes",
         dataId: "SCHM-001",
         href: "/schemes",
+        nudge: "tag",
       },
       {
         id: "rewards",
@@ -363,6 +371,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         module: "rewards",
         dataId: "RWD-001",
         href: "/rewards",
+        nudge: "gift",
       },
     ],
   },

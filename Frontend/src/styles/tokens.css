@@ -206,6 +206,10 @@
   /* Loading */
   --skeleton: oklch(0.3 0.01 85 / 7%);
   --skeleton-shine: oklch(1 0 0 / 55%);
+  /* A menu item worth a look: its passing light, and the gift's colours as it opens. */
+  --nudge-shine: oklch(0.86 0.1 80 / 45%);
+  --gift-red: var(--rose-500);
+  --gift-gold: var(--sun-600);
 
   /* Categorical: tag dots and chart series */
   --tag-teal: var(--teal-500);
@@ -248,6 +252,13 @@
   --duration-page-exit: 120ms;
   --duration-page-enter: 220ms;
   --duration-page-move: 320ms;
+  /* Data entering once, on load: chart bars grow and sparklines draw. The one exception to
+   * the 300ms rule, because it never answers input. Reduced motion turns it off. */
+  --duration-chart: 700ms;
+  /* Gap between one chart row and the next as they enter. */
+  --chart-stagger-step: 45ms;
+  /* The nudge on a menu item worth a look (Schemes, Rewards): how often, and how long. */
+  --nudge-cycle: 7s;
   --page-offset: 40px; /* horizontal travel of directional page transitions */
 }
 
@@ -314,6 +325,9 @@
 
   --skeleton: oklch(1 0 0 / 6%);
   --skeleton-shine: oklch(1 0 0 / 6%);
+  --nudge-shine: oklch(0.86 0.1 80 / 14%);
+  --gift-red: var(--rose-400);
+  --gift-gold: var(--sun-500);
 
   --tag-teal: var(--teal-400);
   --tag-blue: var(--blue-400);
@@ -522,6 +536,8 @@
   --color-tag-amber: var(--tag-amber);
   --color-tag-lime: var(--tag-lime);
   --color-tag-slate: var(--tag-slate);
+  --color-gift-red: var(--gift-red);
+  --color-gift-gold: var(--gift-gold);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -660,6 +676,151 @@
   stroke-dashoffset: 0;
 }
 
+/* ── Charts: data entering on load (RPT-001). Pair with `chart-stagger` on the list. ── */
+@utility chart-grow-x {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: chart-grow-x var(--duration-chart) var(--ease-out) both;
+  animation-delay: var(--chart-delay, 0ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+/* A mark that lands after its bar, such as a target line. */
+@utility chart-fade-in {
+  animation: chart-fade-in var(--duration-chart) var(--ease-out) both;
+  animation-delay: calc(var(--chart-delay, 0ms) + var(--duration-fast));
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+/* A line that draws itself. Pair with pathLength={1}. */
+@utility chart-draw {
+  stroke-dasharray: 1;
+  animation: chart-draw var(--duration-chart) var(--ease-out) both;
+  animation-delay: var(--chart-delay, 0ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+/* Each child enters a step after the one before: put it on the list of rows. */
+@utility chart-stagger {
+  & > :nth-child(2) {
+    --chart-delay: calc(var(--chart-stagger-step) * 1);
+  }
+  & > :nth-child(3) {
+    --chart-delay: calc(var(--chart-stagger-step) * 2);
+  }
+  & > :nth-child(4) {
+    --chart-delay: calc(var(--chart-stagger-step) * 3);
+  }
+  & > :nth-child(5) {
+    --chart-delay: calc(var(--chart-stagger-step) * 4);
+  }
+  & > :nth-child(6) {
+    --chart-delay: calc(var(--chart-stagger-step) * 5);
+  }
+  & > :nth-child(7) {
+    --chart-delay: calc(var(--chart-stagger-step) * 6);
+  }
+  & > :nth-child(8) {
+    --chart-delay: calc(var(--chart-stagger-step) * 7);
+  }
+  & > :nth-child(n + 9) {
+    --chart-delay: calc(var(--chart-stagger-step) * 8);
+  }
+}
+
+/* ── A menu item worth a look (APP-014): a soft light sweeps across it now and then. ── */
+@utility nudge-shimmer {
+  position: relative;
+  isolation: isolate;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    background-image: linear-gradient(
+      100deg,
+      transparent 20%,
+      var(--nudge-shine) 50%,
+      transparent 80%
+    );
+    background-size: 250% 100%;
+    background-repeat: no-repeat;
+    background-position: 150% 0;
+    animation: nudge-sweep var(--nudge-cycle) var(--ease-in-out) infinite;
+  }
+  &:hover::after,
+  &:focus-visible::after {
+    animation-play-state: paused;
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+      opacity: 0;
+    }
+  }
+}
+
+/* The gift opens as the light passes: the lid and bow lift, and it turns red and gold. */
+@utility nudge-gift {
+  & .nudge-part-lid,
+  & .nudge-part-bow {
+    transform-box: view-box;
+    transform-origin: 12px 11px;
+    animation: nudge-gift-lid var(--nudge-cycle) var(--ease-out) infinite;
+  }
+  & .nudge-part-box,
+  & .nudge-part-ribbon {
+    animation: nudge-gift-box var(--nudge-cycle) var(--ease-out) infinite;
+  }
+  & .nudge-part-bow {
+    animation-name: nudge-gift-lid, nudge-gift-bow;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & .nudge-part-lid,
+    & .nudge-part-bow,
+    & .nudge-part-box,
+    & .nudge-part-ribbon {
+      animation: none;
+    }
+  }
+}
+/* The tag swings on its hole and warms to gold as the light passes. */
+@utility nudge-tag {
+  & .nudge-part-tag,
+  & .nudge-part-hole,
+  & .nudge-part-mark {
+    transform-box: view-box;
+    transform-origin: 12px 7px;
+    animation: nudge-tag-swing var(--nudge-cycle) var(--ease-in-out) infinite;
+  }
+  & .nudge-part-tag {
+    animation-name: nudge-tag-swing, nudge-gift-bow;
+  }
+  & .nudge-part-mark {
+    animation-name: nudge-tag-swing, nudge-tag-mark;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & .nudge-part-tag,
+    & .nudge-part-hole,
+    & .nudge-part-mark {
+      animation: none;
+    }
+  }
+}
+
 /* Bottom padding for the iOS home indicator on full-width mobile sheets. */
 @utility safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
@@ -689,6 +850,9 @@
   html {
     color-scheme: light;
     -webkit-tap-highlight-color: transparent;
+    /* APP-015 · The app scrolls inside its panes; the page itself never bounces past its end
+     * (a trackpad's rubber band showed empty space below the dashboard and the menu). */
+    overscroll-behavior: none;
   }
 
   html.dark {
@@ -697,6 +861,7 @@
 
   body {
     @apply bg-background font-sans text-base text-foreground antialiased;
+    overscroll-behavior: none;
     text-rendering: optimizeLegibility;
   }
 
@@ -735,6 +900,105 @@
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes chart-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes chart-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes chart-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Once per cycle: the light crosses in the first 18%, then rests. */
+@keyframes nudge-sweep {
+  0% {
+    background-position: 150% 0;
+  }
+  18%,
+  100% {
+    background-position: -50% 0;
+  }
+}
+
+/* The nudge acts in the first fifth of its cycle, with the passing light, then rests. */
+@keyframes nudge-gift-lid {
+  0%,
+  3%,
+  17%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  7%,
+  11% {
+    transform: translateY(-3px) rotate(-8deg);
+  }
+}
+@keyframes nudge-gift-box {
+  0%,
+  3%,
+  17%,
+  100% {
+    stroke: currentColor;
+  }
+  6%,
+  13% {
+    stroke: var(--gift-red);
+  }
+}
+@keyframes nudge-gift-bow {
+  0%,
+  3%,
+  17%,
+  100% {
+    stroke: currentColor;
+  }
+  6%,
+  13% {
+    stroke: var(--gift-gold);
+  }
+}
+@keyframes nudge-tag-swing {
+  0%,
+  3%,
+  17%,
+  100% {
+    transform: rotate(0deg);
+  }
+  6% {
+    transform: rotate(-14deg);
+  }
+  9% {
+    transform: rotate(9deg);
+  }
+  12% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes nudge-tag-mark {
+  0%,
+  3%,
+  17%,
+  100% {
+    stroke: currentColor;
+  }
+  6%,
+  13% {
+    stroke: var(--gift-red);
   }
 }
 

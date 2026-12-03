@@ -33,6 +33,7 @@ import {
   DashboardChartsSkeleton,
   TargetsCard,
 } from "@/features/dashboard/components/dashboard-charts";
+import { STAGE_TONES, sourceTone } from "@/features/dashboard/lib/chart-tones";
 import { LEAD_STAGE_LABELS } from "@/features/leads/lib/lead-labels";
 import { SetupCheckCard } from "@/features/users/components/setup-check-card";
 import { EMPTY_VALUE, formatInrCompact, formatNumber, formatPercent } from "@/lib/format";
@@ -161,19 +162,13 @@ function PipelineCard({
         </div>
       </CardHeader>
       <CardContent>
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-3 chart-stagger">
           {pipeline.map((stage) => (
             <li key={stage.stage} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
               <span className="truncate text-sm text-muted-foreground">
                 {LEAD_STAGE_LABELS[stage.stage]}
               </span>
-              <ProportionBar
-                value={stage.count}
-                max={maxCount}
-                tone={
-                  stage.stage === "won" ? "success" : stage.stage === "lost" ? "danger" : "primary"
-                }
-              />
+              <ProportionBar value={stage.count} max={maxCount} tone={STAGE_TONES[stage.stage]} />
               <span className="text-right text-sm whitespace-nowrap tabular-nums">
                 <span className="font-medium text-foreground">{formatNumber(stage.count)}</span>
                 <span className="ml-2 text-muted-foreground">{formatInrCompact(stage.value)}</span>
@@ -257,8 +252,8 @@ function SourcesCard({ sources }: { sources: Overview["sources"] }): React.JSX.E
         </div>
       </CardHeader>
       <CardContent>
-        <ul className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
-          {sources.map((item) => (
+        <ul className="grid gap-x-6 gap-y-4 chart-stagger sm:grid-cols-2 lg:grid-cols-3">
+          {sources.map((item, index) => (
             <li key={item.source} className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2 text-sm">
                 <span className="truncate text-muted-foreground">{item.name}</span>
@@ -269,7 +264,7 @@ function SourcesCard({ sources }: { sources: Overview["sources"] }): React.JSX.E
                   </span>
                 </span>
               </div>
-              <ProportionBar value={item.count} max={maxCount} />
+              <ProportionBar value={item.count} max={maxCount} tone={sourceTone(index)} />
             </li>
           ))}
         </ul>

@@ -214,3 +214,15 @@ describe("[APP-007] the release's menu", () => {
     expect(ids.filter((id) => id === undefined || !known.has(id))).toEqual([]);
   });
 });
+
+describe("[APP-014] the Schemes and Rewards nudge", () => {
+  it("marks only Schemes and Rewards, the tag and the gift", () => {
+    const nudged = NAV_SECTIONS.flatMap((section) => section.items)
+      .filter((item) => item.nudge !== undefined)
+      .map((item) => [item.label, item.nudge]);
+    expect(nudged).toEqual([
+      ["Schemes", "tag"],
+      ["Rewards", "gift"],
+    ]);
+  });
+});

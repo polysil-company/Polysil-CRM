@@ -7,6 +7,7 @@ import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
+import com.polysil.crm.files.FilesPlugin;
 import com.polysil.crm.tracking.TrackingPlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -14,6 +15,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // TRK-008 · our own plugin lives in the app, so it is registered here, before the bridge starts.
         registerPlugin(TrackingPlugin.class);
+        // APP-016 · downloads: the web view can't save a file the page made, so the page hands it here.
+        registerPlugin(FilesPlugin.class);
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new WebViewBackCallback());
     }
