@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -59,6 +60,7 @@ class FilesPlugin : Plugin() {
     }
 
     /** Android 10+: Downloads/Polysil, visible in the Files app, no permission needed. */
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToDownloads(name: String, mimeType: String, bytes: ByteArray): Uri {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
