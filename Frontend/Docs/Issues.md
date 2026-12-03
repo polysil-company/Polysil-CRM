@@ -275,7 +275,7 @@ Export is not a variant of a domestic order. Zero-rated supply under LUT, or IGS
 ---
 
 ### ISS-026 - The dealer portal described here is closer to a distributor ERP than a portal
-**Severity:** S2 - **Status:** OPEN
+**Severity:** S2 - **Status:** RESOLVED (3 Dec 2026, see section C)
 
 The DMS sheet asks for dealer-side **Inventory Add**, **Invoices of Dealer**, **Accounting & Payment**, and **Material Planning (stock management / advance planning)**. That is a dealer stock ledger and dealer invoicing - a distribution management system in the literal sense, not a company portal onto company data. It also sits directly on top of the ERP boundary drawn in [Architecture.md section 10](Docs/Architecture.md).
 
@@ -285,4 +285,4 @@ The DMS sheet asks for dealer-side **Inventory Add**, **Invoices of Dealer**, **
 
 ## C. Resolved
 
-*(none yet)*
+- **ISS-026** (3 Dec 2026). The client answered [Q51](Docs/Open-Questions.md) with the narrow reading: a partner keeps only its own books. Stock comes in by itself from our dispatches on orders through it; it types in sales and corrections and uploads its invoices with their key details. No valued stock ledger, no GST invoice generation, no material planning. Backend BE-046 (`docs/Backend-Tasks.md`); frontend CHNL-009…011, **My stock** and **My invoices**.

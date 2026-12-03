@@ -54,6 +54,7 @@ import { generateConversations, generateGroups, type MockGroupMember } from "./d
 import { generateNotifications } from "./data/notifications";
 import { generateOrders } from "./data/orders";
 import { handLeadsToSessionPartners, sessionPartnerRecords } from "./data/partner-scope";
+import type { MockPartnerBooks } from "./data/partner-stock";
 import { seedPartners, type MockPartnerRecord } from "./data/partners";
 import { seedPayments, seedSchedules, type MockInstalment } from "./data/payments";
 import {
@@ -205,6 +206,8 @@ export interface MockDb {
   subsidyApplications: ApplicationWire[] | null;
   /** CHNL-007 · Dealer applications, seeded on first use (`handlers/dealer-applications.ts`). */
   dealerApplications: MockDealerApplication[] | null;
+  /** CHNL-009 … CHNL-011 · Partners' own stock and invoices, seeded on first use (`handlers/partner-stock.ts`). */
+  partnerBooks: MockPartnerBooks | null;
   /** MSTR-012 · The territory tree as Masters edits it, copied from the seed on first use. */
   territories: MockAdminTerritory[] | null;
   /** AUTH-008 · The signed-in person's two email switches (FS-078); both on, as the backend seeds. */
@@ -373,6 +376,7 @@ function createMockDb(): MockDb {
     enquiriesToday: new Map(),
     subsidyApplications: null,
     dealerApplications: null,
+    partnerBooks: null,
     territories: null,
     emailPreferences: { notices: true, morning_summary: true },
     settings: null,

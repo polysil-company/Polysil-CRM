@@ -741,7 +741,8 @@ They don't see other dealers' data, Approvals, Subsidy, Reports, Masters, or any
 
 ## 14. Known gaps
 
-- **Gujarat subsidy calculator on production:** the production deploy doesn't load the GGRC (Gujarat) subsidy tables. Until the backend runs `scripts/load_subsidy_masters.py` on production, Calculator, Start application and subsidised quotations for Gujarat show "No subsidy tables in force". The other states' tables are loaded by a separate step. This is a one-time backend task, not an app change.
+- **Gujarat subsidy calculator on production:** production was seeded without the GGRC (Gujarat) subsidy tables, so Calculator, Start application and subsidised quotations for Gujarat show "No subsidy tables in force". The backend fixed the seeding on 24 Nov (PR #270, ISS-244: `seed_prod` now runs `scripts/load_subsidy_masters.py`), but production gets the tables only once that step is run there. Check the calculator before the demo. The other states' tables are loaded by a separate step.
+- **Dealers' own stock and invoices (Q51, decided 3 Dec):** **My stock** and **My invoices** for dealers, and a **Stock and invoices** card on a partner's page, are built on the test data only. They appear on production once the backend ships BE-046 and the two menu items are released.
 - **Email:** email notifications and the morning summary stay off until a mail account is set up on the backend. The menu item is hidden until then.
 - **WhatsApp messages:** these go out only where WhatsApp sending is switched on for the deployment.
 - **Complaint PDF:** the button appears once the backend sends it. It is built, but not yet switched on.
