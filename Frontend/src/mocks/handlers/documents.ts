@@ -24,6 +24,7 @@ import { mockMeFor } from "@/mocks/data/sessions";
 import { mockDb } from "@/mocks/db";
 
 import { mockDealerApplications } from "./dealer-applications";
+import { mockPartnerInvoice } from "./partner-stock";
 import { applyScenario } from "./scenario";
 import { errorResponse, readMultipart } from "./shared";
 
@@ -75,6 +76,13 @@ function recordOf(type: RecordType, id: string): MockRecord | undefined {
             closed: !["draft", "returned", "submitted"].includes(application.status),
           };
     }
+    // CHNL-011 · a partner's invoice takes its file; a voided one takes no more
+    case "partner_invoice": {
+      const invoice = mockPartnerInvoice(id);
+      return invoice === undefined
+        ? undefined
+        : { label: invoice.invoice_no, closed: invoice.status === "voided" };
+    }
     default:
       return undefined;
   }
@@ -96,6 +104,8 @@ function mayAdd(type: RecordType): boolean {
       return can(permissions, "payments", "edit");
     case "dealer_application":
       return !isPartnerRole(role) && can(permissions, "partners", "view");
+    case "partner_invoice":
+      return isPartnerRole(role) && can(permissions, "partner_invoices", "create");
     default:
       return false;
   }
@@ -148,7 +158,7 @@ export const documentHandlers = [
     const { failure } = await applyScenario();
     if (failure) return failure;
     // BE-025 · a dealer application takes its five types and Other; every other record the
-    // ten general ones; no record type, every type
+    // ten general ones (a partner's invoice, Invoice and Other); no record type, every type
     const type = new URL(request.url).searchParams.get("record_type");
     if (type === null) return HttpResponse.json({ data: MOCK_DOCUMENT_TYPES });
     if (!isRecordType(type)) {
@@ -161,7 +171,9 @@ export const documentHandlers = [
       data:
         type === "dealer_application"
           ? [...MOCK_DOCUMENT_TYPES.slice(10), ...general.filter((item) => item.code === "other")]
-          : general,
+          : type === "partner_invoice"
+            ? general.filter((item) => item.code === "invoice" || item.code === "other")
+            : general,
     });
   }),
 

@@ -44,7 +44,7 @@ Each story says who can do what, then the cases that were checked, then how:
 | [Products and prices](#products-and-prices) | 7 | 🧪 👀 | PR #95; seller GSTINs and LUTs in PR #165 |
 | [Go-live fixes from the 10 Oct walk](#go-live-fixes-from-the-10-oct-walk) | 9 | 🧪 🌐 👀 | PR #109 |
 | [Excel import and price lists by sale type](#excel-import-and-price-lists-by-sale-type) | 5 | 🧪 👀 | PR #111; template, upload errors and the shortcut in PR #154 |
-| [Channel partners](#channel-partners) | 8 | 🧪 👀 | PR #112, stacked on PR #111; GSTIN details in PR #132; dealer applications in PR #145; the applicant's page in PR #146 |
+| [Channel partners](#channel-partners) | 10 | 🧪 👀 | PR #112, stacked on PR #111; GSTIN details in PR #132; dealer applications in PR #145; the applicant's page in PR #146; a partner's own stock and invoices (CHNL-009…011, 🧪 only, mocked until BE-046) on `claude/polysil-crm-go-live-fixes-c4qhgd` |
 | [Schemes](#schemes) | 5 | 🧪 👀 | PR #155; benefits on an order in PR #156 |
 | [Reward points](#reward-points) | 4 | 🧪 👀 | PR #158 |
 | [Payments](#payments) | 4 | 🧪 👀 | PR #159 |
@@ -684,6 +684,9 @@ Screens:
   - Screens: [found, desktop](screenshots/dealership/gstin-found-desktop-light.jpg), [used, desktop](screenshots/dealership/gstin-used-desktop-light.jpg), [found, phone dark](screenshots/dealership/gstin-found-phone-dark.jpg). 🧪 👀
 
 Open with the client: whether distributors and dealers should add their own dealers and sub-dealers from the portal, as the backend allows.
+
+- **CHNL-009, CHNL-010 · A partner's own stock** (Q51, decided by the client on 3 Dec; BE-046; `claude/polysil-crm-go-live-fixes-c4qhgd`; **mocked: the backend doesn't serve it yet**). A partner user opens **My stock**: what it holds of each product, and **Movements**, newest first. Stock **received from Polysil** comes in by itself from each dispatch on an order placed through the partner, with the dispatch and order numbers; a voided dispatch takes it back off. The partner types in only **Sold or used** and **Correction** (a minus takes stock off; an opening balance is a correction referenced "Opening"), with a reference, a note and up to 30 products. Checked: on hand is the sum of the movements; a sale more than what is held is refused ("That is more than you hold of a product"); the form asks for a product first; staff, even Admin, can't record (403, and no button); a sub-dealer can't read its dealer's books (404); staff must name the partner. Download Excel on both lists. 🧪
+- **CHNL-011 · A partner's own invoices.** **My invoices**: the invoices a partner raised to its buyers, newest first, searched by number, buyer or mobile, **Show voided**, and Download Excel. **Add invoice** takes the number, date (not after today), amount, buyer, the buyer's mobile (optional), a note, and the PDF or a photo (required, up to 10 MB). The invoice is saved, then its file goes up as a document on it; if the file fails the invoice says **No file yet**, and the file can be attached from the invoice. An invoice opens with its details and its file; **Void invoice** asks why, keeps it on record and frees its number. Checked: a number used twice is refused on the field; a future date is refused; voiding twice is refused; the search finds the seeded invoice by buyer, with its file; the form asks for the number and the file. On a partner's page, staff covering it (and its distributor) see a read-only **Stock and invoices** card with Stock, Movements and Invoices; Dispatch, without the permissions, doesn't see it. 🧪
 
 ## Schemes
 

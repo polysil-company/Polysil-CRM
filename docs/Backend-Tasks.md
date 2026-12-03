@@ -146,6 +146,10 @@ in the same shape. Never renumber or reuse a number.
 
 - [ ] **BE-045** · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area · SUBS-002, SUBS-004, QUOT-014 · high · **with decisions**
 
+**From the client's decision of 3 Dec**: dealers keep their own stock and invoices (Q51)
+
+- [ ] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high · **can start now**
+
 **From the client's ask of 3 Dec**: a picture on each marketing material item
 
 - [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
@@ -976,9 +980,94 @@ in the same shape. Never renumber or reuse a number.
   - automatic rows for the per-hectare items, showing their quantity from the area;
   - no rate typed for a priced item.
 
+### BE-046 · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · CHNL-009, CHNL-010, CHNL-011 · the client's answer to Q51 (`Frontend/Docs/Open-Questions.md`), ISS-026
+- **The client decided (3 Dec, through the user):**
+  - Each distributor, dealer and sub-dealer keeps **only its own** stock and invoices in the app.
+  - **Recording only.** Stock is a count of movements by product. Invoices are files with a few details. No valued stock, no GST invoicing: that stays with the ERP.
+  - **Stock in is automatic.** What Polysil dispatches on an order placed through the partner (`sales_orders.partner_id`) comes into its stock by itself. The partner types in only what goes out ("sold or used") and corrections.
+  - **Who sees it:**
+    - the partner's own users;
+    - a distributor, for the dealers under it (read only);
+    - Polysil staff who see the partner (`partners` view scope), read only.
+  - **Invoices carry details:** the number, the date, the amount, the buyer, and the file.
+- **What is asked:**
+  1. **Two modules for the permission matrix.**
+     - `partner_stock`: **view** for every partner role (`partner_subtree`) and for staff roles that view partners (their partner scope); **create** for distributor, dealer and sub-dealer only.
+     - `partner_invoices`: the same grants.
+
+     Admin reads both. Staff never record: a partner's books are the partner's.
+  2. **Stock movements.** One table, a signed quantity per product per partner. Kinds:
+     - `receipt`: Polysil's dispatch, written by the dispatch itself, positive;
+     - `receipt_void`: that dispatch voided, the same quantity negative;
+     - `sale`: typed in by the partner, negative;
+     - `adjustment`: typed in by the partner, either sign, not 0. An opening balance is an adjustment referenced "Opening".
+
+     A dispatch on an order with a `partner_id` writes one `receipt` row per line, in the partner's stock. Voiding it writes `receipt_void`. An order without a partner (a direct sale) writes nothing. The ledger rows carry the dispatch and order numbers.
+  3. **`GET /partner-stock`** (CHNL-009) `?partner_id=&product_id=&limit=&cursor=`. One row per product the partner has ever held:
+     ```json
+     { "data": [{ "partner": {"id": "…", "name": "Shah Agro Traders"},
+                  "product": {"id": "…", "code": "DL-16", "name": "Drip lateral 16 mm"},
+                  "on_hand": "1250", "uom": "MTR",
+                  "last_movement_at": "2026-12-01T10:00:00+05:30" }],
+       "meta": {"limit": 50, "next_cursor": null} }
+     ```
+     - `partner_id` is required for staff. A partner user may leave it out, which means its own.
+     - A partner outside the caller's scope gives `404`.
+  4. **`GET /partner-stock/movements`** (CHNL-009) `?partner_id=&product_id=&kind=&limit=&cursor=`, newest first. Each row:
+     - `id`, `partner`, `product`, `qty` (signed decimal string), `kind`;
+     - `reference`, `note`, `dispatch_no`, `order` (the order number);
+     - `created_by` (`{id, full_name}`, null for the system), `created_at`.
+  5. **`POST /partner-stock/movements`** (CHNL-010), with an `Idempotency-Key`, the partner's own users only:
+     ```json
+     { "kind": "sale", "reference": "INV-221", "note": "Sold to Ramesh Patel",
+       "lines": [{ "product_id": "…", "qty": "250" }] }
+     ```
+     - `kind`: `sale` or `adjustment`.
+     - For a `sale`, `qty` is how many went out, more than 0; the movement is stored negative.
+     - For an `adjustment`, `qty` is signed and not 0.
+     - 1 to 30 lines, each product once. Up to 3 decimals, and none for a whole-unit product: `422 qty_precision` on `lines.N.qty`.
+     - Answers `201` with `{"data": {"movements": [{id, product_id, qty, on_hand_after}]}}`.
+     - Refusals:
+       - `409 negative_stock`, naming the line: stock may not go below zero;
+       - `409 product_inactive`;
+       - `403` for staff and for a distributor writing a dealer's stock.
+  6. **Invoices** (CHNL-011): a `partner_invoice` record.
+     - Fields: `invoice_no`, `invoice_date`, `amount` (rupees, GST included), `buyer_name`, `buyer_mobile` (optional), `note` (optional).
+     - **The file goes through `POST /documents`** with `record_type=partner_invoice` and `doc_type=invoice`, as on any record. `GET /documents/types?record_type=partner_invoice` offers `invoice` (and `other`). The usual 10 MB and type checks apply.
+     - **`GET /partner-invoices`** `?partner_id=&q=&from=&to=&include_voided=&limit=&cursor=`. Newest invoice date first. `q` searches the number, the buyer's name and the mobile. Each row:
+       - its fields;
+       - `partner`, `status` (`active` or `voided`), `void_reason`;
+       - `file`: the first `invoice` document's `{id, filename, content_type}`, or null;
+       - `created_by`, `created_at`.
+     - **`POST /partner-invoices`**, the partner's own users only.
+       - Refusals: `409 invoice_no_taken` on `invoice_no` (the same number already active for this partner, ignoring case); `422` for a date after today or an amount of 0 or less.
+       - Answers `201` with the row.
+     - **`POST /partner-invoices/{id}/void`** `{"reason": "…"}` (1 to 300 characters), the partner's own users only. The invoice stays on record, marked voided. A second void gives `409 already_voided`.
+  7. **Downloads** (FS-081 shape):
+     - `GET /partner-stock/export`, `GET /partner-stock/movements/export` and `GET /partner-invoices/export`;
+     - each takes the list's filters and `format=xlsx|csv`.
+  8. **The menu.** Add `dealer-stock` and `dealer-invoices` to `RELEASED_NAV` in `backend/scripts/deploy_staging.py` once this is on the box (APP-007). Until then the screens stay out of the client's menu.
+- **Why:** the client's DMS list asks for "Inventory Add" and "Invoices of Dealer", and dealers today keep these on paper. Taking stock in from our own dispatches keeps their figures matched to what we sent.
+- **Done when:**
+  - a dispatch on a dealer's order shows in that dealer's stock, and voiding it takes it back out;
+  - a dealer records a sale and a correction, and is refused below zero;
+  - a dealer adds an invoice with its file, finds it and voids it;
+  - its distributor and the staff who see it read both, and record nothing;
+  - the shapes are in `backend/docs/api/partner-stock.md` and `partner-invoices.md`.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** already built to this shape on the mock (CHNL-009 to CHNL-011, `Frontend/src/features/partner-stock/`):
+  - **My stock** and **My invoices** for partner users;
+  - a **Stock and invoices** card on a partner's page.
+
+  It is connected when the endpoints land. Tell us of any difference in names or codes.
+
 ### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
 
-- **Status:** ⬜ Open · **can start now** (BE-046 is on PR #273, not yet merged; this number follows it)
+- **Status:** ⬜ Open · **can start now**
 - **Asked:** 3 Dec 2026 · MKT-002, MKT-003 · the client's ask: "uploading image and showing it appropriately in preview with each item"
 - **What happens today:**
   - `Material.image_url` is in `backend/api/schemas/marketing.py` and `marketing-material.md`, described as "Not built yet (GAP-329)". It is always `null`.

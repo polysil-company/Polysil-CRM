@@ -28,11 +28,15 @@ describe("[APP-004] mock handler sets", () => {
     }
   });
 
-  it("mocks only the Android app's update check in partial mode, until BE-048 ships", () => {
+  it("mocks only a partner's own stock and invoices and the app's update check in partial mode, until BE-046 and BE-048 ship", () => {
     const unbuilt = paths(unbuiltHandlers);
     expect(unbuilt.length).toBeGreaterThan(0);
     for (const path of unbuilt) {
-      expect(path.includes("/app/android/latest"), path).toBe(true);
+      const allowed = ["/partner-stock", "/partner-invoices", "/app/android/latest"];
+      expect(
+        allowed.some((fragment) => path.includes(fragment)),
+        path,
+      ).toBe(true);
     }
   });
 });

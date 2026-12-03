@@ -12,6 +12,7 @@ import {
   GiftIcon,
   GridTableIcon,
   HelpCircleIcon,
+  Invoice01Icon,
   Invoice03Icon,
   LegalDocument01Icon,
   Location01Icon,
@@ -195,6 +196,28 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         audience: "partner",
         dataId: "ACCT-005",
         href: "/ledger",
+      },
+      {
+        id: "dealer-stock",
+        label: "My stock",
+        description: "What you hold: stock in from Polysil dispatches, less what you sold.",
+        icon: WarehouseIcon,
+        // CHNL-009 · Q51, decided 3 Dec: a partner's own stock (BE-046, mocked until it ships).
+        module: "partner_stock",
+        audience: "partner",
+        dataId: "CHNL-009",
+        href: "/my-stock",
+      },
+      {
+        id: "dealer-invoices",
+        label: "My invoices",
+        description: "The invoices you raise to your buyers, with their files.",
+        icon: Invoice01Icon,
+        // CHNL-011 · Q51, decided 3 Dec: a partner's own invoices (BE-046, mocked until it ships).
+        module: "partner_invoices",
+        audience: "partner",
+        dataId: "CHNL-011",
+        href: "/my-invoices",
       },
       {
         id: "qr-codes",

@@ -6,6 +6,7 @@ Four things not built yet, each planned enough to start:
 2. **The field mobile app** (§2), with location tracking.
 3. **The Polysil website** (§3): a landing page, WhatsApp-verified access to the product range, and a request form.
 4. **An in-app help assistant** (§4) that answers "where is…?" and "how do I…?" questions about the CRM.
+5. **Pending in DMS** (§5): what is left of the client's DMS sheet, and the questions that block it.
 
 Each section lists what it needs from the backend. Those are **proposals**: when a piece starts, file them in [`Backend-Tasks.md`](Backend-Tasks.md) as `BE-NNN` tasks, and register Data IDs in `Frontend/src/lib/data-ids/registry.ts` before writing code (`Frontend/AGENTS.md` §6).
 
@@ -220,3 +221,43 @@ A test set of 40–60 real questions, each with the expected page or steps, runs
 
 1. **Provider:** Gemini or Claude, after the trial.
 2. **Who can use it:** everyone, or staff only (not partners) at first.
+
+---
+
+## 5. Pending in DMS
+
+_Added 3 December 2026._ What's left of the client's DMS list (`CRM and DMS Flowchart.xlsx`, sheet 5 `DMS`, transcribed in `Frontend/Docs/Flowchart-Source.md`) once dealer stock and invoices are live.
+
+### Where the DMS list stands
+
+| DMS item | State | What's left |
+| --- | --- | --- |
+| Lead management, sales order (dealer → company), complaints and help desk, add sub-dealer, accounting and payment (My ledger, view only), reward points and redeem, rating on sales orders and payment collection, feedback, edit, save and delete | ✅ Live | Nothing |
+| **Inventory Add** (dealer's own stock) | 🟡 Built on mocks: **My stock** (CHNL-009, CHNL-010), PR #273 | **BE-046** from the backend. Then the frontend connects, checks it on staging and adds `dealer-stock` to `RELEASED_NAV` (about a day). |
+| **Invoices of Dealer** | 🟡 Built on mocks: **My invoices** (CHNL-011), PR #273 | The same: **BE-046**, then connect, check and release `dealer-invoices`. |
+| **Won lead commission amount report** | ⚠️ Partial | Only **Dealer commissions** (SUBS-017), for staff under Operations, covering subsidy-file commission. Dealers don't see their own commission, and commission on other won leads isn't built. Blocked on **Q48**. |
+| **Won lead other commission report** | ❌ Not built | Blocked on **Q48**. |
+| **Reports** (for dealers) | ⚠️ Partial | Dealers get their own Dashboard, not the Reports menu. Which reports a dealer sees isn't decided. |
+| **Material Planning** (stock management, advance planning; on the Dealer Portal sheet, REQ-1102) | ❌ Not built | On the agreed cut-line (`Frontend/Docs/Plan.md`). The Q51 answer ("only record stock movements and upload invoices") suggests it is dropped, but the client hasn't said so. |
+
+### Questions for the client
+
+1. **Q48, commission rules** (`Frontend/Docs/Open-Questions.md`, ISS-023):
+   - Who earns commission: the dealer, the sub-dealer, the agent?
+   - On what base: order value, payment collected, or margin?
+   - At what rate or slab?
+   - When does it accrue, and when is it payable?
+   - Who approves it?
+   - Does the system calculate it, or does Accounts enter it?
+   - Is "other commission" a different kind, or the same rules on other products?
+2. **Reports for dealers:** which reports should a dealer, distributor or sub-dealer see? For example: their own sales by month, commission earned, points earned and used, outstanding balance, or their sub-dealers' sales.
+3. **Material Planning:** is it out of scope, now that dealers only record stock movements (Q51)? If it stays in, what should it do: low-stock alerts, suggested reorder quantities, or a forecast?
+
+### Then
+
+- When Q48 is answered:
+  - file the commission engine and reports as `BE-NNN` tasks;
+  - register Data IDs;
+  - build the dealer's **My commission** and the two reports.
+- When the dealer reports are decided: add a **Reports** entry for partner users with only those reports.
+

@@ -1013,6 +1013,41 @@ export const DATA_IDS = {
       "POST /public/dealer-apply/{token}/submit",
     ],
   },
+  "CHNL-009": {
+    domain: "CHNL",
+    title:
+      "A partner's own stock — on hand by product, and its movements: in from our dispatches, sales and corrections",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /partner-stock",
+      "GET /partner-stock/movements",
+      "GET /partner-stock/export",
+      "GET /partner-stock/movements/export",
+    ],
+    notes: "BE-046, the client's answer to Q51 (3 Dec): recording only, no valued stock.",
+  },
+  "CHNL-010": {
+    domain: "CHNL",
+    title: "Record a partner's stock going out — a sale or use, or a correction",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["POST /partner-stock/movements"],
+    notes: "BE-046. Only the partner's own users record; staff and a distributor read.",
+  },
+  "CHNL-011": {
+    domain: "CHNL",
+    title: "A partner's own invoices — number, date, amount, buyer and the file; add, find, void",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /partner-invoices",
+      "POST /partner-invoices",
+      "POST /partner-invoices/{id}/void",
+      "GET /partner-invoices/export",
+    ],
+    notes: "BE-046. The file is a document on the invoice (`record_type=partner_invoice`).",
+  },
   "MKT-001": {
     domain: "MKT",
     title: "Marketing offers — set by Admin, visible to channel partners only",

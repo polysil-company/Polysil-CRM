@@ -258,6 +258,9 @@ The registry file is the source of truth; this snapshot helps reading.
 | CHNL-006 | GSTIN details — fill a partner's names from the GST record (`GET /gstin/{gstin}`) | shared | in-progress |
 | CHNL-007 | Dealer applications — start one, fill it for the applicant, and decide (`/dealer-applications`, `…/submit`, `…/withdraw`, `…/link`, `…/decision`) | shared | in-progress |
 | CHNL-008 | The dealer applicant's own page — verify the mobile, fill in, upload, submit (`/public/dealer-apply/{token}`, `…/verify`, `…/documents`, `…/submit`) | shared | in-progress |
+| CHNL-009 | A partner's own stock — on hand by product, and its movements: in from our dispatches, sales and corrections (`/partner-stock`, `/partner-stock/movements`, BE-046) | shared | in-progress |
+| CHNL-010 | Record a partner's stock going out — a sale or use, or a correction (`POST /partner-stock/movements`, BE-046) | shared | in-progress |
+| CHNL-011 | A partner's own invoices — number, date, amount, buyer and the file; add, find, void (`/partner-invoices`, BE-046) | shared | in-progress |
 | MKT-001 | Marketing offers — set by Admin, visible to channel partners only | shared | planned |
 | MKT-002 | Marketing material catalogue: today's price and company share; Admin adds, changes and switches off items (`/marketing-materials`) | shared | in-progress |
 | MKT-003 | Marketing material orders: order with company and dealer shares, the lists and their Excel (`/marketing-orders`) | shared | in-progress |
