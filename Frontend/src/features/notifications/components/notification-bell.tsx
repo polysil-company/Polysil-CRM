@@ -35,6 +35,8 @@ import { Button } from "@/components/ui/button";
 import { Icon, type IconGlyph } from "@/components/ui/icon";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AppUpdateBellItem } from "@/features/app-update/components/app-update-entry";
+import { useAppUpdate } from "@/features/app-update/hooks/use-app-update";
 import { useMarkNotificationsRead } from "@/features/notifications/api/notifications.mutations";
 import {
   NOTIFICATION_POLL_MS,
@@ -109,7 +111,16 @@ export function NotificationBell(): React.JSX.Element {
     query.data !== undefined && query.dataUpdatedAt > count.dataUpdatedAt
       ? query.data.unreadCount
       : (count.data ?? 0);
-  const label = unread === 0 ? "Notifications" : `Notifications, ${formatNumber(unread)} unread`;
+  // APP-017 · A newer Android app counts as one more, until it's installed.
+  const update = useAppUpdate();
+  const updates = update.state.kind === "available" ? 1 : 0;
+  const badge = unread + updates;
+  const label =
+    badge === 0
+      ? "Notifications"
+      : updates === 0
+        ? `Notifications, ${formatNumber(unread)} unread`
+        : `Notifications, ${formatNumber(unread)} unread and an app update`;
 
   const markAsRead = (target: "all" | string): void => {
     log.info(
@@ -140,12 +151,12 @@ export function NotificationBell(): React.JSX.Element {
         render={<Button variant="ghost" size="icon-md" aria-label={label} className="relative" />}
       >
         <Icon icon={Notification03Icon} />
-        {unread > 0 ? (
+        {badge > 0 ? (
           <span
             aria-hidden="true"
             className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-2xs font-semibold text-primary-foreground tabular-nums ring-2 ring-panel"
           >
-            {unread > MAX_BADGE_COUNT ? `${String(MAX_BADGE_COUNT)}+` : formatNumber(unread)}
+            {badge > MAX_BADGE_COUNT ? `${String(MAX_BADGE_COUNT)}+` : formatNumber(badge)}
           </span>
         ) : null}
       </PopoverTrigger>
@@ -163,6 +174,12 @@ export function NotificationBell(): React.JSX.Element {
             Mark all as read
           </Button>
         </div>
+        <AppUpdateBellItem
+          update={update}
+          onOpen={() => {
+            setOpen(false);
+          }}
+        />
         <div className="max-h-96 scrollbar-thin overflow-y-auto">
           <QueryView
             query={query}

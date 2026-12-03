@@ -9,6 +9,7 @@ import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.polysil.crm.files.FilesPlugin;
 import com.polysil.crm.tracking.TrackingPlugin;
+import com.polysil.crm.updates.UpdaterPlugin;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -17,6 +18,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TrackingPlugin.class);
         // APP-016 · downloads: the web view can't save a file the page made, so the page hands it here.
         registerPlugin(FilesPlugin.class);
+        // APP-017 · app updates: the page finds the release, the app installs it.
+        registerPlugin(UpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new WebViewBackCallback());
     }

@@ -197,6 +197,15 @@ export const DATA_IDS = {
     notes:
       "Client report, 3 Dec 2026: export did nothing in the app. The page hands the file to the app, which saves it to Downloads and offers to open or share it.",
   },
+  "APP-017": {
+    domain: "APP",
+    title:
+      "Android app updates: a check on launch, an update banner, the version in the menu, and a required update when a release says so (`GET /app/android/latest`)",
+    owner: "shared",
+    status: "in-progress",
+    notes:
+      "Client ask, 3 Dec 2026. BE-048 serves the latest release; the app downloads it only when the user taps Install, never during a duty.",
+  },
   "OBS-001": {
     domain: "OBS",
     title: "Logger utility with runtime log level",

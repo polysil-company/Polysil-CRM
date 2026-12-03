@@ -149,6 +149,7 @@ in the same shape. Never renumber or reuse a number.
 **From the client's ask of 3 Dec**: a picture on each marketing material item
 
 - [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
+- [ ] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high · **can start now**
 
 ---
 
@@ -995,3 +996,43 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** —
 - **Backend notes:** —
 - **Frontend then:** an image picker on the catalogue item (Admin and Marketing: add, replace, remove, with a preview before saving), the picture as a thumbnail on each item in the catalogue and in the order dialog, tap to see it full size, and a neat placeholder for an item without one. The schema already reads `image_url`.
+
+### BE-048 · Tell the Android app its latest release and the oldest version still allowed
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · APP-017 · the client's ask: the app should say when an update is out, update when the user taps Install, and be able to make an update required
+- **What happens today:** nothing tells the app a new APK exists. Staff learn of one by word of mouth and install it by hand from GitHub Releases.
+- **How a release is described (frontend side, PR #274):** the Android APK workflow now asks, every time it is run, whether the release is **optional** or **required**, and for a line of notes for staff. Next to each APK on the GitHub Release (`android-v<version>`, public repo) it publishes `polysil-tracking-<version>-<host>.json`:
+  ```json
+  {
+    "version_code": 5,
+    "version_name": "0.1.4",
+    "host": "crm.polysilirrigation.com",
+    "apk_url": "https://github.com/polysil-company/Polysil-CRM/releases/download/android-v0.1.4/polysil-tracking-0.1.4-crm.polysilirrigation.com.apk",
+    "sha256": "<64 hex>",
+    "size_bytes": 9876543,
+    "required": false,
+    "notes": "Download Excel works in the app.",
+    "published_at": "2026-12-03T10:00:00Z"
+  }
+  ```
+  `host` is the web app the APK opens (`staging` for the test site), so each backend serves only its own site's releases.
+- **What is asked:** `GET /api/v1/app/android/latest`, **no sign-in needed** (a required update must show even on the sign-in screen), answering:
+  ```json
+  { "data": {
+      "version_code": 5, "version_name": "0.1.4",
+      "apk_url": "https://…", "sha256": "<64 hex>", "size_bytes": 9876543,
+      "notes": "Download Excel works in the app.", "published_at": "2026-12-03T10:00:00Z",
+      "min_version_code": 4 } }
+  ```
+  - the newest release for this backend's own site;
+  - `min_version_code`: the highest `version_code` of any release for this site marked `required`, or `0` when none is. Below it the app shows only "Update to continue";
+  - `{ "data": null }` when no release exists for the site;
+  - `apk_url` must be `https` and load without a sign-in. GitHub's download link is fine. If you'd rather copy the APK to R2, use a long-lived public link, not a 10-minute presigned one, since an APK of about 10 MB on a slow connection can take longer;
+  - read the GitHub Releases API server-side and cache it for about 10 minutes, so phones never call GitHub themselves (GitHub allows 60 unauthenticated calls an hour per IP; one office's Wi-Fi would hit that). A `GITHUB_TOKEN` setting raises the limit if you want one;
+  - the app sends its own `?version_code=4`. Log it if useful (who still runs old versions); it must not change the answer.
+- **Why not hard-code it:** a required release must take effect the moment it's published, without a backend deploy.
+- **Done when:** with the 0.1.4 release published for `crm.polysilirrigation.com`, `GET /app/android/latest` on production answers it, without a token; marking a release required raises `min_version_code`; `docs/api/` has the endpoint.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.

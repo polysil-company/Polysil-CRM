@@ -153,6 +153,7 @@ Test behaviour the way a user meets it — roles, labels and visible text — no
 - **Git hooks:** pre-commit runs lint-staged, validates the changelog and regenerates `CHANGELOG.md`; commit-msg runs commitlint; pre-push runs the type check and unit tests.
 - **Done means:** `npm run verify` passes; a changelog entry exists; tests cover the change; UI changes have stories; the change was checked on a phone and a desktop, in light and dark; the pull request checklist is complete.
 - **AI agents** never commit, push, deploy or open a browser unless the developer asks. Report every change with clickable `file:line` links.
+- **Releasing the Android app (APP-017):** every run of **Actions → Android APK** must say whether the release is **optional** or **required** (`update`), with one line of `notes` for staff. The workflow refuses to run without the choice. **Ask the developer releasing it each time, and never assume.** Required makes every older app show only "Update to continue" until it installs the new version, so keep it for a fix the app can't work without. Bump `versionCode` and `versionName` first (`mobile/README.md`).
 
 ### The records every pull request keeps current
 

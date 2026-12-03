@@ -1,5 +1,6 @@
 import type { HttpHandler } from "msw";
 
+import { appUpdateHandlers } from "./app-update";
 import { approvalHandlers } from "./approvals";
 import { assistantHandlers } from "./assistant";
 import { authHandlers } from "./auth";
@@ -50,10 +51,10 @@ import { warrantyHandlers } from "./warranty";
 /**
  * What the backend does not serve yet, so it stays mocked even against a real API
  * (NEXT_PUBLIC_API_MOCKING=partial). A module built before its endpoints exist goes here;
- * remove it the moment its screens are connected. Empty since notifications and messages
- * were connected: every screen talks to the real backend in partial mode.
+ * remove it the moment its screens are connected. Now: the Android app's update check, until
+ * BE-048 ships.
  */
-export const unbuiltHandlers: readonly HttpHandler[] = [];
+export const unbuiltHandlers: readonly HttpHandler[] = [...appUpdateHandlers];
 
 /**
  * Every mock endpoint: the full mock backend (NEXT_PUBLIC_API_MOCKING=enabled) and the

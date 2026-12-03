@@ -139,6 +139,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | APP-014 | A nudge on Schemes and Rewards in the menu: a passing light, and the gift opening | frontend | in-progress |
 | APP-015 | The app's panes keep their scrolling: nothing bounces past the end of the page | frontend | in-progress |
 | APP-016 | Downloads in the Android app: Download Excel and every exported report save to the phone | frontend | in-progress |
+| APP-017 | Android app updates: a check on launch, an update banner, the version in the menu, and a required update when a release says so (`GET /app/android/latest`) | shared | in-progress |
 | OBS-001 | Logger utility with runtime log level | frontend | in-progress |
 | OBS-002 | API client — request IDs, error normalisation, response contract validation | shared | in-progress |
 | DS-001 | Design tokens and component library | frontend | in-progress |
