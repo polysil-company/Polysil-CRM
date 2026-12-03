@@ -39,7 +39,7 @@ from scripts.generate_permission_seed import load_grants  # noqa: E402
 RELEASED = ("leads", "quotations", "sales_orders", "dispatch", "tasks", "users", "masters",
             "partners", "products", "pricing", "chat", "tracking", "reports",
             "subsidy", "complaints", "targets", "payments", "stock", "schemes", "rewards",
-            "marketing_material", "campaigns")
+            "marketing_material", "campaigns", "partner_stock", "partner_invoices")
 
 # seed_demo's sixteen roles, verbatim: the matrix names them
 ROLES: list[tuple[str, str, int, bool, bool]] = [

@@ -148,7 +148,7 @@ in the same shape. Never renumber or reuse a number.
 
 **From the client's decision of 3 Dec**: dealers keep their own stock and invoices (Q51)
 
-- [ ] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high · **can start now**
+- [x] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high
 
 ---
 
@@ -977,7 +977,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-046 · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 3 Dec 2026 · CHNL-009, CHNL-010, CHNL-011 · the client's answer to Q51 (`Frontend/Docs/Open-Questions.md`), ISS-026
 - **The client decided (3 Dec, through the user):**
   - Each distributor, dealer and sub-dealer keeps **only its own** stock and invoices in the app.
@@ -1052,8 +1052,18 @@ in the same shape. Never renumber or reuse a number.
   - a dealer adds an invoice with its file, finds it and voids it;
   - its distributor and the staff who see it read both, and record nothing;
   - the shapes are in `backend/docs/api/partner-stock.md` and `partner-invoices.md`.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** branch `fix/be-046-partner-stock` (FS-092, migration 093)
+- **Backend notes:**
+  - **Read `backend/docs/handover/dealer-stock-and-invoices.md`.** It lists the eight places the backend differs from this ask. The ones your screens must handle:
+    - a `sale` is sent positive, and every `qty` read back is signed (a sale of 250 reads `"-250"`);
+    - `product_inactive` comes only when stock goes in; a switched-off product can still be sold off;
+    - a quantity of 0, or a negative sale, is `422 validation_error` on `lines.N.qty`;
+    - after a `409`, retry with a new `Idempotency-Key`: the same key replays the refusal;
+    - staff send `partner_id` on all three lists and exports, or get `422`.
+  - **One API doc.** Both modules are in `backend/docs/api/partner-stock.md`; there is no separate `partner-invoices.md`.
+  - **Which dispatches fill a dealer's stock.** Only a commercial or industrial order the dealer bought (`partner_id` set, no `lead_id`). A farmer's order naming the dealer, a replacement, a sample and an export add nothing. This is our assumption, sent to the client as question 46.1.
+  - **No backfill.** Past dispatches are not added. Each partner types its opening balance once, as an `adjustment` referenced "Opening".
+  - **Menu.** `dealer-stock` and `dealer-invoices` are in `RELEASED_NAV`. They reach the client's menu when this is deployed.
 - **Frontend then:** already built to this shape on the mock (CHNL-009 to CHNL-011, `Frontend/src/features/partner-stock/`):
   - **My stock** and **My invoices** for partner users;
   - a **Stock and invoices** card on a partner's page.

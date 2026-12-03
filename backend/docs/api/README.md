@@ -27,6 +27,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Notifications | 2 | [`notifications.md`](notifications.md) |
 | Orders | 18 | [`orders.md`](orders.md) |
 | Org Units | 7 | [`org-units.md`](org-units.md) |
+| Partner Stock | 9 | [`partner-stock.md`](partner-stock.md) |
 | Partners | 7 | [`partners.md`](partners.md) |
 | Payments | 9 | [`payments.md`](payments.md) |
 | Portal | 8 | [`portal.md`](portal.md) |

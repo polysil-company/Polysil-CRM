@@ -35,7 +35,7 @@ The documents on one record, newest first.
 
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
-| `record_type` | query | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` | yes |  |
+| `record_type` | query | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` \| `partner_invoice` | yes |  |
 | `record_id` | query | string | yes |  |
 
 **Responses**
@@ -97,7 +97,7 @@ Send the record's `record_type` so the picker offers only what belongs on it.
 
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
-| `record_type` | query | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` \| null |  | FS-070: only the types this kind of record takes. A dealer application takes its five shop and tax documents and `other`; every other record the ten general types. Omitted: every type. |
+| `record_type` | query | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` \| `partner_invoice` \| null |  | FS-070: only the types this kind of record takes. A dealer application takes its five shop and tax documents and `other`; every other record the ten general types. Omitted: every type. |
 
 **Responses**
 
@@ -248,7 +248,7 @@ row names its record (`record_label`). Only records you can see.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | string | yes |  |
-| `record_type` | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` | yes |  |
+| `record_type` | `lead` \| `quotation` \| `sales_order` \| `dispatch` \| `payment` \| `dealer_application` \| `partner_invoice` | yes |  |
 | `record_id` | string | yes |  |
 | `record_label` | string \| null |  | The inquiry, quote, order or dispatch number, on the lead view. |
 | `doc_type` | `purchase_order` \| `payment_proof` \| `signed_quotation` \| `invoice` \| `delivery_challan` \| `transport_receipt` \| `site_photo` \| `land_record` \| `subsidy_document` \| `other` \| `gst_certificate` \| `pan_card` \| `cancelled_cheque` \| `shop_photo` \| `shop_licence` \| `deposit_slip` | yes |  |

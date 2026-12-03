@@ -34,12 +34,12 @@ def grants() -> list[Grant]:
 
 # ── the matrix ───────────────────────────────────────────────────────────────
 
-def test_sixteen_roles_and_twenty_two_modules(grants: list[Grant]) -> None:
-    """ISS-031: 20 modules, not 18; FS-021 adds tracking and FS-025 targets."""
+def test_sixteen_roles_and_twenty_four_modules(grants: list[Grant]) -> None:
+    """ISS-031: 20 modules; FS-021 tracking, FS-025 targets, FS-092 two partner modules."""
     assert len(roles_in(grants)) == 16
-    assert len(modules_in(grants)) == 22
+    assert len(modules_in(grants)) == 24
     assert {"campaigns", "stock", "tracking", "targets"} <= set(modules_in(grants))
-    assert len(all_cells(grants)) == 16 * 22 * len(ACTIONS) == 1760
+    assert len(all_cells(grants)) == 16 * 24 * len(ACTIONS) == 1920
 
 
 def test_the_two_overgrants_the_seed_carried_are_denied(grants: list[Grant]) -> None:
@@ -77,7 +77,7 @@ def test_the_board_views_everything_at_global_and_nothing_else(grants: list[Gran
     board = {g for g in grants if g.role == "board"}
     assert {g.action for g in board} == {"view"}
     assert {g.scope for g in board} == {"global"}
-    assert len(board) == 20
+    assert len(board) == 22  # 24 modules less tracking and stock (RBAC.md 6.4)
 
 
 def test_every_pair_has_a_view_row_with_one_scope(grants: list[Grant]) -> None:

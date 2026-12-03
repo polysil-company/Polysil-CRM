@@ -42,6 +42,7 @@ from api.routers import (
     messages,
     notifications,
     orders,
+    partner_stock,
     payments,
     pricing,
     products,
@@ -272,6 +273,8 @@ def create_app() -> FastAPI:
     app.include_router(payments.partners, prefix=API_PREFIX)
     app.include_router(stock.warehouses, prefix=API_PREFIX)
     app.include_router(stock.router, prefix=API_PREFIX)
+    app.include_router(partner_stock.stock, prefix=API_PREFIX)
+    app.include_router(partner_stock.invoices, prefix=API_PREFIX)
     app.include_router(reports.router, prefix=API_PREFIX)
     app.include_router(reports.leads, prefix=API_PREFIX)
     app.include_router(targets.router, prefix=API_PREFIX)

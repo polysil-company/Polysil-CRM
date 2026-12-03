@@ -58,7 +58,9 @@ RELEASED_NAV = ("dashboard", "messages", "leads", "qr-codes", "quotations", "sal
                 "help", "customers", "ledger", "subsidy", "targets", "complaints", "ratings",
                 "dealer-tasks", "marketing", "campaigns", "schemes", "rewards", "accounts",
                 "receipts", "dealer-commissions", "stock", "complaint-targets",
-                "subsidy-masters", "masters")
+                "subsidy-masters", "masters",
+                # FS-092 (BE-046), the DMS screens
+                "dealer-stock", "dealer-invoices")
 # --source: the code comes from a checkout of the shared repo (its backend/ and
 # Frontend/), the release branch; the client's data files always come from here
 CODE_ROOT = ROOT

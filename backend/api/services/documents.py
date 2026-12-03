@@ -46,6 +46,8 @@ def _raise_for(code: str | None, exc: Exception | None = None) -> None:
         raise ForbiddenError("You may not add documents to this record.") from exc
     if code == "DOCCL":
         raise ConflictError("This record takes no more documents.", code="record_closed") from exc
+    if code == "22023":
+        raise ValidationFailed(fields={"doc_type": "not taken by this record"}) from exc
     if code == "DOCMX":
         raise ValidationFailed(f"Up to {MAX_PER_RECORD} documents on one record.",
                                code="too_many_documents") from exc
@@ -81,6 +83,9 @@ async def add(db: AsyncSession, caller: Caller, *, record_type: str, record_id: 
         raise ValidationFailed("Up to 10 MB.", code="attachment_too_large", fields={"file": "over 10 MB"})
     if doc_type == "other" and not (name or "").strip():
         raise ValidationFailed(fields={"name": "name the document"})
+    # FS-092: an invoice takes only its own types; GAP-516 still holds for the others
+    if record_type == "partner_invoice" and doc_type not in sch.DOC_TYPES_BY_RECORD[record_type]:
+        raise ValidationFailed(fields={"doc_type": "invoice or other"})
     if name is not None and ("\x00" in name or len(name.strip()) > 80):
         raise ValidationFailed(fields={"name": "1 to 80 characters"})
     sniffed = files.sniff(data[:16])

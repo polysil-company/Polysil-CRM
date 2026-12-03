@@ -527,6 +527,29 @@ STOCK_MOVEMENTS: Final = (
     Column("Order", "order"), Column("Note", "note"), Column("By", "created_by.full_name"),
 )
 
+PARTNER_STOCK: Final = (
+    Column("Partner", "partner.name"), Column("Product code", "product.code"),
+    Column("Product", "product.name"), Column("On hand", "on_hand", "decimal"),
+    Column("Unit", "uom"), Column("Last movement", "last_movement_at", "datetime"),
+)
+
+PARTNER_STOCK_MOVEMENTS: Final = (
+    Column("When", "created_at", "datetime"), Column("Partner", "partner.name"),
+    Column("Product code", "product.code"), Column("Product", "product.name"),
+    Column("Quantity", "qty", "decimal"), Column("Unit", "uom"), Column("Kind", "kind"),
+    Column("Reference", "reference"), Column("Dispatch", "dispatch_no"), Column("Order", "order"),
+    Column("Note", "note"), Column("By", "created_by.full_name"),
+)
+
+PARTNER_INVOICES: Final = (
+    Column("Invoice date", "invoice_date", "date"), Column("Invoice no", "invoice_no"),
+    Column("Partner", "partner.name"), Column("Buyer", "buyer_name"),
+    Column("Buyer mobile", "buyer_mobile"), Column("Amount", "amount", "money"),
+    Column("Status", "status"), Column("Void reason", "void_reason"), Column("Note", "note"),
+    Column("File", "file.filename"), Column("By", "created_by.full_name"),
+    Column("Added", "created_at", "datetime"),
+)
+
 WAREHOUSES: Final = (
     Column("Code", "code"), Column("Name", "name"), Column("Default", "is_default", "bool"),
     Column("Active", "is_active", "bool"),

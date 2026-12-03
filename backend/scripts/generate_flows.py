@@ -2071,6 +2071,47 @@ def f_stock() -> None:
     write("31-stock", e)
 
 
+def f_partner_stock() -> None:
+    e, n = [], {}
+    e += title("A dealer's own stock and invoices (DMS)",
+               sub="The partner's books, kept for recording only: a signed ledger filled by our "
+                   "dispatches, sales typed by the partner, invoices with a file (FS-092, BE-046).",
+               status="BUILT (backend). /partner-stock, /partner-stock/movements, "
+                      "/partner-invoices; migration 093.",
+               status_colour=GREEN)
+    _column(e, n, [
+        ("r1", "dispatch on a commercial or industrial order\nthe partner bought: partner_id, no lead_id", BLUE),
+        ("r2", "trigger on dispatch_line: receipt +qty\nin the partner's stock, the line's unit", VIOLET),
+        ("r3", "void: receipt_void negates the stored rows\nmay take on hand below 0; the partner corrects", VIOLET),
+    ], 0)
+    _column(e, n, [
+        ("t1", "POST /partner-stock/movements: sale (sent +)\nor adjustment (signed); Opening = adjustment", BLUE),
+        ("t2", "partner_stock_record(): own partner only,\nxact advisory lock per partner+product, sorted", VIOLET),
+        ("t3", "below 0 refused (409 negative_stock);\nin on a switched-off product refused", GREEN),
+        ("t4", "POST /partner-invoices, then POST /documents\nrecord_type=partner_invoice; void with a reason", BLUE),
+    ], 620)
+    e += note("nRed1", 1240, 0,
+              "REACH IS THE PARTNERS REACH\n\n"
+              "Policies read partner_id IN (SELECT id FROM channel_partner),\n"
+              "under that table's own RLS. The partner_stock scope cell\n"
+              "changes nothing; removing the row does.", w=420, colour=RED)
+    e += note("nRed2", 1240, 220,
+              "DEFINERS SKIP RLS\n\n"
+              "The documents path asks partner_invoice_visible(), which\n"
+              "calls partner_visible_to_caller() (088's live text).\n"
+              "Never paste a partners guard.", w=420, colour=RED)
+    e += note("nRed3", 1240, 440,
+              "A REFUSAL IS STORED AGAINST ITS KEY\n\n"
+              "Retry a 409 negative_stock with a new Idempotency-Key.", w=420, colour=RED)
+    e += note("nGreen1", 1240, 600,
+              "Distributor and staff read; only the partner's own users\n"
+              "write. No amounts or buyers in any event.", w=420, colour=GREEN)
+    e += note("nYellow1", 1240, 740,
+              "Assumed: which dispatches count (GAP-603, question 46.1);\n"
+              "no backfill, Opening typed (GAP-604); GAP-605, GAP-606.", w=420, colour=YELLOW)
+    write("31b-partner-stock", e)
+
+
 def f_reports() -> None:
     e, n = [], {}
     e += title("Reports and the lead 360",
@@ -2757,7 +2798,7 @@ if __name__ == "__main__":
     f_system(); f_request(); f_permissions(); f_lead()
     f_approval(); f_subsidy(); f_outbox(); f_money(); f_pricing()
     f_quotation(); f_order(); f_auth(); f_admin(); f_tasks(); f_complaints(); f_bell_and_messages()
-    f_subsidy_applications(); f_field_tracking(); f_payments(); f_stock()
+    f_subsidy_applications(); f_field_tracking(); f_payments(); f_stock(); f_partner_stock()
     f_reports(); f_targets()
     f_exports(); f_schemes(); f_rewards(); f_commission(); f_marketing()
     f_subsidy_follow_ups(); f_lead_small_gaps()
