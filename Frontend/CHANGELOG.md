@@ -186,7 +186,7 @@ The client's asks of 3 Dec 2026:
 
 #### Discussion
 
-- **The 75% line is our default, not the client's.** It only picks the colour. `CLOSE_TO_TARGET` in `features/dashboard/lib/chart-tones.ts` carries `TODO(RPT-001)` to confirm it.
+- **The 75% line came from us, and the client kept it "for now" (3 Dec).** It only picks the colour. `CLOSE_TO_TARGET` in `features/dashboard/lib/chart-tones.ts` is the one place to change it.
 - **Chart motion is longer than 300ms on purpose.** `--duration-chart` (700ms) is the one documented exception to the 300ms rule. Data entering once, on load, reads better slower, and nobody waits on it. Design-System §8 records it.
 - **The nudge is ambient decoration**, which §8 allows only rarely. It is limited to these two items, rests 6 of every 7 seconds, and never animates the item you're on.
 - **Overscroll can't be checked in this container.** Headless Chromium has no elastic scrolling, and the page measured 900px in a 900px window before and after. Check it on a Mac trackpad.

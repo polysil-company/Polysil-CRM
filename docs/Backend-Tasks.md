@@ -146,6 +146,10 @@ in the same shape. Never renumber or reuse a number.
 
 - [ ] **BE-045** · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area · SUBS-002, SUBS-004, QUOT-014 · high · **with decisions**
 
+**From the client's ask of 3 Dec**: a picture on each marketing material item
+
+- [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
+
 ---
 
 ## Details
@@ -970,3 +974,24 @@ in the same shape. Never renumber or reuse a number.
   - a product search in each field-unit and head-unit row, filling the unit and rate;
   - automatic rows for the per-hectare items, showing their quantity from the area;
   - no rate typed for a priced item.
+
+### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
+
+- **Status:** ⬜ Open · **can start now** (BE-046 is on PR #273, not yet merged; this number follows it)
+- **Asked:** 3 Dec 2026 · MKT-002, MKT-003 · the client's ask: "uploading image and showing it appropriately in preview with each item"
+- **What happens today:**
+  - `Material.image_url` is in `backend/api/schemas/marketing.py` and `marketing-material.md`, described as "Not built yet (GAP-329)". It is always `null`.
+  - `POST /marketing-materials` and `PATCH /marketing-materials/{id}` take JSON only. Nothing accepts a file for an item.
+  - `POST /documents` takes files, but only for a lead, quotation, sales order, dispatch or payment (`RecordType`), so it can't hold an item's picture.
+- **What is asked:**
+  1. **Upload:** `PUT /marketing-materials/{id}/image` (multipart, one `file`), for those with `marketing_material` `edit`, with an `Idempotency-Key` like the other writes. JPEG, PNG or WebP, judged by content (the sniffing in `domain/complaints.py`), up to 10 MB (`MAX_UPLOAD_BYTES`). It replaces the item's picture and answers the `Material`. Stored in R2 like the documents.
+  2. **Remove:** `DELETE /marketing-materials/{id}/image` → `204`, for the same roles.
+  3. **Show:** `image_url` on every `Material` from `GET /marketing-materials` and the create and patch answers: a link the browser can load directly in an `<img>` (a presigned GET is fine). Say how long it lasts, so the frontend knows when a list needs re-fetching. Dealers and field staff ordering see it too (`view`).
+  4. **A smaller copy for the list (optional, say if not):** a thumbnail of about 400 px, `image_thumb_url`, so a catalogue of 30 items doesn't load 30 full photos on a phone. If you'd rather not resize, say so and the frontend shows the full picture scaled down.
+  5. **On an order (optional):** `image_url` on each order line's material, so the order and its approval show the picture too. Say if this should wait.
+- **Errors the frontend will show:** `413` over 10 MB; `422 attachment_type` for a file that isn't JPEG, PNG or WebP (HEIC: say if you convert it or refuse it, since iPhone photos are HEIC); `404` for an item not in scope; `403` without `edit`.
+- **Why:** the client wants each item's picture in the catalogue and when ordering, so a dealer or field officer sees what they are ordering (a banner, a leaflet, a cap) instead of only its name.
+- **Done when:** an item uploaded with a picture returns a loadable `image_url` on `GET /marketing-materials`, for an admin and for a dealer; removing it returns `null`; `marketing-material.md` has the endpoints and fields.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** an image picker on the catalogue item (Admin and Marketing: add, replace, remove, with a preview before saving), the picture as a thumbnail on each item in the catalogue and in the order dialog, tap to see it full size, and a neat placeholder for an item without one. The schema already reads `image_url`.

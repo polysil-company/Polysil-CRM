@@ -26,8 +26,8 @@ export const STAGE_TONES: Readonly<Record<LeadStage, ProportionTone>> = {
 };
 
 /**
- * At or above this share of its target, a finished month counts as close, not behind.
- * TODO(RPT-001): 75% is our default for the colour only; confirm the line with the client.
+ * At or above this share of its target, a finished month counts as close, not behind. It picks
+ * the colour only. The client kept 75% "for now" on 3 Dec 2026; change it here if they move it.
  */
 export const CLOSE_TO_TARGET = 0.75;
 
