@@ -203,17 +203,18 @@ describe("[CMPL-006] Files", () => {
 describe("[CMPL-008] ComplaintTargets", () => {
   afterEach(reset);
 
-  it("shows each severity's target in force, in working hours", async () => {
+  it("shows each severity's target in force, in working days", async () => {
     signInAs("employee");
     show(<ComplaintTargets />);
 
     const high = await screen.findByRole("list", { name: "High severity targets" });
+    // 4 working hours isn't a whole day, so it stays in hours; 18 is 2 working days.
     expect(within(high).getByText("4 working hours")).toBeInTheDocument();
-    expect(within(high).getByText("18 working hours (2 days)")).toBeInTheDocument();
+    expect(within(high).getByText("2 working days")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Set a new target/ })).not.toBeInTheDocument();
   });
 
-  it("sets a new target from today, refusing a resolution quicker than the response", async () => {
+  it("sets a new target in days from today, refusing a resolution quicker than the response", async () => {
     signInAs("admin");
     const user = show(<ComplaintTargets />);
 
@@ -221,26 +222,28 @@ describe("[CMPL-008] ComplaintTargets", () => {
       await screen.findByRole("button", { name: "Set a new target for low severity" }),
     );
     const dialog = await screen.findByRole("dialog");
-    const response = within(dialog).getByLabelText("First response (hours)");
-    const resolution = within(dialog).getByLabelText("Resolution (hours)");
+    const response = within(dialog).getByLabelText("First response (days)");
+    const resolution = within(dialog).getByLabelText("Resolution (days)");
     await user.clear(response);
-    await user.type(response, "10");
+    await user.type(response, "2");
     await user.clear(resolution);
-    await user.type(resolution, "5");
+    await user.type(resolution, "1");
     await user.click(within(dialog).getByRole("button", { name: "Set target" }));
     expect(
       await within(dialog).findByText("Resolution can't be quicker than the first response."),
     ).toBeInTheDocument();
 
     await user.clear(resolution);
-    await user.type(resolution, "36");
+    await user.type(resolution, "4");
     await user.click(within(dialog).getByRole("button", { name: "Set target" }));
 
     expect(await screen.findByText("Target set")).toBeInTheDocument();
     const low = await screen.findByRole("list", { name: "Low severity targets" });
-    expect(within(low).getByText("10 working hours")).toBeInTheDocument();
-    // The one in force before ends today, so it moves to the past.
-    expect(within(low).queryByText("9 working hours")).not.toBeInTheDocument();
+    // Sent as 18 and 36 working hours; shown back in days.
+    expect(within(low).getByText("2 working days")).toBeInTheDocument();
+    expect(within(low).getByText("4 working days")).toBeInTheDocument();
+    // The one in force before (1 and 5 days) ends today, so it moves to the past.
+    expect(within(low).queryByText("5 working days")).not.toBeInTheDocument();
   });
 });
 

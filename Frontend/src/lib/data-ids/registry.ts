@@ -172,6 +172,40 @@ export const DATA_IDS = {
     notes:
       "Client ask, 13 Nov 2026. src/lib/brand.ts holds the words; the Android launcher reads Polysil Sarthi too.",
   },
+  "APP-014": {
+    domain: "APP",
+    title: "A nudge on Schemes and Rewards in the menu: a passing light, and the gift opening",
+    owner: "frontend",
+    status: "in-progress",
+    notes:
+      "Client ask, 3 Dec 2026. Every 7 seconds while not on that page; paused on hover, off under reduced motion.",
+  },
+  "APP-015": {
+    domain: "APP",
+    title: "The app's panes keep their scrolling: nothing bounces past the end of the page",
+    owner: "frontend",
+    status: "in-progress",
+    notes:
+      "Client report, 3 Dec 2026: the dashboard and menu scrolled on into empty space on a desktop.",
+  },
+  "APP-016": {
+    domain: "APP",
+    title:
+      "Downloads in the Android app: Download Excel and every exported report save to the phone",
+    owner: "frontend",
+    status: "in-progress",
+    notes:
+      "Client report, 3 Dec 2026: export did nothing in the app. The page hands the file to the app, which saves it to Downloads and offers to open or share it.",
+  },
+  "APP-017": {
+    domain: "APP",
+    title:
+      "Android app updates: a check on launch, an update banner, the version in the menu, and a required update when a release says so (`GET /app/android/latest`)",
+    owner: "shared",
+    status: "in-progress",
+    notes:
+      "Client ask, 3 Dec 2026. BE-048 serves the latest release; the app downloads it only when the user taps Install, never during a duty.",
+  },
   "OBS-001": {
     domain: "OBS",
     title: "Logger utility with runtime log level",

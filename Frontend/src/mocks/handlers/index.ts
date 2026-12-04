@@ -1,5 +1,6 @@
 import type { HttpHandler } from "msw";
 
+import { appUpdateHandlers } from "./app-update";
 import { approvalHandlers } from "./approvals";
 import { assistantHandlers } from "./assistant";
 import { authHandlers } from "./auth";
@@ -53,9 +54,13 @@ import { warrantyHandlers } from "./warranty";
  * (NEXT_PUBLIC_API_MOCKING=partial). A module built before its endpoints exist goes here;
  * remove it the moment its screens are connected. CHNL-009 … CHNL-011, a partner's own stock and
  * invoices, wait on BE-046 (their invoice files go to the real documents API, which takes them
- * once BE-046 adds the `partner_invoice` record type).
+ * once BE-046 adds the `partner_invoice` record type). The Android app's update check (APP-017)
+ * waits on BE-048.
  */
-export const unbuiltHandlers: readonly HttpHandler[] = [...partnerStockHandlers];
+export const unbuiltHandlers: readonly HttpHandler[] = [
+  ...partnerStockHandlers,
+  ...appUpdateHandlers,
+];
 
 /**
  * Every mock endpoint: the full mock backend (NEXT_PUBLIC_API_MOCKING=enabled) and the

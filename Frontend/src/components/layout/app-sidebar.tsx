@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { useCommandMenu } from "./command-menu-context";
 import { isNavItemActive, visibleNavSections, type NavItem } from "./navigation";
+import { NUDGE_GLYPHS, NUDGE_ICON_CLASSES } from "./nudge-glyphs";
 import { useNavGates } from "./use-nav-gates";
 
 const ENVIRONMENT_LABELS: Readonly<Record<AppEnv, string>> = {
@@ -226,7 +227,7 @@ function SidebarNav({
   return (
     <nav
       aria-label="Primary"
-      className="-mx-3 min-h-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto px-3"
+      className="-mx-3 min-h-0 flex-1 scrollbar-thin overflow-x-hidden overflow-y-auto overscroll-y-none px-3"
     >
       {sections.map((section) => (
         <div
@@ -275,14 +276,17 @@ function SidebarItem({
   const itemClasses =
     "group/item relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm font-medium";
   const planned = item.href === undefined;
+  // APP-014 · Schemes and Rewards draw the eye, except on their own page.
+  const nudge = item.nudge !== undefined && !active && !planned ? item.nudge : null;
 
   const content = (
     <>
       {/* Rail icons grow 16 → 20px by transform, so they read clearly without moving. */}
       <Icon
-        icon={item.icon}
+        icon={nudge === null ? item.icon : NUDGE_GLYPHS[nudge]}
         className={cn(
           "shrink-0 transition-[color,transform] duration-base ease-in-out sidebar-collapsed:scale-125",
+          nudge !== null && NUDGE_ICON_CLASSES[nudge],
           active
             ? "text-foreground"
             : "text-subtle-foreground group-hover/item:text-foreground sidebar-collapsed:text-muted-foreground",
@@ -322,6 +326,7 @@ function SidebarItem({
         className={cn(
           itemClasses,
           "focus-ring-inset transition-colors duration-fast",
+          nudge !== null && "nudge-shimmer",
           active
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

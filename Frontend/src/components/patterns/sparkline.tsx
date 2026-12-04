@@ -54,7 +54,10 @@ export interface SparklineProps {
   className?: string;
 }
 
-/** Tiny inline trend chart. Decorative detail around a number that is shown as text elsewhere. */
+/**
+ * Tiny inline trend chart. Decorative detail around a number that is shown as text elsewhere.
+ * The line draws itself in when it first shows (RPT-001); off under reduced motion.
+ */
 export function Sparkline({
   values,
   label,
@@ -83,11 +86,13 @@ export function Sparkline({
       {area ? (
         <path
           d={`M${first.x},${HEIGHT} L${line.replaceAll(" ", " L")} L${last.x},${HEIGHT} Z`}
-          className="fill-current opacity-10"
+          className="chart-fade-in fill-current opacity-10"
         />
       ) : null}
       <polyline
         points={line}
+        pathLength={1}
+        className="chart-draw"
         fill="none"
         stroke="currentColor"
         strokeWidth={1.5}
@@ -95,7 +100,7 @@ export function Sparkline({
         strokeLinejoin="round"
         vectorEffect="non-scaling-stroke"
       />
-      <circle cx={last.x} cy={last.y} r={2} className="fill-current" />
+      <circle cx={last.x} cy={last.y} r={2} className="chart-fade-in fill-current" />
     </svg>
   );
 }

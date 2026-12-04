@@ -3,6 +3,7 @@
 import {
   Alert02Icon,
   Bug01Icon,
+  Download04Icon,
   FlaskConicalIcon,
   LockPasswordIcon,
   Logout03Icon,
@@ -32,6 +33,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { describeInstalledVersion } from "@/features/app-update/components/app-update-entry";
+import { showUpdateBanner, useAppUpdate } from "@/features/app-update/hooks/use-app-update";
 import { ChangePasswordDialogContent } from "@/features/auth/components/change-password-dialog";
 import { EmailPreferencesDialogContent } from "@/features/auth/components/email-preferences-dialog";
 import { useSignOut } from "@/features/auth/hooks/use-sign-out";
@@ -117,6 +120,7 @@ export function UserMenu(): React.JSX.Element {
             </span>
           </div>
           <DropdownMenuSeparator />
+          <AppVersionItems />
           {clientEnv.apiMocking === "disabled" ? null : (
             <>
               {/* Against a real API (`partial`) the session decides the role, so only scenarios remain. */}
@@ -177,6 +181,35 @@ export function UserMenu(): React.JSX.Element {
           />
         ) : null}
       </Dialog>
+    </>
+  );
+}
+
+/**
+ * APP-017 · Inside the Android app: the installed version, and "Install version 0.1.5" while a
+ * newer one is out, which brings the update banner back. Nothing in a browser.
+ */
+function AppVersionItems(): React.JSX.Element | null {
+  const update = useAppUpdate();
+  const version = describeInstalledVersion(update);
+  if (version === null) return null;
+  const { state } = update;
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel className="font-normal text-muted-foreground">
+          {version}
+        </DropdownMenuLabel>
+        {state.kind === "available" ? (
+          <DropdownMenuItem onClick={showUpdateBanner}>
+            <Icon icon={Download04Icon} />
+            {state.required
+              ? `Update required: ${state.release.versionName}`
+              : `Install version ${state.release.versionName}`}
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
     </>
   );
 }

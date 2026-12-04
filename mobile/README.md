@@ -20,6 +20,15 @@ Open **Duty** from the menu. Each card that shows is one thing to do; **Go on du
 - **Location (GPS): on.**
 - **Autostart** (Xiaomi, Redmi, POCO, Oppo, Realme, Vivo, OnePlus, Samsung). These phones can stop apps in the background. Duty links to your phone's page on dontkillmyapp.com; follow it once. The app can't check this setting, so it's advice, not a blocker.
 
+## Updates (APP-017)
+
+When a new version is out, the app says so once when you open it: **"Version … is ready"**, with **Install** and **Later**. The version you have is in your menu, and the update also waits in the bell until it's installed.
+
+- Nothing downloads until you tap **Install**. The first time, Android asks you to allow installs from Polysil Sarthi: tap **Open settings**, switch on **Allow from this source**, come back and tap **Install** again. Then tap **Update** if Android asks; the app restarts as the new version.
+- **Not during a duty:** installing restarts the app, which would stop your route. The app waits until you go off duty.
+- **"Update to continue":** when a version is required, the app shows only that screen until you install it (after your duty, if you're on one).
+- Apps before 0.1.4 can't install by themselves: their **Download** button saves the new APK in the phone's browser; open it and tap **Update**.
+
 ## Every day
 
 - **Go on duty** when you start work, and **Go off duty** when you finish. Your location is recorded only in between.
@@ -48,6 +57,8 @@ Open **Duty** from the menu. Each card that shows is one thing to do; **Go on du
   - The APK is also published on the repo's **Releases** page: one release per version (tag `android-v<version>`), with an APK named for the site it opens, e.g. `polysil-tracking-0.1.1-crm.polysilirrigation.com.apk`. A build for another site adds its own APK to the same release; building the same version again replaces that APK.
   - The keystore never goes in the repository: `*.jks` and `*.keystore` are ignored.
   - Bump `versionCode` and `versionName` in `android/app/build.gradle` on every release.
+  - **Optional or required (APP-017):** the workflow asks every time (`update`: optional or required; it refuses to run on "choose"), and for one line of `notes` for staff. **Ask the people releasing it, never assume** (Frontend/AGENTS.md §11). Required blocks every older app with "Update to continue" until it installs this version: only for a fix the app can't work without. It publishes `polysil-tracking-<version>-<host>.json` beside the APK (version, checksum, size, required, notes), which the backend serves as `GET /app/android/latest` (BE-048).
+- **App updates (APP-017):** `updates/UpdaterPlugin.kt` downloads the release the web app found, checks its SHA-256, that it's this app and newer (`updates/core/`, with JVM tests), and installs it through `PackageInstaller`. Android shows its own "Update?" step unless the app installed its current version itself (`setRequireUserAction`, Android 12+, with `UPDATE_PACKAGES_WITHOUT_USER_ACTION`). `REQUEST_INSTALL_PACKAGES` needs the user's "Install unknown apps" switch once. The release must always be signed with the same keystore, or Android refuses the update. The web side is `Frontend/src/features/app-update/`.
 - **Logo (APP-010):** the launcher icons, splash screens and the web app's logo are drawn from the logo on the quotation PDFs (`backend/worker/templates/assets/polysil-logo.png`). Run `node mobile/scripts/make-brand-assets.mjs [logo.png]` from the repo root to redraw them all, for example when the client sends a sharper logo.
 - **Testing on a phone:** Maestro flows and a step-by-step guide for a testing agent are in [`maestro/README.md`](maestro/README.md).
   - A change to the web app alone needs no new APK.

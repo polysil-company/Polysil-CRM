@@ -150,6 +150,11 @@ in the same shape. Never renumber or reuse a number.
 
 - [x] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high
 
+**From the client's ask of 3 Dec**: a picture on each marketing material item
+
+- [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
+- [ ] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high · **can start now**
+
 ---
 
 ## Details
@@ -1070,3 +1075,63 @@ in the same shape. Never renumber or reuse a number.
 
   It is connected when the endpoints land. Tell us of any difference in names or codes.
 
+### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · MKT-002, MKT-003 · the client's ask: "uploading image and showing it appropriately in preview with each item"
+- **What happens today:**
+  - `Material.image_url` is in `backend/api/schemas/marketing.py` and `marketing-material.md`, described as "Not built yet (GAP-329)". It is always `null`.
+  - `POST /marketing-materials` and `PATCH /marketing-materials/{id}` take JSON only. Nothing accepts a file for an item.
+  - `POST /documents` takes files, but only for a lead, quotation, sales order, dispatch or payment (`RecordType`), so it can't hold an item's picture.
+- **What is asked:**
+  1. **Upload:** `PUT /marketing-materials/{id}/image` (multipart, one `file`), for those with `marketing_material` `edit`, with an `Idempotency-Key` like the other writes. JPEG, PNG or WebP, judged by content (the sniffing in `domain/complaints.py`), up to 10 MB (`MAX_UPLOAD_BYTES`). It replaces the item's picture and answers the `Material`. Stored in R2 like the documents.
+  2. **Remove:** `DELETE /marketing-materials/{id}/image` → `204`, for the same roles.
+  3. **Show:** `image_url` on every `Material` from `GET /marketing-materials` and the create and patch answers: a link the browser can load directly in an `<img>` (a presigned GET is fine). Say how long it lasts, so the frontend knows when a list needs re-fetching. Dealers and field staff ordering see it too (`view`).
+  4. **A smaller copy for the list (optional, say if not):** a thumbnail of about 400 px, `image_thumb_url`, so a catalogue of 30 items doesn't load 30 full photos on a phone. If you'd rather not resize, say so and the frontend shows the full picture scaled down.
+  5. **On an order (optional):** `image_url` on each order line's material, so the order and its approval show the picture too. Say if this should wait.
+- **Errors the frontend will show:** `413` over 10 MB; `422 attachment_type` for a file that isn't JPEG, PNG or WebP (HEIC: say if you convert it or refuse it, since iPhone photos are HEIC); `404` for an item not in scope; `403` without `edit`.
+- **Why:** the client wants each item's picture in the catalogue and when ordering, so a dealer or field officer sees what they are ordering (a banner, a leaflet, a cap) instead of only its name.
+- **Done when:** an item uploaded with a picture returns a loadable `image_url` on `GET /marketing-materials`, for an admin and for a dealer; removing it returns `null`; `marketing-material.md` has the endpoints and fields.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** an image picker on the catalogue item (Admin and Marketing: add, replace, remove, with a preview before saving), the picture as a thumbnail on each item in the catalogue and in the order dialog, tap to see it full size, and a neat placeholder for an item without one. The schema already reads `image_url`.
+
+### BE-048 · Tell the Android app its latest release and the oldest version still allowed
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · APP-017 · the client's ask: the app should say when an update is out, update when the user taps Install, and be able to make an update required
+- **What happens today:** nothing tells the app a new APK exists. Staff learn of one by word of mouth and install it by hand from GitHub Releases.
+- **How a release is described (frontend side, PR #274):** the Android APK workflow now asks, every time it is run, whether the release is **optional** or **required**, and for a line of notes for staff. Next to each APK on the GitHub Release (`android-v<version>`, public repo) it publishes `polysil-tracking-<version>-<host>.json`:
+  ```json
+  {
+    "version_code": 5,
+    "version_name": "0.1.4",
+    "host": "crm.polysilirrigation.com",
+    "apk_url": "https://github.com/polysil-company/Polysil-CRM/releases/download/android-v0.1.4/polysil-tracking-0.1.4-crm.polysilirrigation.com.apk",
+    "sha256": "<64 hex>",
+    "size_bytes": 9876543,
+    "required": false,
+    "notes": "Download Excel works in the app.",
+    "published_at": "2026-12-03T10:00:00Z"
+  }
+  ```
+  `host` is the web app the APK opens (`staging` for the test site), so each backend serves only its own site's releases.
+- **What is asked:** `GET /api/v1/app/android/latest`, **no sign-in needed** (a required update must show even on the sign-in screen), answering:
+  ```json
+  { "data": {
+      "version_code": 5, "version_name": "0.1.4",
+      "apk_url": "https://…", "sha256": "<64 hex>", "size_bytes": 9876543,
+      "notes": "Download Excel works in the app.", "published_at": "2026-12-03T10:00:00Z",
+      "min_version_code": 4 } }
+  ```
+  - the newest release for this backend's own site;
+  - `min_version_code`: the highest `version_code` of any release for this site marked `required`, or `0` when none is. Below it the app shows only "Update to continue";
+  - `{ "data": null }` when no release exists for the site;
+  - `apk_url` must be `https` and load without a sign-in. GitHub's download link is fine. If you'd rather copy the APK to R2, use a long-lived public link, not a 10-minute presigned one, since an APK of about 10 MB on a slow connection can take longer;
+  - read the GitHub Releases API server-side and cache it for about 10 minutes, so phones never call GitHub themselves (GitHub allows 60 unauthenticated calls an hour per IP; one office's Wi-Fi would hit that). A `GITHUB_TOKEN` setting raises the limit if you want one;
+  - the app sends its own `?version_code=4`. Log it if useful (who still runs old versions); it must not change the answer.
+- **Why not hard-code it:** a required release must take effect the moment it's published, without a backend deploy.
+- **Done when:** with the 0.1.4 release published for `crm.polysilirrigation.com`, `GET /app/android/latest` on production answers it, without a token; marking a release required raises `min_version_code`; `docs/api/` has the endpoint.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.
