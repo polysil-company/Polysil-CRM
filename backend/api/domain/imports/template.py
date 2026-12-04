@@ -12,11 +12,12 @@ import io
 from api.domain.imports.fields import FIELDS, ONE_OF
 
 SHEET_TITLES = {"partners": "Partners", "price_list_items": "Price list",
-                "lines": "Order lines", "products": "Products"}
+                "lines": "Order lines", "products": "Products", "stock": "Stock"}
 FILE_NAMES = {"partners": "partner-import-template.xlsx",
               "price_list_items": "price-list-template.xlsx",
               "lines": "order-lines-template.xlsx",
-              "products": "product-import-template.xlsx"}
+              "products": "product-import-template.xlsx",
+              "stock": "stock-import-template.xlsx"}
 HOW_TO = "How to fill"
 INSTRUCTION = ("Fill the first sheet. Keep its header row as it is, in row 1. Do not add rows "
                "above it. One row per item. Delete columns you do not use.")
