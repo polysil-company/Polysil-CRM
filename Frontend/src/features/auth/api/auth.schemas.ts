@@ -92,10 +92,18 @@ export const otpChallengeResponseSchema = z
 
 export type OtpChallengeResponse = z.output<typeof otpChallengeResponseSchema>;
 
+/**
+ * SITE-002 · Why a code is asked for. Left out, it is the CRM's sign-in: only registered
+ * dealers and farmers can sign in. `website`: the public website, where any number may sign in
+ * and an unknown number becomes a website lead and a farmer's account (BE-050).
+ */
+export type OtpPurpose = "website";
+
 export interface OtpVerifyRequest {
   /** E.164 without the plus, e.g. 919876543210. */
   readonly mobile: string;
   readonly code: string;
+  readonly purpose?: OtpPurpose;
 }
 
 /** AUTH-008 · PUT /me/email-preferences: both switches, every time. */

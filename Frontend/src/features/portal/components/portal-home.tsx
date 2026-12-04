@@ -70,7 +70,8 @@ export function PortalHome(): React.JSX.Element {
   return <PortalRecord me={me.data} />;
 }
 
-function PortalOff(): React.JSX.Element {
+/** FARM-001 · Said in place of the record while Polysil has the portal switched off. */
+export function PortalOff(): React.JSX.Element {
   return (
     <Card>
       <CardHeader className="flex-col gap-1">
@@ -84,7 +85,17 @@ function PortalOff(): React.JSX.Element {
   );
 }
 
-function PortalRecord({ me }: { me: PortalMe }): React.JSX.Element {
+/**
+ * FARM-001 · The farmer's record itself. `greeting` is off where the page greets them already
+ * (the website's own page, SITE-004).
+ */
+export function PortalRecord({
+  me,
+  greeting = true,
+}: {
+  me: PortalMe;
+  greeting?: boolean;
+}): React.JSX.Element {
   const ratings = useQuery(portalRatingsQueryOptions());
   const [subject, setSubject] = useState<PortalRatingSubject | null>(null);
   /** Numbers the backend said can't be rated after all: their buttons go. */
@@ -105,14 +116,12 @@ function PortalRecord({ me }: { me: PortalMe }): React.JSX.Element {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-foreground">Namaste, {me.name}</h1>
-        <p className="text-sm text-muted-foreground tabular-nums">
-          {formatIndianPhone(me.mobile)}
-          {me.village === null ? "" : ` · ${me.village}`}
-          {me.territoryName === null ? "" : ` · ${me.territoryName}`}
-        </p>
-      </div>
+      {greeting ? (
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold text-foreground">Namaste, {me.name}</h1>
+          <p className="text-sm text-muted-foreground tabular-nums">{placeLineOf(me)}</p>
+        </div>
+      ) : null}
 
       <ConsentCard me={me} />
 
@@ -145,6 +154,13 @@ function PortalRecord({ me }: { me: PortalMe }): React.JSX.Element {
       </Dialog>
     </div>
   );
+}
+
+/** "+91 98765 43210 · Raniya · Savli": the farmer's mobile and place, as one line. */
+export function placeLineOf(me: PortalMe): string {
+  return [formatIndianPhone(me.mobile), me.village, me.territoryName]
+    .filter((part): part is string => part !== null && part !== "")
+    .join(" · ");
 }
 
 /** FARM-002 · Whether Polysil may contact the farmer, which they switch themselves. */

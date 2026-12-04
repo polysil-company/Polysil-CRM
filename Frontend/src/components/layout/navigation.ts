@@ -1,4 +1,5 @@
 import {
+  Globe02Icon,
   Analytics01Icon,
   BubbleChatIcon,
   CheckmarkBadge01Icon,
@@ -525,6 +526,18 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         audience: "staff",
         dataId: "MSTR-001",
         href: "/masters",
+      },
+      {
+        id: "public-website",
+        label: "Public website",
+        description:
+          "The website farmers see: front page, products, team, gallery, downloads, contact and SEO.",
+        icon: Globe02Icon,
+        module: "website",
+        // GET /website/content is staff only (BE-049).
+        audience: "staff",
+        dataId: "SITE-008",
+        href: "/public-website",
       },
       {
         id: "company-settings",

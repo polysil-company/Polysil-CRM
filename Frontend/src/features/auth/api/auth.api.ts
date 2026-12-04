@@ -10,6 +10,7 @@ import {
   type ChangePasswordRequest,
   type EmailPreferencesRequest,
   type OtpChallengeResponse,
+  type OtpPurpose,
   type OtpVerifyRequest,
   type StaffSignInRequest,
 } from "./auth.schemas";
@@ -31,16 +32,19 @@ export function signInWithPassword(credentials: StaffSignInRequest): Promise<Ses
   });
 }
 
-/** AUTH-001 · POST /auth/otp/request. Always 202; 422 for a malformed number. */
-export function requestOtp(mobile: string): Promise<OtpChallengeResponse> {
+/**
+ * AUTH-001 · POST /auth/otp/request. Always 202; 422 for a malformed number.
+ * SITE-002 · With `purpose: "website"` a code goes to any number (BE-050).
+ */
+export function requestOtp(mobile: string, purpose?: OtpPurpose): Promise<OtpChallengeResponse> {
   return apiRequest({
-    dataId: "AUTH-001",
+    dataId: purpose === "website" ? "SITE-002" : "AUTH-001",
     logger: log,
     fn: "requestOtp",
     method: "POST",
     path: "/auth/otp/request",
     // The logger masks the number to its last four digits.
-    body: { mobile },
+    body: purpose === undefined ? { mobile } : { mobile, purpose },
     schema: otpChallengeResponseSchema,
     auth: "none",
   });
@@ -49,7 +53,7 @@ export function requestOtp(mobile: string): Promise<OtpChallengeResponse> {
 /** AUTH-001 · POST /auth/otp/verify. 401 invalid_otp covers wrong, expired and burned codes. */
 export function verifyOtp(request: OtpVerifyRequest): Promise<SessionTokens> {
   return apiRequest({
-    dataId: "AUTH-001",
+    dataId: request.purpose === "website" ? "SITE-002" : "AUTH-001",
     logger: log,
     fn: "verifyOtp",
     method: "POST",

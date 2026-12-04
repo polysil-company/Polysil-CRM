@@ -17,6 +17,11 @@ const meWireSchema = z.object({
   territory_name: z.string().nullable(),
   consent_given_at: isoDateTime.nullable(),
   consent_channel: z.string().nullable(),
+  /**
+   * SITE-003 · False for a number that signed in on the website for the first time and has not
+   * given a name and place yet (BE-050). Optional until the backend sends it: missing means true.
+   */
+  profile_complete: z.boolean().optional(),
 });
 export type PortalMeWire = z.input<typeof meWireSchema>;
 
@@ -28,6 +33,7 @@ export const portalMeSchema = z.object({ data: meWireSchema }).transform(({ data
   territoryName: data.territory_name,
   consentGivenAt: data.consent_given_at,
   consentChannel: data.consent_channel,
+  profileComplete: data.profile_complete ?? true,
 }));
 export type PortalMe = z.output<typeof portalMeSchema>;
 

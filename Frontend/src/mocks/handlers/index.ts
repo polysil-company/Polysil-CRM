@@ -48,6 +48,7 @@ import { trackingHandlers } from "./tracking";
 import { userHandlers } from "./users";
 import { visitHandlers } from "./visits";
 import { warrantyHandlers } from "./warranty";
+import { websiteHandlers } from "./website";
 
 /**
  * What the backend does not serve yet, so it stays mocked even against a real API
@@ -55,11 +56,12 @@ import { warrantyHandlers } from "./warranty";
  * remove it the moment its screens are connected. CHNL-009 … CHNL-011, a partner's own stock and
  * invoices, wait on BE-046 (their invoice files go to the real documents API, which takes them
  * once BE-046 adds the `partner_invoice` record type). The Android app's update check (APP-017)
- * waits on BE-048.
+ * waits on BE-048. The website (SITE-001 … SITE-012) waits on BE-049 … BE-051.
  */
 export const unbuiltHandlers: readonly HttpHandler[] = [
   ...partnerStockHandlers,
   ...appUpdateHandlers,
+  ...websiteHandlers,
 ];
 
 /**

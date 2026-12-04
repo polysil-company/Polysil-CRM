@@ -46,8 +46,19 @@ function apiProxyTarget(): string {
   return raw.replace(/\/+$/, "");
 }
 
+/**
+ * SITE-001 · The website's media host (NEXT_PUBLIC_SITE_MEDIA_ORIGIN), the one remote origin the
+ * image optimiser may fetch from. Unset: no remote images are optimised.
+ */
+function siteMediaPatterns(): URL[] {
+  const raw = process.env.NEXT_PUBLIC_SITE_MEDIA_ORIGIN?.trim() ?? "";
+  if (raw === "" || !URL.canParse(raw)) return [];
+  return [new URL("/**", new URL(raw).origin)];
+}
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  images: { remotePatterns: siteMediaPatterns() },
   typedRoutes: true,
   poweredByHeader: false,
   headers() {

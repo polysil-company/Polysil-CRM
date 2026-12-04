@@ -15,6 +15,7 @@ import type { RatingWire } from "@/features/ratings/api/ratings.schemas";
 import type { MeResponse } from "@/features/session/api/session.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { readMockConsumerMobile } from "@/lib/dev/mock-settings";
+import { CUSTOMER_SPACE } from "@/mocks/data/customers";
 import { RATING_SPACE, ratingOnComplaint, ratingOnOrder } from "@/mocks/data/ratings";
 import { mockUuid } from "@/mocks/data/reference";
 import { mockDb } from "@/mocks/db";
@@ -59,6 +60,40 @@ export function mockConsumerMe(): MeResponse | null {
 
 function portalOn(): boolean {
   return mockSettings().find((setting) => setting.key === "consumer_portal")?.value === "on";
+}
+
+/**
+ * SITE-002 · A number new to Polysil that signed in on the website: a farmer with no name yet,
+ * who gives it next (SITE-003). Signing in again with the same number finds the same record.
+ */
+export function registerWebsiteNewcomer(mobileWithoutPlus: string): CustomerWire {
+  const mobile = `+${mobileWithoutPlus}`;
+  const existing = mockDb.customers.find((customer) => customer.mobile === mobile);
+  if (existing !== undefined) return existing;
+  const now = new Date().toISOString();
+  const customer: CustomerWire = {
+    id: mockUuid(CUSTOMER_SPACE, 0x900 + mockDb.customers.length),
+    customer_type: "farmer",
+    name: "",
+    mobile,
+    email: null,
+    territory: null,
+    village: null,
+    address: null,
+    survey_no: null,
+    consent_given_at: null,
+    consent_channel: null,
+    lead_count: 0,
+    created_at: now,
+    updated_at: now,
+  };
+  mockDb.customers = [customer, ...mockDb.customers];
+  return customer;
+}
+
+/** SITE-003 … SITE-007 · The same refusals for the website's portal routes (`website.ts`). */
+export function portalGuard(): CustomerWire | Response {
+  return guard();
 }
 
 /** The farmer, or the refusal every portal route gives first. */
@@ -148,7 +183,13 @@ function meOf(customer: CustomerWire): PortalMeWire {
     territory_name: customer.territory?.name ?? null,
     consent_given_at: customer.consent_given_at,
     consent_channel: customer.consent_channel,
+    profile_complete: customer.name.trim() !== "",
   };
+}
+
+/** SITE-003 · The farmer's details as `GET /portal/me` gives them. */
+export function portalMeOf(customer: CustomerWire): PortalMeWire {
+  return meOf(customer);
 }
 
 const ratingSchema = z.object({
@@ -159,12 +200,15 @@ const ratingSchema = z.object({
   comment: z.string().max(1000).nullish(),
 });
 
-/** Inside the portal only `/auth` and `/portal` answer; listed first so it runs first. */
+/**
+ * Inside the portal only `/auth` and `/portal` answer, and `/public`, which needs no sign-in
+ * (SITE-001); listed first so it runs first.
+ */
 export const consumerFenceHandlers = [
   http.all(buildApiUrl("/*"), ({ request }) => {
     if (readMockConsumerMobile() === null) return undefined;
     const path = new URL(request.url).pathname;
-    if (/\/(auth|portal)(\/|$)/.test(path)) return undefined;
+    if (/\/(auth|portal|public)(\/|$)/.test(path)) return undefined;
     return errorResponse(403, "consumer_not_allowed", "Farmers use the portal only.");
   }),
 ];

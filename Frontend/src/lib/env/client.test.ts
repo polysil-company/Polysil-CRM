@@ -10,7 +10,16 @@ describe("[OBS-002] public environment", () => {
       apiMocking: "enabled",
       release: "local",
       navOnly: null,
+      siteMediaOrigin: null,
     });
+  });
+
+  it("[SITE-001] keeps only the origin of the website's media host", () => {
+    expect(
+      parseClientEnv({ NEXT_PUBLIC_SITE_MEDIA_ORIGIN: "https://media.polysil.in/uploads/" })
+        .siteMediaOrigin,
+    ).toBe("https://media.polysil.in");
+    expect(() => parseClientEnv({ NEXT_PUBLIC_SITE_MEDIA_ORIGIN: "not a url" })).toThrow();
   });
 
   it("treats empty values as unset", () => {

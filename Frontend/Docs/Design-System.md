@@ -142,6 +142,15 @@ system font.
 
 > TODO(DS-001): agree the typeface with the client.
 
+**The website's display face (SITE-001):** Archivo, semi-expanded, for the public website's and the
+signed-in website's headings only: `font-display font-stretch-semi-expanded font-semibold`. A firm
+grotesk with a width axis reads like the lettering on an engineering drawing, which suits a company
+that makes pipes and emitters; it was chosen over the usual serif-italic and sans pairing. Body
+text on the website stays Geist, so the website and the CRM read as one brand. `--font-display`
+falls back to Geist wherever the website's layouts don't load Archivo (the CRM never downloads it).
+Section labels on the website are numbered overlines (`01 — Vision`): `text-2xs uppercase
+tracking-wider`, with the number in `font-mono`.
+
 ### Scale — dense, dashboard-first
 
 | Class | Size / line | Use for |
@@ -155,6 +164,7 @@ system font.
 | `text-xl` | 22 / 28 | Page titles |
 | `text-2xl` | 28 / 34 | KPI values |
 | `text-3xl`, `text-4xl` | 36, 48 | Public website only |
+| `text-5xl` | 64 / 66 | The website's hero headline on wide screens only |
 
 **Three weights:** `font-normal` 400, `font-medium` 500, `font-semibold` 600. Hierarchy comes from
 size and colour, not boldness. `font-bold` does not exist.

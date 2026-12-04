@@ -12,7 +12,7 @@ import { sessionKeys } from "@/features/session/api/session.queries";
 import type { Session } from "@/features/session/api/session.schemas";
 import { useSession } from "@/features/session/hooks/use-session";
 import { isApiError } from "@/lib/api/errors";
-import { signInPath } from "@/lib/auth/redirects";
+import { signInPath, websiteSignInPath } from "@/lib/auth/redirects";
 import {
   bootstrapSession,
   getAuthSnapshot,
@@ -35,7 +35,17 @@ import { ForcedPasswordChange } from "./forced-password-change";
  *  - backend down   → an error with a retry, instead of a false "signed out"
  *  - a temporary password in force → the forced password change (AUTH-007), nothing else
  */
-export function AuthGate({ children }: { children: React.ReactNode }): React.JSX.Element {
+export function AuthGate({
+  children,
+  signIn = "app",
+}: {
+  children: React.ReactNode;
+  /**
+   * Where a signed-out visitor goes: the app's sign-in page, or the website's front page with
+   * its sign-in open (SITE-002), for the website's member pages.
+   */
+  signIn?: "app" | "website";
+}): React.JSX.Element {
   const auth = useSyncExternalStore(subscribeAuth, getAuthSnapshot, getServerAuthSnapshot);
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -58,8 +68,9 @@ export function AuthGate({ children }: { children: React.ReactNode }): React.JSX
       auth.endReason === "signed-out"
         ? null
         : `${window.location.pathname}${window.location.search}`;
-    router.replace(signInPath({ next, reason: auth.endReason }));
-  }, [auth.status, auth.endReason, queryClient, router]);
+    const toSignIn = signIn === "website" ? websiteSignInPath : signInPath;
+    router.replace(toSignIn({ next, reason: auth.endReason }));
+  }, [auth.status, auth.endReason, queryClient, router, signIn]);
 
   switch (auth.status) {
     case "signed-in":

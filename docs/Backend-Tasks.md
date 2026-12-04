@@ -155,6 +155,12 @@ in the same shape. Never renumber or reuse a number.
 - [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
 - [ ] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high · **can start now**
 
+**From the client's sheet of 4 Dec** (`Customer_relationship_app_flow.xlsx`): the Polysil website, edited from an Admin "Public Website" tab, with the details visible after a mobile sign-in
+
+- [ ] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
+- [ ] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
+- [ ] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
+
 ---
 
 ## Details
@@ -1135,3 +1141,60 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** —
 - **Backend notes:** —
 - **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.
+
+### BE-049 · The website's content: items for every section, uploads, settings and SEO
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 4 Dec 2026 · SITE-001, SITE-004, SITE-008 … SITE-012 · the client's sheet: every section "add multiple times", "all edit/delete require", managed by Admin; "all the details visible only after login"
+- **What happens today:** nothing stores website content. `GET /public/*` serves the enquiry form, territories and shared quotations only.
+- **The frontend's contract** (`Frontend/src/features/website/api/website.schemas.ts`, mocked in `Frontend/src/mocks/handlers/website.ts`; section rules in `features/website/lib/site-sections.ts`):
+  1. **One item table for every section.** `kind` is one of `vision`, `mission`, `core_value`, `milestone`, `brand_story`, `certification`, `team_group`, `team_member`, `service`, `product`, `gallery`, `download`, `csr`, `social`. Fields: `id`, `kind`, `visible`, `position` (from 0, per kind), `title`, `subtitle` (role, year, product family, download category code, social platform code), `body`, `group_id` (a team member's `team_group`), `url` (a social link), `media` (ordered list of media objects), `lists` (`sizes`, `features`, `benefits`, `advantages`: string arrays, empty outside products), `on_front_page` (products only), `updated_at`.
+  2. **Media:** `POST /website/media` (multipart `file` + `purpose` = `image` | `file`, `Idempotency-Key`). Images: JPEG, PNG, WebP up to 8 MB, judged by content; files: PDF (or an image) up to 20 MB. Answers `{id, url, kind, content_type, name, size_bytes, width, height, alt}`. **`url` must be public and cacheable** (an R2 public bucket or CDN path, not a ten-minute presigned link): the front page is cached for five minutes and shared on WhatsApp. `413 file_too_large`, `415 unsupported_type`. Width and height for images, please: the website reserves the space before the picture loads.
+  3. **Items:** `POST /website/items` `{kind, title, subtitle, body, group_id, url, media_ids[], lists, visible, on_front_page}` → the item (`201`); `PATCH /website/items/{id}` with any of those but `kind`; `DELETE /website/items/{id}` → `204` (`409 group_has_members` for a team group still used; `404` once gone); `PUT /website/items/order` `{kind, ids[]}` → that kind's items in their new order (`409 order_out_of_date` when the ids aren't exactly that kind's). `422` with `fields` for the section's rules: required title, length limits, a valid category or platform code, a `group_id` that is a `team_group`, the number of media (min and max per section, as in `site-sections.ts`).
+  4. **Settings, one row:** `welcome_message`, `hero_headline`, `hero_subline`, `hero_image` (media), `intro`, `contact {toll_free, phone, whatsapp, email, address, map_url}`, `seo {title ≤ 70, description ≤ 170, keywords[] ≤ 20, share_image (media), site_url, google_verification}`, `updated_at`. `PATCH /website/settings` takes any of them, images as `hero_image_id` and `seo.share_image_id` (null removes). Seed `contact` from the sheet: toll free `+91 9033210996`, `info@polysilirrigation.com`, "Survey No-340/1, At-Post-Raniya, Sakarda-Bhadrava Road, Ta-Savli, Dist-Vadodara 391780, Gujarat"; and `welcome_message`: "Welcome to Polysil Irrigation Systems Limited, Leading Industrial and Farm Water Management Company in India".
+  5. **Reads:**
+     - `GET /website/content` → `{settings, items[]}` with hidden items, for module `website` `view`.
+     - `GET /public/site`, **no token**: `{hero_headline, hero_subline, hero_image, intro, contact, seo, products[], socials[], updated_at}`, where `products` are visible products with `on_front_page` (`id`, `title`, `subtitle`, first image only) and `socials` are visible social items (`id`, `platform`, `title`, `url`). Nothing else from the sheet: the client wants the rest behind sign-in.
+     - `GET /portal/site` → `{welcome_message, contact, items[]}`, visible items only, ordered by kind then `position`. For **any signed-in user** (staff preview it too). A farmer gets it only while `consumer_portal` is on (`403 portal_off`), like the rest of `/portal`.
+  6. **Permissions:** a new module `website` (`view`, `create`, `edit`, `delete`), granted to Admin. The frontend already gates on it.
+- **Why:** the client manages the website themselves from the CRM, and farmers see the company's details after signing in.
+- **Done when:** an admin can add a product with photos, hide it, reorder products, delete it; `GET /public/site` answers without a token; `GET /portal/site` answers a farmer and a staff member; `docs/api/website.md` and `public.md` have the endpoints.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** remove `websiteHandlers` from `unbuiltHandlers`, check the admin tab and both reads on staging, and set `SITE_MEDIA_ORIGIN` (`NEXT_PUBLIC_SITE_MEDIA_ORIGIN`) to the media host so the website serves optimised images.
+
+### BE-050 · Website sign-in for any mobile: a new number becomes a website lead
+
+- **Status:** ⬜ Open · **with decisions**
+- **Asked:** 4 Dec 2026 · SITE-002, SITE-003 · the client's sheet: "If mobile number is new then lead add automatically in CRM, and the user uses the web app"
+- **What happens today:** `POST /auth/otp/verify` signs in only dealers and farmers who already have an account; a farmer gets one once an enquiry is qualified (`consumer-portal.md`).
+- **What is asked:**
+  1. `POST /auth/otp/request` and `POST /auth/otp/verify` take an optional `purpose: "website"`. With it, a code goes to **any** valid Indian mobile (same limits, still always `202`).
+  2. On verify with `purpose: "website"`:
+     - a dealer or staff number signs in as itself (the website sends them to the CRM);
+     - a known farmer signs in as today;
+     - an **unknown number** gets a consumer account **and a lead** (source `website`, no name yet, unassigned or routed to a website queue), then the usual tokens.
+  3. `GET /portal/me` adds `profile_complete` (false until the name is given). Until then `GET /auth/me` sends `full_name: ""` (a string, never null: the frontend reads it as a string).
+  4. `POST /portal/profile` `{name, territory_id, village, crops[], note}` (`Idempotency-Key`) completes the account and the lead, routes the lead by territory like a public enquiry, and answers `GET /portal/me`'s shape. `409 profile_complete` once done; `422` with fields.
+- **Decisions for the backend (say which):**
+  - Is a lead with only a mobile acceptable until the profile is given, or should the lead wait for the profile (the mock creates it at the profile step)?
+  - The cost: every sign-in sends a paid WhatsApp code. Keep `portal_otp_hourly_cap` for website codes too?
+- **Why:** farmers who are new to Polysil sign in on the website and must reach an officer without filling a long form.
+- **Done when:** a new number signs in with `purpose: website`, `profile_complete` is false, `POST /portal/profile` makes the lead visible in the CRM with source Website, and signing in again goes straight in.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** check the sign-in and the "Tell us about you" step on staging.
+
+### BE-051 · A farmer raises a complaint, sends a new request and gives feedback from the website
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 4 Dec 2026 · SITE-005, SITE-006, SITE-007 · the client's sheet: an existing customer can "check existing order detail, make complain and give feedback"; anyone can raise a new request
+- **What is asked** (all for a signed-in farmer, `Idempotency-Key`, same refusals as `/portal`):
+  1. `POST /portal/complaints` `{order_no | null, description}` → `{complaint_no, status, raised_at}` (`201`), a submitted complaint with the farmer as contact, linked to the order (`422 order_not_yours` when it isn't theirs). Type: a "Raised on the website" type or the team sets it at check (say which).
+  2. `POST /portal/enquiries` `{product_ids[], land_hectares | null, note | null}` → `{inquiry_no, status, created_at}` (`201`), a new lead (source `website`) for the farmer, with the chosen website products named in its first note. `409 profile_required` before `POST /portal/profile`.
+  3. `POST /portal/feedback` `{score 1–5, message}` → `{id, created_at}`, stored for the Ratings screen (a `general` rating target, or a list of its own, say which).
+- **Why:** the sheet's "Complain any", "Feedback" and "create a new lead" for the farmer.
+- **Done when:** each answers as above and the complaint and the lead appear in the CRM.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** check the three forms on staging.
