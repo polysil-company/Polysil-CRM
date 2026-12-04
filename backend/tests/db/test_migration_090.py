@@ -53,11 +53,15 @@ async def test_the_industrial_ladder_by_value_and_owner(
     assert await _chain(db, "industrial_order", amount, w.district, level) == [*expected, *TAIL]
 
 
-async def test_the_sales_order_ladder_is_unchanged(db: AsyncSession) -> None:
-    """Rule 6: no MD step on any other order."""
+async def test_the_sales_order_ladder_has_accounts_first_and_the_md_on_top(db: AsyncSession) -> None:
+    """Rule 6 until FS-094: a sales order now opens with Accounts and reaches the MD
+    above the Regional Manager's limit (25,00,000); the industrial order is as above."""
     w = await _world(db)
     chain = await _chain(db, "sales_order", "9000000", w.district, 1)
-    assert chain == ["district_manager", "state_manager", "regional_manager", *TAIL]
+    assert chain == ["account_manager", "district_manager", "state_manager", "regional_manager",
+                     "md_ceo", "dispatch_manager"]
+    assert await _chain(db, "complaint", "9000000", w.district, 1) == [
+        "district_manager", "state_manager", "regional_manager", "account_manager"],         "a complaint refund keeps Accounts last and has no MD"
 
 
 async def test_the_doc_type_check(db: AsyncSession) -> None:

@@ -204,6 +204,20 @@ async def _status(db: AsyncSession, order: str) -> str:
         {"o": order})).scalar_one())
 
 
+async def _line_step(db: AsyncSession, w: World, request: str,
+                     role: str = "district_manager") -> Any:
+    """FS-094: Accounts decides first now. Approve every step before `role`'s, assert
+    `role` is next, and return its step."""
+    who = {"district_manager": w.dm, "state_manager": w.sm, "regional_manager": w.rm,
+           "account_manager": w.accounts, "dispatch_manager": w.dispatcher}
+    for step in await _steps(db, request):
+        if step.role == role:
+            return step
+        assert step.decision is None, step
+        await _decide(db, who[step.role], step.id, remark="Payment seen")
+    raise AssertionError(f"no {role} step")
+
+
 async def _approved(db: AsyncSession, w: World, qty: int = 500, decimals: int = 0) -> str:
     order = await _order(db, w, qty=qty, decimals=decimals)
     request = await _submit(db, w, order)
@@ -306,18 +320,23 @@ async def test_nobody_inserts_an_approval_step_directly(db: AsyncSession) -> Non
     (2, 300_000, ["state_manager"]),
     (3, 900_000, ["regional_manager"]),
     (5, 900_000, []),
+    # FS-094: the MD above the Regional Manager's stand-in, 25,00,000
+    (0, 2_500_000, ["district_manager", "state_manager", "regional_manager"]),
+    (0, 2_500_000.01, ["district_manager", "state_manager", "regional_manager", "md_ceo"]),
+    (4, 2_600_000, ["md_ceo"]),
+    (5, 2_600_000, []),
 ])
 async def test_the_chain_by_band_and_owner_level(db: AsyncSession, owner_level: int,
                                                  amount: float, expected: list[str]) -> None:
-    """FS-011 2.3 over the seeded stand-ins (1,00,000 and 5,00,000), band edges
-    included; Accounts and Dispatch always close it; no level-5 line role ever
-    appears (delta check R-3)."""
+    """FS-011 2.3 over the seeded stand-ins (1,00,000, 5,00,000 and 25,00,000), band
+    edges included. FS-094: Accounts opens it and Dispatch closes it; the MD appears
+    only above the Regional Manager's limit and never for a level-5 owner."""
     w = await _world(db)
     chain = (await db.execute(text(
         "SELECT array_agg(r.code::text ORDER BY x.n) FROM unnest(approval_chain('sales_order', "
         ":a, CAST(:t AS uuid), :l)) WITH ORDINALITY x(id, n) JOIN role r ON r.id = x.id"),
         {"a": Decimal(str(amount)), "t": w.district, "l": owner_level})).scalar_one()
-    assert chain == [*expected, "account_manager", "dispatch_manager"], chain
+    assert chain == ["account_manager", *expected, "dispatch_manager"], chain
 
 
 async def test_a_territory_row_overrides_the_global_one(db: AsyncSession) -> None:
@@ -332,7 +351,7 @@ async def test_a_territory_row_overrides_the_global_one(db: AsyncSession) -> Non
         "SELECT array_agg(r.code::text ORDER BY x.n) FROM unnest(approval_chain('sales_order', "
         "50000, CAST(:t AS uuid), 0)) WITH ORDINALITY x(id, n) JOIN role r ON r.id = x.id"),
         {"t": w.district})).scalar_one()
-    assert chain[:2] == ["district_manager", "state_manager"], chain
+    assert chain[1:3] == ["district_manager", "state_manager"], chain
 
 
 # ── deciding ─────────────────────────────────────────────────────────────────
@@ -350,10 +369,11 @@ async def test_submit_numbers_the_order_and_builds_the_chain_from_the_owner(
         "FROM sales_order WHERE id = CAST(:o AS uuid)"), {"o": order})).one()
     assert row[0].startswith(f"SO/{w.state_code}/") and row[1] == "submitted" and row[2] and row[3]
     steps = await _steps(db, request)
-    assert [s.role for s in steps] == ["district_manager", "account_manager", "dispatch_manager"]
+    assert [s.role for s in steps] == ["account_manager", "district_manager", "dispatch_manager"]
+    await _decide(db, w.accounts, steps[0].id)
     await _as(db, w.dm)
     message = await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', 'x')",
-                             {"s": str(steps[0].id)}, "42501")
+                             {"s": str(steps[1].id)}, "42501")
     assert "self_approval" in message
 
 
@@ -362,7 +382,7 @@ async def test_accounts_and_dispatch_never_decide_a_line_step(db: AsyncSession) 
     escalation is by line role, so they are refused."""
     w = await _world(db)
     request = await _submit(db, w, await _order(db, w))
-    first = (await _steps(db, request))[0]
+    first = await _line_step(db, w, request)
     for who in (w.accounts, w.dispatcher):
         await _as(db, who)
         message = await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', 'x')",
@@ -377,9 +397,9 @@ async def test_a_higher_line_manager_decides_a_lower_step_and_is_recorded(
     and records who and as what."""
     w = await _world(db)
     request = await _submit(db, w, await _order(db, w))
-    first = (await _steps(db, request))[0]
+    first = await _line_step(db, w, request)
     await _decide(db, w.sm, first.id)
-    decided = (await _steps(db, request))[0]
+    decided = (await _steps(db, request))[1]
     assert (decided.role, decided.decision, decided.decided_role) == (
         "district_manager", "approve", "state_manager")
 
@@ -389,12 +409,12 @@ async def test_steps_decide_in_order_and_accounts_must_say_why(db: AsyncSession)
     w = await _world(db)
     order = await _order(db, w)
     request = await _submit(db, w, order)
-    dm, acc, dsp = await _steps(db, request)
-    await _as(db, w.accounts)
-    await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', 'paid')",
-                   {"s": str(acc.id)}, "APREU")
-    await _as_owner(db)
-    assert await _decide(db, w.dm, dm.id, remark=None) == "pending"
+    acc, dm, dsp = await _steps(db, request)
+    assert (acc.role, dm.role, dsp.role) == ("account_manager", "district_manager",
+                                             "dispatch_manager"), "FS-094: Accounts first"
+    await _as(db, w.dm)
+    await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', 'ok')",
+                   {"s": str(dm.id)}, "APREU")
     await _as(db, w.accounts)
     await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', '   ')",
                    {"s": str(acc.id)}, "APRRM")
@@ -405,6 +425,7 @@ async def test_steps_decide_in_order_and_accounts_must_say_why(db: AsyncSession)
     await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'approve', 'again')",
                    {"s": str(acc.id)}, "APRSD")
     await _as_owner(db)
+    assert await _decide(db, w.dm, dm.id, remark=None) == "pending"
     assert await _decide(db, w.dispatcher, dsp.id, remark=None) == "approved"
     assert await _status(db, order) == "approved"
 
@@ -416,7 +437,7 @@ async def test_a_rejection_returns_the_order_to_draft_and_a_resubmit_keeps_the_n
     request = await _submit(db, w, order)
     number = (await db.execute(text("SELECT order_no FROM sales_order WHERE id = CAST(:o AS uuid)"),
                                {"o": order})).scalar_one()
-    dm = (await _steps(db, request))[0]
+    dm = await _line_step(db, w, request)
     await _as(db, w.dm)
     await _refused(db, "SELECT record_decision(CAST(:s AS uuid), 'reject', NULL)",
                    {"s": str(dm.id)}, "APRRM")
@@ -442,7 +463,7 @@ async def test_a_step_with_no_one_of_its_role_in_reach_is_stalled(db: AsyncSessi
     the step; a higher manager still sees it in the queue."""
     w = await _world(db)
     request = await _submit(db, w, await _order(db, w))
-    first = (await _steps(db, request))[0]
+    first = await _line_step(db, w, request)
     stalled = "SELECT approval_step_stalled(CAST(:s AS uuid))"
     assert not (await db.execute(text(stalled), {"s": str(first.id)})).scalar_one()
     await db.execute(text("UPDATE app_user SET is_active = false WHERE id = CAST(:u AS uuid)"),
@@ -462,7 +483,14 @@ async def test_the_queue_holds_my_steps_and_never_my_own_orders(db: AsyncSession
     await _as(db, w.dm)
     queued = {str(r.step_id) for r in (await db.execute(text(
         "SELECT * FROM approval_queue(NULL, NULL, 50, false)"))).all()}
-    assert str((await _steps(db, mine))[0].id) in queued
+    dm_step = (await _steps(db, mine))[1]
+    assert str(dm_step.id) not in queued, "FS-094: not before Accounts has decided"
+    await _as_owner(db)
+    await _line_step(db, w, mine)
+    await _as(db, w.dm)
+    queued = {str(r.step_id) for r in (await db.execute(text(
+        "SELECT * FROM approval_queue(NULL, NULL, 50, false)"))).all()}
+    assert str(dm_step.id) in queued
     await _as_owner(db)
     # the District Manager's own order has no District step, and its Accounts step
     # is neither theirs nor below them
@@ -647,8 +675,8 @@ async def test_accounts_reads_and_decides_but_cannot_create_or_edit_an_order(db:
 async def test_a_district_manager_elsewhere_can_neither_decide_nor_see_the_step(db: AsyncSession) -> None:
     w = await _world(db)
     order = await _order(db, w)
-    step = (await _steps(db, await _submit(db, w, order)))[0]
-    assert step.role == "district_manager"
+    request = await _submit(db, w, order)
+    step = await _line_step(db, w, request)
     tag = uuid.uuid4().hex[:8]
     elsewhere = str((await db.execute(text(
         "INSERT INTO territory (level, name, parent_id) VALUES ('district', :n, CAST(:p AS uuid)) RETURNING id"),
@@ -665,9 +693,7 @@ async def test_a_district_manager_elsewhere_can_neither_decide_nor_see_the_step(
                             {"s": str(step.id)}, "42501")
     assert "not_your_step" in reason
     await _as_owner(db)
-    assert (await _steps(db, str((await db.execute(text(
-        "SELECT id FROM approval_request WHERE entity_id = CAST(:o AS uuid)"),
-        {"o": order})).scalar_one())))[0].decision is None
+    assert (await _steps(db, request))[1].decision is None
 
 
 SEEDED_ROLES = ["field_officer", "district_manager", "state_manager", "regional_manager",
@@ -725,7 +751,7 @@ async def test_a_null_ceiling_below_the_top_ends_the_chain_there(db: AsyncSessio
         "SELECT array_agg(r.code::text ORDER BY x.n) FROM unnest(approval_chain('sales_order', "
         "900000, CAST(:t AS uuid), 0)) WITH ORDINALITY x(id, n) JOIN role r ON r.id = x.id"),
         {"t": w.district})).scalar_one()
-    assert chain == ["district_manager", "account_manager", "dispatch_manager"], chain
+    assert chain == ["account_manager", "district_manager", "dispatch_manager"], chain
 
 
 async def test_cancel_checks_the_expected_status_under_its_own_lock(db: AsyncSession) -> None:

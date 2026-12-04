@@ -56,7 +56,7 @@ async def test_the_claim_carries_every_round_with_its_remarks_outside_the_order(
     await db.execute(text("UPDATE sales_order SET remarks = 'Deliver before sowing' "
                           "WHERE id = CAST(:o AS uuid)"), {"o": order})
     first = await m13._submit(db, w, order)
-    step = (await m13._steps(db, first))[0]
+    step = await m13._line_step(db, w, first)   # FS-094: Accounts approved first
     await m13._decide(db, w.dm, step.id, decision="reject", remark=RETURNED)
     # one transaction stamps both rounds alike; rounds are separate transactions live
     await db.execute(text("UPDATE approval_request SET created_at = created_at - interval '1 hour' "
@@ -81,12 +81,13 @@ async def test_the_claim_carries_every_round_with_its_remarks_outside_the_order(
     assert [(r["round"], r["status"]) for r in rounds] == [(1, "rejected"), (2, "approved")]
     assert rounds[0]["amount"] == "52500.00"
     one = rounds[0]["steps"]
-    assert (one[0]["decision"], one[0]["remark"], one[0]["role"]) == \
+    assert (one[0]["decision"], one[0]["remark"]) == ("approve", "Payment seen")
+    assert (one[1]["decision"], one[1]["remark"], one[1]["role"]) == \
         ("reject", RETURNED, "District Manager")
-    assert one[0]["by"] and one[0]["decided_role"] is None
-    assert all(s["decision"] is None for s in one[1:]), "later steps were not reached"
+    assert one[1]["by"] and one[1]["decided_role"] is None
+    assert all(s["decision"] is None for s in one[2:]), "later steps were not reached"
     assert [s["remark"] for s in rounds[1]["steps"]] == [
-        "ok from district_manager", "ok from account_manager", "ok from dispatch_manager"]
+        "ok from account_manager", "ok from district_manager", "ok from dispatch_manager"]
     assert rounds[0]["requested_by"]
 
 

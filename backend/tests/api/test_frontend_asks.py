@@ -146,10 +146,9 @@ async def _two_waiting(client: httpx.AsyncClient, shop: Shop) -> tuple[dict, dic
     ho = await endpoints._as(client, shop, "field_officer")
     at_dm = await _submitted(client, ho, endpoints._direct(shop))
     at_acc = await _submitted(client, ho, endpoints._direct(shop))
-    dm = await endpoints._as(client, shop, "district_manager")
-    r = await endpoints._decide(client, dm, at_acc["approval"]["steps"][0]["id"])
-    assert r.status_code == 200, r.text
-    return at_dm, r.json()["data"]
+    # FS-094: a new order waits at Accounts; Accounts' approval moves it to the DM
+    at_dm, _ = await endpoints._until(client, shop, at_dm)
+    return at_dm, at_acc
 
 
 async def test_the_accounts_queue_lists_only_orders_at_its_step(

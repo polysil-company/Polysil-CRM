@@ -198,8 +198,15 @@ _LEVEL = {"district_manager": 2, "state_manager": 3, "regional_manager": 4}
 _QUOTATION_LEVEL = {"field_officer": 1, **_LEVEL, "admin_sales": 5}
 # FS-089: an industrial order's ladder, the MD at the top
 _INDUSTRIAL_LEVEL = {"state_manager": 3, "regional_manager": 4, "md_ceo": 5}
-_LADDERS = {"sales_order": _LEVEL, "complaint": _LEVEL, "quotation": _QUOTATION_LEVEL,
+# FS-094: a sales order's ladder, the MD above the Regional Manager. Not the
+# complaint ladder's, which stays three managers (review R-2)
+_SALES_LEVEL = {**_LEVEL, "md_ceo": 5}
+_LADDERS = {"sales_order": _SALES_LEVEL, "complaint": _LEVEL, "quotation": _QUOTATION_LEVEL,
             "industrial_order": _INDUSTRIAL_LEVEL}
+# ladders whose top is fixed: a lower role is never unlimited in any territory, or a
+# state with its own unlimited row would skip the top silently (FS-089 rule 8,
+# FS-094 review R-1)
+_FIXED_TOP = ("industrial_order", "sales_order")
 
 
 async def put_threshold(db: AsyncSession, caller: Caller, body: sch.ThresholdPut
@@ -227,7 +234,7 @@ async def put_threshold(db: AsyncSession, caller: Caller, body: sch.ThresholdPut
         # managers above never see a large order; only the top role may be unlimited
         # FS-089 rule 8: an industrial ladder's top is fixed, so the first row of a
         # territory cannot leave the State Manager uncapped
-        top = (max(levels.values()) if body.doc_type == "industrial_order"
+        top = (max(levels.values()) if body.doc_type in _FIXED_TOP
                else max(levels[r] for r in group if r in levels))
         if levels[body.role] < top:
             raise ValidationFailed(fields={"max_amount": "only the highest role may have no limit"})

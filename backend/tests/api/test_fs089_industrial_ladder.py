@@ -52,12 +52,39 @@ async def test_a_large_industrial_order_climbs_to_the_md_who_decides_it(
     assert done["status"] == "approved"
 
 
-async def test_a_commercial_order_keeps_the_district_managers_ladder(
+async def test_a_commercial_order_opens_with_accounts_and_reaches_the_md_above_the_rm(
         client: httpx.AsyncClient, shop: Shop) -> None:
+    """FS-094: 28,35,000 is above the Regional Manager's 25,00,000 stand-in, so the
+    MD approves after the RM; Accounts first, Dispatch last."""
     ho = await _shop_as(client, shop, "field_officer")
     draft = await _create_order(client, ho, _direct(shop, qty="30000"))
     order = await _submit(client, ho, draft["id"])
-    assert _roles(order) == ["district_manager", "state_manager", "regional_manager", *TAIL]
+    assert _roles(order) == ["account_manager", "district_manager", "state_manager",
+                             "regional_manager", "md_ceo", "dispatch_manager"]
+    done = await _approve_all(client, shop, order)
+    assert done["status"] == "approved"
+    small = await _submit(client, ho, (await _create_order(client, ho, _direct(shop)))["id"])
+    assert _roles(small) == ["account_manager", "district_manager", "dispatch_manager"], \
+        "within the District Manager's limit: no MD"
+
+
+async def test_the_sales_ladder_takes_an_md_limit_and_never_an_unlimited_rm(
+        client: httpx.AsyncClient, shop: Shop) -> None:
+    """FS-094 review R-1 and R-2: the sales ladder's top is fixed at the MD, in every
+    territory; the complaint ladder has no MD."""
+    ha = await _shop_as(client, shop, "admin_sales")
+    put = f"{V1}/approvals/thresholds"
+    r = await client.put(put, headers={**ha, **_key()}, json={
+        "doc_type": "sales_order", "role": "regional_manager", "territory_id": shop.state,
+        "max_amount": None})
+    assert r.status_code == 422 and r.json()["error"]["fields"] == {
+        "max_amount": "only the highest role may have no limit"}, r.text
+    r = await client.put(put, headers={**ha, **_key()}, json={
+        "doc_type": "sales_order", "role": "md_ceo", "territory_id": shop.state,
+        "max_amount": None})
+    assert r.status_code == 200, r.text
+    rows = {(x["doc_type"], x["role"], (x["territory"] or {}).get("id")) for x in r.json()["data"]}
+    assert ("sales_order", "md_ceo", shop.state) in rows and ("sales_order", "md_ceo", None) in rows
 
 
 async def test_a_draft_moved_to_industrial_takes_the_industrial_ladder(
@@ -111,8 +138,9 @@ async def test_the_thresholds_take_the_industrial_ladder_and_cap_below_the_md(
     r = await client.put(put, headers={**ha, **_key()}, json={
         "doc_type": "industrial_order", "role": "district_manager", "max_amount": "1000"})
     assert r.status_code == 422 and "role" in r.json()["error"]["fields"], r.text
+    # FS-094 gives a sales order an MD rung; a complaint refund still has none
     r = await client.put(put, headers={**ha, **_key()}, json={
-        "doc_type": "sales_order", "role": "md_ceo", "max_amount": "1000"})
+        "doc_type": "complaint", "role": "md_ceo", "max_amount": "1000"})
     assert r.status_code == 422 and "role" in r.json()["error"]["fields"], r.text
     r = await client.put(put, headers={**ha, **_key()}, json={
         "doc_type": "industrial_order", "role": "state_manager", "territory_id": shop.state,

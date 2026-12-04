@@ -173,7 +173,8 @@ def main() -> None:
             INSERT INTO approval_threshold (doc_type, role_id, territory_id, max_amount)
             SELECT 'sales_order', r.id, NULL, v.amount
               FROM (VALUES ('district_manager', 100000.00::numeric),
-                           ('state_manager', 500000.00), ('regional_manager', NULL)) v(code, amount)
+                           ('state_manager', 500000.00), ('regional_manager', 2500000.00),
+                           ('md_ceo', NULL)) v(code, amount)
               JOIN role r ON r.code = v.code
             ON CONFLICT (doc_type, role_id, territory_id) DO NOTHING
             """
