@@ -513,7 +513,8 @@ async def test_an_amended_free_sample_is_compared_on_its_gross_and_confirms_noth
                 assert roles == ["account_manager", "dispatch_manager"], roles
                 order = await endpoints._approve_all(client, shop, again)
             else:
-                assert roles[:1] != ["account_manager"], roles
+                # FS-094: Accounts opens every sales order; the managers are back
+                assert roles[0] == "account_manager" and "district_manager" in roles, roles
     finally:
         r2 = fx.sessions()
         try:

@@ -193,10 +193,13 @@ async def test_a_step_whose_role_has_nobody_says_stalled(
     try:
         order = await endpoints._submit(client, ho, (await endpoints._create(client, ho, endpoints._direct(shop)))["id"])
         steps = order["approval"]["steps"]
-        assert steps[0]["role"] == "district_manager" and not any(x["stalled"] for x in steps), steps
+        # FS-094: Accounts first, the District Manager second; stalled is worked out for
+        # the step being waited on, so Accounts decides first
+        assert steps[1]["role"] == "district_manager" and not any(x["stalled"] for x in steps), steps
+        order, _ = await endpoints._until(client, shop, order)
         await _dm_active(False)
         again = (await client.get(f"{V1}/orders/{order['id']}", headers=ho)).json()["data"]["approval"]["steps"]
-        assert [x["stalled"] for x in again] == [True] + [False] * (len(again) - 1), again
+        assert [x["stalled"] for x in again] == [False, True] + [False] * (len(again) - 2), again
         s = sessions()
         try:
             await s.execute(text("SELECT set_config('app.current_user_id', :u, true)"), {"u": shop.ids["dealer"]})

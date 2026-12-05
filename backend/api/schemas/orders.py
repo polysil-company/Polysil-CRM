@@ -279,11 +279,13 @@ class ThresholdPut(BaseModel):
         description="`industrial_order` (FS-089): the ladder an industrial order climbs.")
     role: Literal["field_officer", "district_manager", "state_manager", "regional_manager",
                   "admin_sales", "md_ceo"] = Field(
-        description="An order's rows are for the three managers, and so are a refund's "
-                    "(`complaint`, rupees). A quotation's are for any of the five: the field "
-                    "officer's is the officer's own limit. An industrial order's are for the "
-                    "State Manager, the Regional Manager and the MD (`md_ceo`); only the MD "
-                    "may have no limit.")
+        description="A sales order's rows are for the District, State and Regional Managers "
+                    "and the MD (`md_ceo`, FS-094); only the MD may have no limit, and the MD "
+                    "sees only orders above the Regional Manager's. A refund's (`complaint`, "
+                    "rupees) are for the three managers. A quotation's are for any of the "
+                    "five: the field officer's is the officer's own limit. An industrial "
+                    "order's are for the State Manager, the Regional Manager and the MD "
+                    "(`md_ceo`); only the MD may have no limit.")
     territory_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE, description="Null for the company-wide row.")]
     max_amount: Annotated[Decimal | None, Field(

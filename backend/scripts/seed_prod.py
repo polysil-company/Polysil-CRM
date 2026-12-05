@@ -138,8 +138,9 @@ def main(argv: list[str] | None = None) -> int:
         cur.execute("SELECT assert_role_permission_invariants()")
 
         # the approval stand-ins, as seed_demo writes them; an edited row is left alone
+        # FS-094: the MD above the Regional Manager; RM's stand-in is GAP-613
         for doc, rows in (("sales_order", [("district_manager", "100000"), ("state_manager", "500000"),
-                                           ("regional_manager", None)]),
+                                           ("regional_manager", "2500000"), ("md_ceo", None)]),
                           ("quotation", [("field_officer", "5"), ("district_manager", "10"),
                                          ("state_manager", "15"), ("regional_manager", "20"),
                                          ("admin_sales", None)]),

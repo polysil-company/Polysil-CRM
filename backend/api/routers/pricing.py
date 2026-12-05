@@ -69,7 +69,8 @@ async def list_price_lists(
     sales_type: Annotated[Literal["commercial", "industrial", "subsidised", "general"] | None,
                           Query(description="commercial, industrial or subsidised; general for "
                                             "the lists with no sale type.")] = None,
-    page: Annotated[int, Query(ge=1)] = 1,
+    # a page past this is past any catalogue; a larger offset overflows bigint (a 500)
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> PriceListPage:
     """Every price list you may see, newest first.
@@ -159,7 +160,8 @@ async def list_items(
     q: Annotated[str | None, Query(max_length=100)] = None,
     unpriced: Annotated[bool, Query(
         description="Only the active products this list has no rate for.")] = False,
-    page: Annotated[int, Query(ge=1)] = 1,
+    # a page past this is past any catalogue; a larger offset overflows bigint (a 500)
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> PriceListItemsPage:
     """The rate sheet: every product beside this list's rate for it.

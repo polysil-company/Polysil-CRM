@@ -191,7 +191,8 @@ async def test_value_rises_skips_the_managers_only_when_the_total_did_not_rise(
         if managers_skipped:
             assert roles == ["account_manager", "dispatch_manager"], roles
         else:
-            assert roles[:1] != ["account_manager"], roles
+            # FS-094: Accounts opens every sales order; the managers are back
+            assert roles[0] == "account_manager" and "district_manager" in roles, roles
 
 
 async def test_amend_is_refused_once_shipped_paid_or_a_replacement(

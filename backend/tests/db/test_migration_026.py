@@ -87,7 +87,8 @@ async def test_a_refund_chain_ends_with_accounts_and_an_order_chain_is_unchanged
     assert refund[-1] == "account_manager" and "dispatch_manager" not in refund
     assert refund[:2] == ["district_manager", "state_manager"]
     order = await roles("sales_order", 50000)
-    assert order[-2:] == ["account_manager", "dispatch_manager"], "orders keep Accounts and Dispatch"
+    # FS-094: a sales order opens with Accounts and ends with Dispatch
+    assert (order[0], order[-1]) == ("account_manager", "dispatch_manager"), order
 
 
 def test_a_changed_anchor_fails_the_migration() -> None:

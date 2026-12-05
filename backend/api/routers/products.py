@@ -68,7 +68,8 @@ async def list_products(
         description="true for products on sale, false for switched-off ones. Leave unset "
                     "to list both. A picker sends true.")] = None,
     as_of: AsOfQuery = None,
-    page: Annotated[int, Query(ge=1)] = 1,
+    # a page past this is past any catalogue; a larger offset overflows bigint (a 500)
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> ProductPage:
     """The product picker, and the catalogue screen behind it.
@@ -204,7 +205,8 @@ async def list_tax_rates(
     db: DbSession,
     hsn_code: Annotated[str | None, Query(pattern=HSN_RE)] = None,
     in_force: Annotated[bool, Query(description="Only the rate applying today.")] = False,
-    page: Annotated[int, Query(ge=1)] = 1,
+    # a page past this is past any catalogue; a larger offset overflows bigint (a 500)
+    page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> TaxRatePage:
     """The Council's rates, one row per change per code.

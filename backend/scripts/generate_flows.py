@@ -532,9 +532,17 @@ def f_approval() -> None:
               "                   territory_id, max_amount)\n\n"
               "Global fallback row where territory is NULL;\n"
               "the nearest territory row wins.\n"
-              "Stand-ins: DM 1,00,000, SM 5,00,000, RM uncapped\n"
-              "(question 15.1). Compared with the total\n"
-              "INCLUDING GST. Fixed at submit.", w=350, colour=YELLOW)
+              "Stand-ins: DM 1,00,000, SM 5,00,000, RM 25,00,000,\n"
+              "MD uncapped (question 15.1, GAP-613). Compared\n"
+              "with the total INCLUDING GST. Fixed at submit.", w=350, colour=YELLOW)
+    e += note("n4", 1520, 160,
+              "FS-094: A SALES ORDER STARTS WITH ACCOUNTS\n\n"
+              "Accounts -> DM -> SM -> RM -> MD/CEO (only\n"
+              "above the RM's limit) -> Dispatch. The boxes\n"
+              "left show the ladder; Accounts now goes first.\n"
+              "Industrial: SM -> RM -> MD -> Accounts ->\n"
+              "Dispatch. Complaint refunds: ladder, Accounts.\n"
+              "Orders already in approval keep their steps.", w=380, colour=RED)
     e += note("n3", 0, 480,
               "WHO DECIDES A STEP\n\n"
               "Levels at or below the OWNER's line level are\n"

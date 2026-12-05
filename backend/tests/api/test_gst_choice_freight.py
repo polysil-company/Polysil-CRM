@@ -19,7 +19,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.api.conftest import V1, Catalogue, Staff, _auth, _key
-from tests.api.test_order_endpoints import Shop, _direct, _submit, shop  # noqa: F401  (the fixture)
+from tests.api.test_order_endpoints import (  # noqa: F401  (the fixture)
+    Shop,
+    _direct,
+    _submit,
+    _until,
+    shop,
+)
 from tests.api.test_order_endpoints import _as as _shop_as
 from tests.api.test_order_endpoints import _create as _create_order
 from tests.api.test_quotation_endpoints import (  # noqa: F401  (the fixtures)
@@ -233,6 +239,8 @@ async def test_an_order_carries_a_choice_and_freight_through_submit_to_the_appro
     assert draft["totals"]["total"] == "1180.00"      # 900 + 162 + 100 + 18
     order = await _submit(client, ho, draft["id"])
     assert order["status"] == "submitted" and order["gst_changed_lines"] == 1
+    # FS-094: Accounts decides first, then it waits on the District Manager
+    await _until(client, shop, order)
     hd = await _shop_as(client, shop, "district_manager")
     r = await client.get(f"{V1}/approvals/pending", headers=hd)
     assert r.status_code == 200, r.text
