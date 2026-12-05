@@ -577,12 +577,16 @@ async def test_the_order_counts_and_the_inbox_badge(client: httpx.AsyncClient, s
     orders by whose step is next, and the approver's badge."""
     ho = await _as(client, shop, "field_officer")
     await _create(client, ho, _direct(shop))
-    await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
+    submitted = await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
     r = await client.get(f"{V1}/orders/stats", headers=ho)
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["total"] == 2 and got["by_status"]["draft"] == 1 and got["by_status"]["submitted"] == 1
     assert got["by_status"]["cancelled"] == 0
+    # FS-094: Accounts first, then the District Manager
+    assert got["waiting_on"] == {"account_manager": 1}
+    await _until(client, shop, submitted)
+    got = (await client.get(f"{V1}/orders/stats", headers=ho)).json()
     assert got["waiting_on"] == {"district_manager": 1}
     hm = await _as(client, shop, "district_manager")
     q = (await client.get(f"{V1}/approvals/pending", headers=hm,
