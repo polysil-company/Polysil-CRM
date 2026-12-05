@@ -652,7 +652,7 @@ export const DATA_IDS = {
     status: "in-progress",
     endpoints: ["POST /orders/{orderId}/submit", "POST /orders/{orderId}/cancel"],
     notes:
-      "Submit numbers the order and builds the chain by value: managers, then Accounts, then Dispatch.",
+      "Submit numbers the order and builds the chain: Accounts, then the managers by value (the MD / CEO above the Regional Manager's limit), then Dispatch (FS-094). An industrial order: its managers, then Accounts, then Dispatch.",
   },
   "SO-005": {
     domain: "SO",
@@ -737,7 +737,7 @@ export const DATA_IDS = {
     status: "in-progress",
     endpoints: ["GET /approvals/pending", "POST /approvals/steps/{stepId}/decision"],
     notes:
-      "Quotation discounts and sales orders side by side, with the asker's reason (request_remark, backend #49). An order's chain is its managers by value, then Accounts, then Dispatch.",
+      "Quotation discounts and sales orders side by side, with the asker's reason (request_remark, backend #49). A sales order's chain is Accounts, then its managers by value, then Dispatch (FS-094): a manager sees it only once Accounts has approved.",
   },
   "APPR-002": {
     domain: "APPR",
@@ -1377,6 +1377,21 @@ export const DATA_IDS = {
       "Holidays — the days complaint targets skip, by year; add one ahead, remove a future one (`/holidays`)",
     owner: "shared",
     status: "in-progress",
+  },
+  "MSTR-020": {
+    domain: "MSTR",
+    title:
+      "Stock import from Excel — a warehouse's receipts, or its stock set to a count (`kind=stock` on `/imports`)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /imports",
+      "POST /imports/{id}/check",
+      "POST /imports/{id}/commit",
+      "GET /imports/template",
+    ],
+    notes:
+      "FS-093 (stock-import.md). The Excel import with four options: warehouse, add or count, reference, count date.",
   },
 
   "MSTR-002": {

@@ -2,6 +2,7 @@ import {
   DISCOUNT_LIMIT_ROLES,
   INDUSTRIAL_LIMIT_ROLES,
   ORDER_LIMIT_ROLES,
+  SALES_ORDER_LIMIT_ROLES,
   type ThresholdDocType,
   type LimitRole,
   type Threshold,
@@ -18,8 +19,9 @@ import { formatInr } from "@/lib/format";
  */
 
 /**
- * The roles of a document's ladder, lowest first: a refund climbs the order's managers, and an
- * industrial order its own, up to the MD / CEO (APPR-003).
+ * The roles of a document's ladder, lowest first: a sales order's managers up to the MD / CEO
+ * (FS-094), a refund the three managers, and an industrial order its own, up to the MD / CEO
+ * (APPR-003).
  */
 export function ladderRoles(docType: ThresholdDocType): readonly LimitRole[] {
   switch (docType) {
@@ -28,6 +30,7 @@ export function ladderRoles(docType: ThresholdDocType): readonly LimitRole[] {
     case "industrial_order":
       return INDUSTRIAL_LIMIT_ROLES;
     case "sales_order":
+      return SALES_ORDER_LIMIT_ROLES;
     case "complaint":
       return ORDER_LIMIT_ROLES;
   }

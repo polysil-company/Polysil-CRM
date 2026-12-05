@@ -35,7 +35,7 @@ const LADDERS: readonly {
     docType: "sales_order",
     title: "Order value",
     explain:
-      "Including GST. Each manager approves orders up to their limit; a bigger order goes on to the next level, then to Accounts and Dispatch. Industrial orders have their own ladder below.",
+      "Including GST. Accounts checks every order first. Then each manager approves orders up to their limit, and a bigger order goes on to the next level. The MD/CEO approves only orders above the Regional Manager's limit. Dispatch follows. Industrial orders have their own ladder below.",
     unit: "inr",
   },
   {

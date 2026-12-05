@@ -191,6 +191,37 @@ export const MOCK_IMPORT_FIELDS: Readonly<Record<ImportKind, readonly MockImport
       aliases: ["rate", "price", "unitprice", "amount", "listprice", "netrate"],
     },
   ],
+  // MSTR-020 · FS-093: the quantity's meaning depends on the mode chosen at the check.
+  stock: [
+    ...PRODUCT_FIELDS,
+    {
+      key: "qty",
+      label: "Quantity",
+      required: true,
+      help: "Add to stock: how many came in, more than 0. Set to the count: how many the warehouse holds, 0 or more. In the product's unit.",
+      aliases: [
+        "qty",
+        "quantity",
+        "closingstock",
+        "closingqty",
+        "closing",
+        "balance",
+        "onhand",
+        "stock",
+        "count",
+        "received",
+        "nos",
+        "units",
+      ],
+    },
+    {
+      key: "uom",
+      label: "Unit",
+      required: false,
+      help: "Optional. When given, it must be the product's unit, by code or name.",
+      aliases: ["unit", "uom", "unitofmeasure", "measure", "unitname"],
+    },
+  ],
   lines: [
     ...PRODUCT_FIELDS,
     {
@@ -229,6 +260,7 @@ export const MOCK_IMPORT_ONE_OF: Readonly<Record<ImportKind, readonly (readonly 
   partners: [],
   price_list_items: [["item_code", "description"]],
   lines: [["item_code", "description"]],
+  stock: [["item_code", "description"]],
 };
 
 export interface MockSheet {
@@ -255,6 +287,20 @@ export const MOCK_SAMPLE_WORKBOOKS: Readonly<Record<ImportKind, readonly MockShe
       ],
     },
     { name: "Notes", rows: [["Note"], ["Rates from the October circular."]] },
+  ],
+  stock: [
+    {
+      name: "Closing stock",
+      rows: [
+        ["Item Code", "Particulars", "Unit", "Closing Qty"],
+        ["PL-1001", "", "", "1200"],
+        ["PL-1002", "", "", "300"],
+        ["PL-1003", "", "", "640"],
+        ["PL-1004", "", "", "0"],
+        ["PL-9999", "", "", "15"],
+        ["PL-1005", "", "", ""],
+      ],
+    },
   ],
   lines: [
     {
@@ -426,6 +472,14 @@ export function mappingProblems(
   return problems;
 }
 
+/** MSTR-020 · A stock import's options, as the check sent them. */
+export interface MockStockOptions {
+  readonly warehouseId: string;
+  readonly mode: "add" | "count";
+  readonly reference: string;
+  readonly asOf: string | null;
+}
+
 /** One upload, as the mock keeps it. */
 export interface MockImportBatch {
   readonly wire: ImportBatchWire;
@@ -436,6 +490,7 @@ export interface MockImportBatch {
   readonly owner: string;
   status: "uploaded" | "checked" | "committed" | "discarded";
   mapping: Record<string, number> | null;
-  options: { mode: "replace" | "merge" };
+  /** `mode` for a price list; `stock` for a stock import (MSTR-020), as last checked. */
+  options: { mode: "replace" | "merge"; stock?: MockStockOptions };
   check: ImportCheckWire | null;
 }

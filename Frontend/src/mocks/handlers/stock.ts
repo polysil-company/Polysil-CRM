@@ -69,6 +69,11 @@ function onHand(warehouseId: string, productId: string): number {
     .reduce((sum, row) => sum + milli(row.qty), 0);
 }
 
+/** MSTR-020 · What a warehouse holds of a product now, as the API writes a quantity. */
+export function stockOnHand(warehouseId: string, productId: string): string {
+  return fromMilli(onHand(warehouseId, productId));
+}
+
 function committed(warehouseId: string, productId: string): number {
   return mockDb.orders
     .filter((order) => OPEN_STATUSES.has(order.status) && orderWarehouseId(order) === warehouseId)

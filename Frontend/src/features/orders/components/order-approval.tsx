@@ -47,7 +47,9 @@ function stepStates(approval: ApprovalBlock): StepState[] {
 }
 
 /**
- * SO-004, APPR-001 · The order's approval chain: its managers by value, then Accounts, then
+ * SO-004, APPR-001 · The order's approval chain, in the order the backend sends its steps: for a
+ * sales order Accounts, then its managers by value (the MD / CEO above the Regional Manager's
+ * limit, FS-094), then Dispatch; for an industrial order its managers, then Accounts, then
  * Dispatch. Each step says who decided and why; the step waiting now links to the approvals
  * inbox for those who decide.
  */

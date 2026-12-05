@@ -83,7 +83,9 @@ describe("[APPR-002] approval limits", () => {
     expect(rows.filter((row) => row.docType === "sales_order" && row.territory === null)).toEqual([
       expect.objectContaining({ role: "district_manager", maxAmount: "100000.00", unit: "inr" }),
       expect.objectContaining({ role: "state_manager", maxAmount: "500000.00" }),
-      expect.objectContaining({ role: "regional_manager", maxAmount: null }),
+      // FS-094 · The Regional Manager's stand-in limit; only the MD / CEO above it has none.
+      expect.objectContaining({ role: "regional_manager", maxAmount: "2500000.00" }),
+      expect.objectContaining({ role: "md_ceo", maxAmount: null }),
     ]);
     expect(rows.find((row) => row.role === "field_officer")).toMatchObject({
       maxAmount: "5.00",

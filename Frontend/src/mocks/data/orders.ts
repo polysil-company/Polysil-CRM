@@ -41,9 +41,10 @@ export function qtyText(thousandths: number): string {
 // ── the approval chain ───────────────────────────────────────────────────────────
 
 /**
- * Every manager level up to the one whose limit covers the order (APPR-002), then Accounts,
- * then Dispatch. The mock's owners are field officers, so no level is skipped for the
- * owner's own rank.
+ * FS-094 · A sales order goes to Accounts first, then every manager level up to the one whose
+ * limit covers it (APPR-002; the MD / CEO only above the Regional Manager's), then Dispatch. An
+ * industrial order keeps its own order: its managers, then Accounts, then Dispatch (APPR-003).
+ * The mock's owners are field officers, so no level is skipped for the owner's own rank.
  */
 export function chainFor(
   total: string,
@@ -51,11 +52,10 @@ export function chainFor(
   territoryId: string | null,
   orderType: string | null = null,
 ): string[] {
-  return [
-    ...orderManagersFor(total, thresholds, territoryId, orderType),
-    "account_manager",
-    "dispatch_manager",
-  ];
+  const managers = orderManagersFor(total, thresholds, territoryId, orderType);
+  return orderType === "industrial"
+    ? [...managers, "account_manager", "dispatch_manager"]
+    : ["account_manager", ...managers, "dispatch_manager"];
 }
 
 type ApprovalWire = NonNullable<OrderWire["approval"]>;

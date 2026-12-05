@@ -13,7 +13,8 @@ export const APPROVAL_DOC_TYPES = ["sales_order", "quotation", "complaint"] as c
 export type ApprovalDocType = (typeof APPROVAL_DOC_TYPES)[number];
 
 /**
- * The documents with approval limits: an order's value, a quotation's discount, a complaint's
+ * The documents with approval limits: an order's value (after Accounts, up to the MD / CEO,
+ * FS-094), a quotation's discount, a complaint's
  * refund (FS-015b, rupees, the order's three managers, then Accounts), and an industrial
  * order's value on its own ladder (APPR-003, FS-089).
  */
@@ -141,8 +142,13 @@ export type DecisionForm = { remark: string };
 
 // ── approval limits (APPR-002) ────────────────────────────────────────────────────
 
-/** An order's limits are for the three managers; a quotation's discount for five roles. */
+/** A complaint's refund climbs the three managers (FS-015b); a quotation's discount five roles. */
 export const ORDER_LIMIT_ROLES = ["district_manager", "state_manager", "regional_manager"] as const;
+/**
+ * FS-094 · A sales order's ladder: the three managers, then the MD / CEO, who joins only above
+ * the Regional Manager's limit and alone may have no limit. Accounts comes before them all.
+ */
+export const SALES_ORDER_LIMIT_ROLES = [...ORDER_LIMIT_ROLES, "md_ceo"] as const;
 export const DISCOUNT_LIMIT_ROLES = [
   "field_officer",
   "district_manager",

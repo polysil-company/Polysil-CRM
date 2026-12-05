@@ -16,6 +16,9 @@ describe("[APP-004] mock handler sets", () => {
       "/notifications",
       "/conversations",
       "/staff-directory",
+      // CHNL-009 … CHNL-011 · Served since BE-046.
+      "/partner-stock",
+      "/partner-invoices",
     ]) {
       expect(
         paths(unbuiltHandlers).some((path) => path.includes(fragment)),
@@ -28,11 +31,11 @@ describe("[APP-004] mock handler sets", () => {
     }
   });
 
-  it("mocks only a partner's own stock and invoices and the app's update check in partial mode, until BE-046 and BE-048 ship", () => {
+  it("mocks only the app's update check in partial mode, until BE-048 ships", () => {
     const unbuilt = paths(unbuiltHandlers);
     expect(unbuilt.length).toBeGreaterThan(0);
     for (const path of unbuilt) {
-      const allowed = ["/partner-stock", "/partner-invoices", "/app/android/latest"];
+      const allowed = ["/app/android/latest"];
       expect(
         allowed.some((fragment) => path.includes(fragment)),
         path,

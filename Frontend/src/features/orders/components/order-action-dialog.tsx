@@ -186,7 +186,11 @@ function SubmitForm({ order, onClose }: FormProps): React.JSX.Element {
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
           {order.orderNo === null ? <li>The order gets its number now.</li> : null}
           <li>Prices are checked again at the order&apos;s price date, and GST at today&apos;s.</li>
-          <li>Managers approve it by value, then Accounts, then Dispatch.</li>
+          <li>
+            {order.orderType === "industrial"
+              ? "Managers approve it by value, then Accounts, then Dispatch."
+              : "Accounts checks it first, then managers approve it by value, then Dispatch."}
+          </li>
           <li>It can&apos;t be edited while it waits; a return brings it back to draft.</li>
         </ul>
         <RefusalAlert refusal={refusal} />

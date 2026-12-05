@@ -2,14 +2,15 @@ import { z } from "zod";
 
 /**
  * MSTR-007 · Excel import with column matching (FS-062). Contract: `backend/docs/api/imports.md`,
- * handover `excel-import.md`. One backend for three screens: partners, a draft price list's
- * rates, and an order's or quotation's lines.
+ * handover `excel-import.md`. One backend for four screens: partners, a draft price list's
+ * rates, an order's or quotation's lines, and (MSTR-020, FS-093, handover `stock-import.md`) a
+ * warehouse's stock.
  *
  * Every count and value arrives ready to show: the backend normalises the rows (a mobile as
  * 91XXXXXXXXXX, money with two decimals) and names what it looked up.
  */
 
-export const IMPORT_KINDS = ["partners", "price_list_items", "lines"] as const;
+export const IMPORT_KINDS = ["partners", "price_list_items", "lines", "stock"] as const;
 export type ImportKind = (typeof IMPORT_KINDS)[number];
 
 export const IMPORT_STATUSES = ["uploaded", "checked", "committed", "discarded"] as const;
@@ -51,6 +52,38 @@ export interface ImportLine {
   readonly discounts: readonly [string, string, string];
 }
 
+/** MSTR-020 · `add`: the sheet lists what came in. `count`: what the warehouse holds. */
+export const STOCK_IMPORT_MODES = ["add", "count"] as const;
+export type StockImportMode = (typeof STOCK_IMPORT_MODES)[number];
+
+const stockSummaryWireSchema = z.object({
+  warehouse: z.object({ id: z.string().min(1), code: z.string(), name: z.string() }),
+  mode: z.enum(STOCK_IMPORT_MODES),
+  reference: z.string(),
+  /** The count date, "YYYY-MM-DD"; count mode only. */
+  as_of: z.string().nullable(),
+  changes: z.number().int().nonnegative(),
+  unchanged: z.number().int().nonnegative(),
+  decreases: z.number().int().nonnegative(),
+  below_zero: z.number().int().nonnegative(),
+  earlier: z.object({ at: z.string(), by: z.string().nullable() }).nullable(),
+  fingerprint: z.string(),
+});
+
+/** MSTR-020 · What saving a checked stock import does, by its good rows. */
+export interface StockImportSummary {
+  readonly warehouse: { readonly id: string; readonly code: string; readonly name: string };
+  readonly mode: StockImportMode;
+  readonly reference: string;
+  readonly asOf: string | null;
+  /** Rows that write a movement. */
+  readonly changes: number;
+  /** Count rows equal to the stock: nothing is written for them. */
+  readonly unchanged: number;
+  /** Rows that take stock down. */
+  readonly decreases: number;
+}
+
 const checkWireSchema = z.object({
   total: z.number().int().nonnegative(),
   ok: z.number().int().nonnegative(),
@@ -62,6 +95,8 @@ const checkWireSchema = z.object({
   preview: z.array(z.object({ row: z.number().int(), values: z.record(z.string(), z.unknown()) })),
   column_warnings: z.record(z.string(), z.string()),
   lines: z.array(lineWireSchema).nullable(),
+  /** `stock` imports only (FS-093). */
+  stock: stockSummaryWireSchema.nullish(),
 });
 
 export interface ImportCheck {
@@ -76,6 +111,8 @@ export interface ImportCheck {
   readonly columnWarnings: Readonly<Record<string, string>>;
   /** `lines` imports only: every good row. */
   readonly lines: readonly ImportLine[] | null;
+  /** `stock` imports only: what saving does. The preview then holds the rows that change. */
+  readonly stock: StockImportSummary | null;
 }
 
 /** A preview value as text: the backend sends strings, numbers, booleans and nulls. */
@@ -107,6 +144,18 @@ function toCheck(wire: z.output<typeof checkWireSchema>): ImportCheck {
         qty: line.qty,
         discounts: [line.discount_pct, line.discount2_pct, line.discount3_pct],
       })) ?? null,
+    stock:
+      wire.stock == null
+        ? null
+        : {
+            warehouse: wire.stock.warehouse,
+            mode: wire.stock.mode,
+            reference: wire.stock.reference,
+            asOf: wire.stock.as_of,
+            changes: wire.stock.changes,
+            unchanged: wire.stock.unchanged,
+            decreases: wire.stock.decreases,
+          },
   };
 }
 
@@ -173,7 +222,7 @@ export const importCommitSchema = z
   .object({
     data: z.object({
       status: z.enum(IMPORT_STATUSES),
-      /** Partners created, or rates written. */
+      /** Partners created, rates written, or stock movements written. */
       created: z.number().int().nonnegative(),
       skipped: z.number().int().nonnegative(),
       price_list_id: z.string().nullish(),
@@ -183,8 +232,18 @@ export const importCommitSchema = z
 
 export type ImportCommitResult = z.output<typeof importCommitSchema>;
 
+/** MSTR-020 · A stock import's options, sent with every check; the commit uses the last ones. */
+export interface StockImportOptions {
+  readonly warehouse_id: string;
+  readonly stock_mode: StockImportMode;
+  /** Blank: the backend writes "Import <file name>". */
+  readonly reference?: string;
+  /** Count mode only: "YYYY-MM-DD", today or earlier. */
+  readonly as_of?: string;
+}
+
 /** POST /imports/{id}/check */
 export interface ImportCheckRequest {
   readonly mapping: ImportMapping;
-  readonly options?: { readonly mode: ImportMode };
+  readonly options?: { readonly mode: ImportMode } | StockImportOptions;
 }

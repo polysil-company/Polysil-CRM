@@ -7,6 +7,7 @@ import {
   FileImportIcon,
   FileSpreadsheetIcon,
 } from "@hugeicons/core-free-icons";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -49,22 +50,38 @@ import {
   IMPORT_MODES,
   type ImportBatch,
   type ImportCheck,
+  type ImportCheckRequest,
   type ImportCommitResult,
   type ImportField,
   type ImportKind,
   type ImportLine,
   type ImportMapping,
   type ImportMode,
+  type StockImportSummary,
 } from "@/features/imports/api/imports.schemas";
-import { importRefusal, type ImportRefusal } from "@/features/imports/lib/import-refusals";
+import {
+  importRefusal,
+  optionsRefusal,
+  type ImportRefusal,
+} from "@/features/imports/lib/import-refusals";
+import { warehousesQueryOptions } from "@/features/stock/api/stock.queries";
 import { useAsyncAction, type AsyncActionState } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
 import { createRequestId } from "@/lib/api/request-id";
 import { saveFile } from "@/lib/api/save-file";
-import { formatCount, formatFileSize } from "@/lib/format";
+import { formatCount, formatFileSize, todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
+
+import {
+  emptyStockChoices,
+  StockOptionsFields,
+  StockPreview,
+  StockDone,
+  StockSummaryLine,
+  type StockChoices,
+} from "./stock-import-parts";
 
 const log = createLogger({
   file: "features/imports/components/import-dialog.tsx",
@@ -133,7 +150,12 @@ type Step =
   | { readonly kind: "upload" }
   | { readonly kind: "match"; readonly batch: ImportBatch }
   | { readonly kind: "review"; readonly batch: ImportBatch; readonly check: ImportCheck }
-  | { readonly kind: "done"; readonly result: ImportCommitResult };
+  | {
+      readonly kind: "done";
+      readonly result: ImportCommitResult;
+      /** A stock import's last check: the warehouse the movements went to. */
+      readonly stock: StockImportSummary | null;
+    };
 
 /** The picked file, and the sheet and header row to read it from. */
 interface Source {
@@ -157,7 +179,15 @@ function ImportFlow({
   const [source, setSource] = useState<Source | null>(null);
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [mode, setMode] = useState<ImportMode>("replace");
+  const [stockChoices, setStockChoices] = useState<StockChoices>(emptyStockChoices);
   const [refusal, setRefusal] = useState<ImportRefusal | null>(null);
+  // MSTR-020 · a stock import goes to one warehouse: the default unless another is chosen.
+  const warehouses = useQuery({ ...warehousesQueryOptions(), enabled: kind === "stock" });
+  const warehouseId =
+    stockChoices.warehouseId ??
+    warehouses.data?.find((warehouse) => warehouse.isDefault)?.id ??
+    warehouses.data?.[0]?.id ??
+    null;
   const upload = useUploadImport();
   const check = useCheckImport();
   const commit = useCommitImport();
@@ -218,54 +248,113 @@ function ImportFlow({
     },
   });
 
+  /** The options this kind sends with its check; null while a stock option is missing. */
+  const checkOptions = (): ImportCheckRequest["options"] | null => {
+    if (kind === "price_list_items") return { mode };
+    if (kind !== "stock") return undefined;
+    if (warehouseId === null || stockChoices.mode === null) return null;
+    const reference = stockChoices.reference.trim();
+    return {
+      warehouse_id: warehouseId,
+      stock_mode: stockChoices.mode,
+      ...(reference === "" ? {} : { reference }),
+      ...(stockChoices.mode === "count" && stockChoices.asOf !== ""
+        ? { as_of: stockChoices.asOf }
+        : {}),
+    };
+  };
+
+  /** What the screen can say before asking: a stock option missing or a count date ahead. */
+  const stockProblems = (): Record<string, string> => {
+    if (kind !== "stock") return {};
+    const problems: Record<string, string> = {};
+    if (warehouseId === null) problems.warehouse_id = "Choose a warehouse.";
+    if (stockChoices.mode === null) problems.stock_mode = "Choose what the sheet lists.";
+    if (stockChoices.reference.trim().length > 200) problems.reference = "Up to 200 characters.";
+    if (stockChoices.mode === "count" && stockChoices.asOf > todayInIndia()) {
+      problems.as_of = "Today or earlier.";
+    }
+    return problems;
+  };
+
   const runCheck = useAsyncAction({
-    action: (batch: ImportBatch) => {
-      const body = {
+    action: async (batch: ImportBatch) => {
+      const options = checkOptions();
+      const body: ImportCheckRequest = {
         mapping,
-        ...(kind === "price_list_items" ? { options: { mode } } : {}),
+        ...(options === undefined || options === null ? {} : { options }),
       };
-      return check.mutateAsync({
+      const result = await check.mutateAsync({
         batchId: batch.id,
         body,
         idempotencyKey: checkKey.keyFor({ batch: batch.id, ...body }),
       });
+      return { batch, result };
     },
     logger: log,
     fn: "handleCheckImport",
     dataId: "MSTR-007",
-    onSuccess: (result) => {
+    onSuccess: ({ batch, result }) => {
       checkKey.reset();
-      if (step.kind === "match") setStep({ kind: "review", batch: step.batch, check: result });
+      setRefusal(null);
+      setStep({ kind: "review", batch, check: result });
     },
     onError: (error) => {
-      const read = importRefusal(error);
+      const read = importRefusal(error, kind, "check");
       setRefusal(read);
       if (read.finished) setStep({ kind: "upload" });
     },
   });
 
+  const startCheck = (batch: ImportBatch): void => {
+    const problems = stockProblems();
+    if (Object.keys(problems).length > 0) {
+      setRefusal(optionsRefusal(problems));
+      return;
+    }
+    setRefusal(null);
+    void runCheck.run(batch);
+  };
+
   const runCommit = useAsyncAction({
-    action: ({ batch, skipInvalid }: { batch: ImportBatch; skipInvalid: boolean }) =>
-      commit.mutateAsync({
+    action: async ({
+      batch,
+      skipInvalid,
+      stock,
+    }: {
+      batch: ImportBatch;
+      skipInvalid: boolean;
+      stock: StockImportSummary | null;
+    }) => {
+      const result = await commit.mutateAsync({
         batchId: batch.id,
         skipInvalid,
         idempotencyKey: commitKey.keyFor({ batch: batch.id, skipInvalid }),
-      }),
+      });
+      return { result, stock };
+    },
     logger: log,
     fn: "handleCommitImport",
     dataId: "MSTR-007",
-    onSuccess: (result) => {
+    onSuccess: ({ result, stock }) => {
       commitKey.reset();
       pending.current = null;
       onCommitted?.(result);
-      setStep({ kind: "done", result });
+      setStep({ kind: "done", result, stock });
     },
     onError: (error) => {
-      const read = importRefusal(error);
+      // A refused commit may be retried after a fresh check: a new key for the next one.
+      commitKey.reset();
+      const read = importRefusal(error, kind, "commit");
       setRefusal(read);
+      // "Check again" appears in the footer: not still showing the last check's "Checked".
+      if (read.recheck) runCheck.reset();
       if (read.finished) {
         pending.current = null;
         setStep({ kind: "upload" });
+      } else if (Object.keys(read.options).length > 0 && step.kind === "review") {
+        // The warehouse was switched off: choose another, then check again.
+        setStep({ kind: "match", batch: step.batch });
       }
     },
   });
@@ -304,6 +393,22 @@ function ImportFlow({
             uploadProblems={refusal?.upload ?? {}}
             mode={kind === "price_list_items" ? mode : null}
             onMode={setMode}
+            stock={
+              kind === "stock" ? (
+                <StockOptionsFields
+                  choices={stockChoices}
+                  warehouseId={warehouseId}
+                  problems={refusal?.options ?? {}}
+                  fileName={step.batch.fileName}
+                  disabled={busy}
+                  onChange={(next) => {
+                    setStockChoices(next);
+                    // A changed option is not what the next commit would use: drop its error.
+                    setRefusal(null);
+                  }}
+                />
+              ) : null
+            }
             busy={busy}
             onReread={(sheet, headerRow) => {
               if (source === null) return;
@@ -317,7 +422,13 @@ function ImportFlow({
         {step.kind === "review" ? (
           <ReviewStep batch={step.batch} check={step.check} mapping={mapping} noun={noun} />
         ) : null}
-        {step.kind === "done" ? <DoneStep result={step.result} noun={noun} /> : null}
+        {step.kind === "done" ? (
+          step.stock === null ? (
+            <DoneStep result={step.result} noun={noun} />
+          ) : (
+            <StockDone result={step.result} stock={step.stock} onLedger={onClose} />
+          )
+        ) : null}
         <RefusalNote refusal={refusal} />
       </DialogBody>
       <DialogFooter>
@@ -361,8 +472,7 @@ function ImportFlow({
               successLabel="Checked"
               errorLabel="Not checked"
               onClick={() => {
-                setRefusal(null);
-                void runCheck.run(step.batch);
+                startCheck(step.batch);
               }}
             >
               Check the rows
@@ -377,12 +487,17 @@ function ImportFlow({
             linesAction={linesAction ?? `Add ${noun.many}`}
             busy={busy}
             commitState={runCommit.state}
+            checkState={runCheck.state}
+            recheck={refusal?.recheck ?? false}
             onBack={() => {
               back(step.batch);
             }}
+            onRecheck={() => {
+              startCheck(step.batch);
+            }}
             onCommit={(skipInvalid) => {
               setRefusal(null);
-              void runCommit.run({ batch: step.batch, skipInvalid });
+              void runCommit.run({ batch: step.batch, skipInvalid, stock: step.check.stock });
             }}
             onLines={() => {
               onLines?.(step.check.lines ?? []);
@@ -578,6 +693,7 @@ function MatchStep({
   uploadProblems,
   mode,
   onMode,
+  stock,
   busy,
   onReread,
 }: {
@@ -590,6 +706,8 @@ function MatchStep({
   /** Price imports only. */
   mode: ImportMode | null;
   onMode: (mode: ImportMode) => void;
+  /** Stock imports only: the warehouse, what the sheet lists, the reference and count date. */
+  stock: React.ReactNode;
   busy: boolean;
   onReread: (sheet: string | undefined, headerRow: number | undefined) => void;
 }): React.JSX.Element {
@@ -797,6 +915,7 @@ function MatchStep({
           </RadioGroup>
         </Field>
       )}
+      {stock}
     </div>
   );
 }
@@ -844,18 +963,21 @@ function ReviewStep({
 
   return (
     <div className="flex flex-col gap-4">
-      <div aria-live="polite" className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-foreground">
-          {formatCount(check.total)} {check.total === 1 ? "row" : "rows"}:
-        </p>
-        <Badge variant="success" dot>
-          {formatCount(check.ok)} ready
-        </Badge>
-        {check.errors > 0 ? (
-          <Badge variant="danger" dot>
-            {formatCount(check.errors)} with errors
+      <div aria-live="polite" className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-foreground">
+            {formatCount(check.total)} {check.total === 1 ? "row" : "rows"}:
+          </p>
+          <Badge variant="success" dot>
+            {formatCount(check.ok)} ready
           </Badge>
-        ) : null}
+          {check.errors > 0 ? (
+            <Badge variant="danger" dot>
+              {formatCount(check.errors)} with errors
+            </Badge>
+          ) : null}
+        </div>
+        {check.stock === null ? null : <StockSummaryLine stock={check.stock} />}
       </div>
 
       {warnings.length > 0 ? (
@@ -917,7 +1039,9 @@ function ReviewStep({
         </section>
       ) : null}
 
-      {check.preview.length > 0 ? (
+      {check.stock !== null ? (
+        <StockPreview check={check} stock={check.stock} />
+      ) : check.preview.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 id="import-preview-title" className="text-sm font-semibold text-foreground">
             {check.ok > check.preview.length
@@ -976,7 +1100,10 @@ function ReviewActions({
   linesAction,
   busy,
   commitState,
+  checkState,
+  recheck,
   onBack,
+  onRecheck,
   onCommit,
   onLines,
 }: {
@@ -986,21 +1113,44 @@ function ReviewActions({
   linesAction: string;
   busy: boolean;
   commitState: AsyncActionState;
+  /** A stock import refused because the stock changed: its "Check again" runs the check. */
+  checkState: AsyncActionState;
+  recheck: boolean;
   onBack: () => void;
+  onRecheck: () => void;
   onCommit: (skipInvalid: boolean) => void;
   onLines: () => void;
 }): React.JSX.Element {
   // Which commit button was pressed: only that one shows its progress.
   const [pressed, setPressed] = useState<"all" | "good" | null>(null);
   const goodOnlyLocked = busy && pressed !== "good";
-  const allLocked = check.errors > 0 || check.ok === 0 || (busy && pressed !== "all");
+  // A stock count that matches the stock everywhere writes nothing.
+  const nothingToWrite = check.stock !== null && check.stock.changes === 0;
+  const allLocked =
+    check.errors > 0 || check.ok === 0 || nothingToWrite || (busy && pressed !== "all");
+  const saveLabel =
+    check.stock === null
+      ? `Import ${formatCount(check.ok)} ${check.ok === 1 ? noun.one : noun.many}`
+      : check.stock.mode === "count"
+        ? "Set to the count"
+        : "Add to stock";
   return (
     <>
       <Button variant="outline" disabled={busy} onClick={onBack}>
         <Icon icon={ArrowLeft01Icon} />
         Back to matching
       </Button>
-      {kind === "lines" ? (
+      {recheck ? (
+        <Button
+          state={checkState}
+          loadingLabel="Checking…"
+          successLabel="Checked"
+          errorLabel="Not checked"
+          onClick={onRecheck}
+        >
+          Check again
+        </Button>
+      ) : kind === "lines" ? (
         <Button disabled={check.ok === 0} onClick={onLines}>
           {check.errors > 0
             ? `${linesAction}: the ${formatCount(check.ok)} good ${check.ok === 1 ? noun.one : noun.many}`
@@ -1008,7 +1158,7 @@ function ReviewActions({
         </Button>
       ) : (
         <>
-          {check.errors > 0 && check.ok > 0 ? (
+          {check.errors > 0 && check.ok > 0 && !nothingToWrite ? (
             <Button
               variant="outline"
               disabled={goodOnlyLocked}
@@ -1035,7 +1185,7 @@ function ReviewActions({
               onCommit(false);
             }}
           >
-            Import {formatCount(check.ok)} {check.ok === 1 ? noun.one : noun.many}
+            {saveLabel}
           </Button>
         </>
       )}

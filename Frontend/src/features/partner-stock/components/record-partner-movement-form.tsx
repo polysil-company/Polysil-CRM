@@ -1,6 +1,7 @@
 "use client";
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -17,15 +18,18 @@ import {
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRecordPartnerMovement } from "@/features/partner-stock/api/partner-stock.mutations";
+import { partnerStockQueryOptions } from "@/features/partner-stock/api/partner-stock.queries";
 import {
   PARTNER_RECORDABLE_KINDS,
   type PartnerRecordableKind,
 } from "@/features/partner-stock/api/partner-stock.schemas";
 import { PARTNER_RECORDABLE_LABELS } from "@/features/partner-stock/lib/partner-stock-labels";
 import { ProductSearchPicker } from "@/features/schemes/components/record-pickers";
+import { quantityText } from "@/features/stock/lib/stock-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCloseAfterSuccess } from "@/hooks/use-close-after-success";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
@@ -111,10 +115,17 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
       closeSoon();
     },
     onError: (error) => {
+      // BE-046 · The backend stores a refusal against its Idempotency-Key and replays it for the
+      // same key, so a retry after one (say, once a dispatch has arrived) needs a fresh key. A
+      // lost reply (offline, timeout) keeps its key, so the retry is replayed, not done twice.
+      if (isApiError(error) && (error.status === 409 || error.status === 422)) {
+        idempotency.reset();
+      }
       const fields = readFieldErrors(error) ?? {};
       const byLine: Record<number, string> = {};
       for (const [path, reason] of Object.entries(fields)) {
-        const match = /^lines\.(\d+)\.qty$/.exec(path);
+        // A line's quantity, or its product (switched off, or given twice), 0-based.
+        const match = /^lines\.(\d+)\.(qty|product_id)$/.exec(path);
         if (match?.[1] !== undefined) byLine[Number(match[1])] = reason;
       }
       if (Object.keys(byLine).length > 0) {
@@ -218,9 +229,12 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
                     key={line.productId}
                     className="flex flex-col gap-1 py-2 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <label htmlFor={id} className="pt-2 text-sm text-foreground">
-                      {line.name}
-                    </label>
+                    <div className="flex flex-col gap-0.5 pt-2">
+                      <label htmlFor={id} className="text-sm text-foreground">
+                        {line.name}
+                      </label>
+                      <OnHand productId={line.productId} />
+                    </div>
                     <div className="flex items-start gap-2">
                       <div className="flex flex-col gap-1">
                         <Input
@@ -283,7 +297,7 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
           <p className="text-xs text-muted-foreground">
             {kind === "sale"
               ? "Stock never goes below zero: you can't sell more than you hold."
-              : "A minus takes stock off, for breakage or a recount. Stock never goes below zero."}
+              : "A minus takes stock off, for breakage or a recount. For an opening balance, type only the difference from what you hold now: our dispatches are already counted."}
           </p>
         </section>
 
@@ -308,5 +322,24 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/**
+ * BE-046 · What the partner holds of a product now, beside its line: stock from our dispatches
+ * is already counted, so an opening balance types only the difference, and a sale can't go
+ * past it. Says nothing while it can't be read; the backend still checks.
+ */
+function OnHand({ productId }: { productId: string }): React.JSX.Element | null {
+  const stock = useInfiniteQuery(partnerStockQueryOptions({ partnerId: null, productId }));
+  if (stock.isPending) return <Skeleton className="h-4 w-24" />;
+  if (stock.isError) return null;
+  const row = stock.data.pages[0]?.items.find((item) => item.product.id === productId);
+  return (
+    <span className="text-xs text-muted-foreground tabular-nums">
+      {row === undefined
+        ? "You hold none now"
+        : `You hold ${quantityText(row.onHand, row.uom)} now`}
+    </span>
   );
 }

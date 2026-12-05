@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
@@ -243,6 +243,42 @@ describe("[CHNL-009] MyStockPage", () => {
     const form = await screen.findByRole("form", { name: "Record a sale or correction" });
     await user.click(within(form).getByRole("button", { name: "Record" }));
     expect(await within(form).findByText("Add at least one product.")).toBeInTheDocument();
+  });
+
+  it("shows what is held beside a product, and retries a refused sale with a fresh key", async () => {
+    reset("dealer");
+    const held = (await listPartnerStock(OWN_STOCK)).items[0];
+    if (held === undefined) throw new Error("No stock seeded");
+    const keysSent: string[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.method === "POST" && request.url.endsWith("/partner-stock/movements")) {
+        keysSent.push(request.headers.get("Idempotency-Key") ?? "");
+      }
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<MyStockPage />);
+    await screen.findByRole("list", { name: "Stock by product" });
+    await user.click(screen.getByRole("button", { name: "Record a sale or correction" }));
+    const form = await screen.findByRole("form", { name: "Record a sale or correction" });
+    await user.type(
+      within(form).getByLabelText("Add a product"),
+      held.product.code ?? held.product.name,
+    );
+    await user.click(await screen.findByRole("option", { name: new RegExp(held.product.name) }));
+    expect(await within(form).findByText(/^You hold .+ now$/)).toBeInTheDocument();
+
+    await user.type(within(form).getByLabelText(held.product.name), "999999");
+    await user.click(within(form).getByRole("button", { name: "Record" }));
+    expect(await within(form).findByText(/on hand|more than you hold/i)).toBeInTheDocument();
+    // The button shows its failure for a moment, then is ready again.
+    await user.click(
+      await within(form).findByRole("button", { name: "Record" }, { timeout: 4000 }),
+    );
+    await waitFor(() => {
+      expect(keysSent).toHaveLength(2);
+    });
+    expect(keysSent[0]).not.toBe(keysSent[1]);
+    server.events.removeAllListeners("request:start");
   });
 
   it("lists movements with what came in from our dispatches", async () => {
