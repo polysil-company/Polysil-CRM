@@ -66,7 +66,9 @@ ENTITY_BY_ID: tuple[str, ...] = ("org_unit", "territory", "quotation", "sales_or
                                  # FS-040: campaigns; every staff user reads the list
                                  "campaign",
                                  # FS-051: dealer applications, staff in the partners scope
-                                 "dealer_application")
+                                 "dealer_application",
+                                 # FS-097: the website's content, staff with website view
+                                 "website_item", "website_setting", "website_media")
 
 # A type in both LIVE_TABLES and ENTITY_BY_ID would emit two `WHEN` arms, the
 # first through its reference column's table and the second dead, and PostgreSQL

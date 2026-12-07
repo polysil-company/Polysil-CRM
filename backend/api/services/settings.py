@@ -40,6 +40,12 @@ async def patch_settings(db: AsyncSession, body: sch.SettingsPatch) -> list[sch.
     if bad:
         raise ValidationFailed(fields=bad)
     for key, value in body.values.items():
+        if isinstance(value, dict):
+            # FS-102: the trigger stores keys trimmed and upper-case; sending them that
+            # way keeps a case-only re-save from counting as a change (plan review R-7).
+            # Two keys that meet here are left as sent, for the trigger to refuse.
+            folded = {k.strip().upper(): v for k, v in value.items()}
+            value = folded if len(folded) == len(value) else value
         try:
             async with db.begin_nested():
                 await db.execute(text("SELECT app_setting_set(:k, CAST(:v AS jsonb))"),

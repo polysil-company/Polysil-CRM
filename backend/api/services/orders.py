@@ -36,7 +36,8 @@ from api.authz.predicate import Caller, scope_predicate
 from api.config import Settings
 from api.domain import orders as domain
 from api.domain.identity import MobileError, normalise_mobile
-from api.domain.pricing.types import PricedLine
+from api.domain.pricing.resolve import other_sale_type_warning
+from api.domain.pricing.types import PricedLine, price_sales_type
 from api.errors import (
     ApiError,
     ConflictError,
@@ -53,9 +54,9 @@ from api.schemas.leads import (
     TimelinePage,
     UserRef,
 )
-from api.schemas.quotations import PdfLink, QuotationLineIn, Totals
+from api.schemas.quotations import PdfLink, PriceListRef, QuotationLineIn, Totals
 from api.schemas.stock import WarehouseRef
-from api.services import approval_view, people, pricing, quotation_subsidy
+from api.services import approval_view, order_pdf, people, pricing, quotation_subsidy
 from api.services import payments as payments_service
 from api.services import stock as stock_service
 from api.services.clock import IST, today_ist
@@ -67,6 +68,7 @@ from api.services.leads import (
     _route,
     _under,
 )
+from api.services.order_points import order_points
 from api.services.pricing import Charges, FreightSpec, LineSpec, PricedContext, _rate, _s
 from api.services.quotations import _STORAGE_DOWN
 from api.storage import Storage
@@ -103,7 +105,8 @@ SELECT o.*, o.status::text AS status_text, o.order_type::text AS type_text,
        CASE WHEN o.status = 'draft' THEN sg.gstin::text ELSE o.seller_gstin_no::text END AS s_gstin,
        CASE WHEN o.status = 'draft' THEN sg.legal_name ELSE o.seller_legal_name END AS s_name,
        CASE WHEN o.status = 'draft' THEN sg.address ELSE o.seller_address END AS s_address,
-       CASE WHEN o.status = 'draft' THEN sst.code::text ELSE o.seller_state_code END AS s_state
+       CASE WHEN o.status = 'draft' THEN sst.code::text ELSE o.seller_state_code END AS s_state,
+       cpl.name AS chosen_price_list_name, cpl.sales_type AS chosen_price_list_sales_type
   FROM sales_order o
   JOIN org_unit ou ON ou.id = o.owner_org_unit_id
   JOIN territory t ON t.id = o.territory_id
@@ -113,6 +116,7 @@ SELECT o.*, o.status::text AS status_text, o.order_type::text AS type_text,
   LEFT JOIN app_user ow ON ow.id = o.owner_user_id
   LEFT JOIN seller_gstin sg ON sg.id = o.seller_gstin_id
   LEFT JOIN territory sst ON sst.id = sg.state_territory_id
+  LEFT JOIN price_list cpl ON cpl.id = o.chosen_price_list_id
 """
 
 # a line with what has left against it (live dispatches only)
@@ -205,7 +209,7 @@ async def _lock(db: AsyncSession, order_id: str) -> Any:
         "SELECT id, status::text AS status, lead_id, partner_id, place_of_supply_territory_id, "
         "seller_gstin_id, price_effective_date, territory_id, owner_org_unit_id, total, order_no, "
         "order_type::text AS order_type, tax_treatment, export_country, sample_pricing, "
-        "amend_count, party_gstin::text AS party_gstin, "
+        "amend_count, party_gstin::text AS party_gstin, chosen_price_list_id, "
         + ", ".join(pricing.CHARGE_COLUMNS)
         + " FROM sales_order WHERE id = CAST(:o AS uuid) AND deleted_at IS NULL FOR UPDATE"),
         {"o": order_id})).one_or_none()
@@ -330,20 +334,32 @@ async def _linked_quotations(db: AsyncSession, order_id: str) -> list[str]:
 
 # ── pricing ──────────────────────────────────────────────────────────────────
 
+# FS-098 EC-3: the header fields that can move a draft out of its list's scope
+_SCOPE_FIELDS = ("place_of_supply_territory_id", "price_effective_date", "partner_id",
+                 "order_type", "seller_gstin_id")
+
+
+def _stored_choice(row: Any) -> str | None:
+    return str(row.chosen_price_list_id) if row.chosen_price_list_id else None
+
+
 async def _price(db: AsyncSession, *, partner_id: str | None, pos: str, seller: str | None,
                  as_of: dt.date | None, specs: list[LineSpec], existing: bool,
                  order_type: str, submitting: bool = False,
                  treatment: str = "domestic", charges: Charges,
-                 offered: Sequence[Decimal] | None = None) -> PricedContext:
+                 offered: Sequence[Decimal] | None = None,
+                 chosen: str | None, new_choice: bool = False) -> PricedContext:
     """Rates at the price date, tax at today (rule 3), under the order's stored
     treatment (FS-042 rule 5), from the lists for the order's type (FS-061).
     `charges` has no default: every caller passes what the order holds or what the
-    request says (FS-069 rule 9; FS-088); `offered` only on input (rule 3)."""
+    request says (FS-069 rule 9; FS-088); `offered` only on input (rule 3).
+    `chosen` has none either: the stored or requested price list (FS-098 rule 4c)."""
     try:
         return await pricing.price_document(
             db, partner_id=partner_id, place_of_supply_territory_id=pos, seller_gstin_id=seller,
             as_of=as_of, lines=specs, existing=existing, tax_as_of=today_ist(),
-            sales_type=order_type, tax_treatment=treatment, charges=charges, offered=offered)
+            sales_type=order_type, tax_treatment=treatment, charges=charges, offered=offered,
+            chosen_price_list_id=chosen, new_choice=new_choice)
     except ValidationFailed as exc:
         if exc.fields and "as_of" in exc.fields:
             exc.fields = {("price_effective_date" if k == "as_of" else k): v
@@ -460,6 +476,7 @@ async def _write_figures(db: AsyncSession, order_id: str, ctx: PricedContext,
             UPDATE sales_order SET seller_gstin_id = CAST(:sg AS uuid),
                 place_of_supply_state_id = CAST(:ps AS uuid), intra_state = :intra,
                 price_effective_date = :day, price_list_id = CAST(:pl AS uuid),
+                chosen_price_list_id = CAST(:cpl AS uuid),
                 gross = :gross, discount = :disc, taxable = :taxable, cgst = :cgst, sgst = :sgst,
                 igst = :igst, total = :total, is_provisional = :prov,
                 updated_by = CAST(:me AS uuid), """ + pricing.CHARGE_SET_SQL + """
@@ -467,6 +484,7 @@ async def _write_figures(db: AsyncSession, order_id: str, ctx: PricedContext,
             {"sg": ctx.seller_gstin_id, "ps": ctx.place_of_supply_state_id,
              "intra": ctx.intra_state, "day": ctx.as_of,
              "pl": next(iter(lists)) if len(lists) == 1 else None,
+             "cpl": ctx.chosen.id if ctx.chosen is not None else None,
              "gross": t.gross, "disc": t.discount, "taxable": t.taxable, "cgst": t.cgst,
              "sgst": t.sgst, "igst": t.igst, "total": t.total,
              "prov": any(p.provisional_fields for p in ctx.document.lines),
@@ -610,10 +628,15 @@ def _warnings(r: Any, lines: list[sch.OrderLine]) -> list[str]:
     if provisional:
         out.append(f"provisional_pricing: {provisional} of {len(lines)} lines use a stand-in "
                    f"rate or tax slab that the client has not confirmed.")
+    # FS-098 rule 4e: from the stored choice, so a reload shows it too
+    list_type = r.chosen_price_list_sales_type
+    if list_type is not None and list_type != price_sales_type(r.type_text):
+        out.append(other_sale_type_warning(r.chosen_price_list_name, list_type, r.type_text))
     return out
 
 
-async def get_order(db: AsyncSession, caller: Caller, order_id: str) -> sch.Order:
+async def get_order(db: AsyncSession, caller: Caller, order_id: str, *,
+                    with_points: bool = True) -> sch.Order:
     r = (await db.execute(text(_O_SELECT + " WHERE o.id = CAST(:o AS uuid)"),
                           {"o": order_id})).one_or_none()
     if r is None:
@@ -670,7 +693,14 @@ async def get_order(db: AsyncSession, caller: Caller, order_id: str) -> sch.Orde
     if subsidy is not None:
         base = max(Decimal(0), min(base, Decimal(subsidy.farmer_payable)))   # EC-6, EC-12
     benefits, payable = await scheme_service.order_benefits(db, order_id, base)
+    dispatches = await _dispatches(db, order_id, portal)
+    points = (await order_points(
+        db, caller, order_id=order_id, status=r.status_text, order_type=r.type_text,
+        partner_id=None if r.partner_id is None else str(r.partner_id),
+        owner_user_id=None if r.owner_user_id is None else str(r.owner_user_id),
+        dispatches=dispatches) if with_points else None)
     return sch.Order(
+        points=points,
         benefits=benefits, payable=payable, subsidy=subsidy,
         id=str(r.id), order_no=r.order_no, complaint=complaint, status=r.status_text,
         order_type=r.type_text,
@@ -690,13 +720,17 @@ async def get_order(db: AsyncSession, caller: Caller, order_id: str) -> sch.Orde
         intra_state=r.intra_state, tax_treatment=r.tax_treatment,
         export_country=r.export_country, lut_arn=r.lut_arn, sample_pricing=r.sample_pricing,
         price_effective_date=r.price_effective_date.isoformat(),
+        # EC-12: a list the reader's policy hides reads as null, never a 500
+        chosen_price_list=(PriceListRef(id=str(r.chosen_price_list_id),
+                                        name=r.chosen_price_list_name)
+                           if r.chosen_price_list_id and r.chosen_price_list_name else None),
         tax_date=_iso(r.tax_date), is_provisional=r.is_provisional, lines=lines,
         freight=pricing.charge_from_row(r, "freight"),
         installation=pricing.charge_from_row(r, "installation"),
         fittings=pricing.charge_from_row(r, "fittings"),
         gst_changed_lines=sum(1 for ln in lines if ln.gst_slab_chosen),
         totals=totals, approval=approval, last_rejection=last_rejection,
-        dispatches=await _dispatches(db, order_id, portal),
+        dispatches=dispatches,
         warnings=_warnings(r, lines) + subsidy_warnings,
         pdf_state=("pending" if r.pdf_state == "rendering" else r.pdf_state or "none"),
         pdf_error=None if portal else r.pdf_error,
@@ -986,9 +1020,11 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
         "q.owner_user_id, q.owner_org_unit_id, q.territory_id, q.party_name, q.party_mobile, "
         "q.party_address, q.party_gstin::text AS party_gstin, q.quote_no::text AS quote_no, "
         "q.sales_type::text AS sales_type, q.tax_treatment, q.export_country, "
+        "q.chosen_price_list_id, cpl.name AS chosen_price_list_name, "
         + ", ".join(f"q.{k}_{x}" for k in pricing.CHARGE_KINDS
                     for x in ("amount", "slab", "slab_chosen"))
-        + " FROM quotation q WHERE q.id = ANY(CAST(:ids AS uuid[])) AND q.deleted_at IS NULL"),
+        + " FROM quotation q LEFT JOIN price_list cpl ON cpl.id = q.chosen_price_list_id "
+          "WHERE q.id = ANY(CAST(:ids AS uuid[])) AND q.deleted_at IS NULL"),
         {"ids": ids})).all()
     if len(rows) != len(ids):
         raise NotFoundError("No such quotation.")
@@ -1022,6 +1058,22 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
         if len({getattr(r, field) for r in rows}) > 1:
             raise ValidationFailed(f"The quotations differ on {field}.",
                                    code="quotations_disagree", fields={field: "differs"})
+    # FS-098 rule 6, EC-7: the quotations' one choice, which the body may echo only
+    choices = {str(r.chosen_price_list_id) if r.chosen_price_list_id else None for r in rows}
+    if len(choices) > 1:
+        # code review F-10: a list the caller's policy hides is not "automatic"
+        each = "; ".join(f"{r.quote_no}: " + (r.chosen_price_list_name or "a list you cannot see"
+                                              if r.chosen_price_list_id else "automatic")
+                         for r in sorted(rows, key=lambda r: str(r.quote_no)))
+        raise ValidationFailed(f"The quotations are priced from different lists ({each}).",
+                               code="quotations_disagree",
+                               fields={"chosen_price_list_id": "differs"})
+    chosen = next(iter(choices))
+    if "chosen_price_list_id" in body.model_fields_set \
+            and not pricing.same_id(body.chosen_price_list_id, chosen):
+        raise ValidationFailed("An order from quotations takes its price list from them.",
+                               code="quotations_disagree",
+                               fields={"chosen_price_list_id": "fixed by the quotations"})
     first = rows[0]
     given = {"partner_id": body.partner_id if body.partner_given else None,
              "place_of_supply_territory_id": body.place_of_supply_territory_id,
@@ -1081,6 +1133,7 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
             "office": str(first.owner_org_unit_id), "territory": str(first.territory_id),
             "pos": str(first.place_of_supply_territory_id),
             "seller": str(first.seller_gstin_id), "day": first.price_effective_date,
+            "chosen": chosen,
             "lines": list(lines), "mode": _Mode(first.tax_treatment, None),
             "country": first.export_country, "charges": _quotations_charges(list(rows))}
 
@@ -1257,7 +1310,8 @@ async def create_order(db: AsyncSession, caller: Caller, body: sch.OrderCreate,
                            as_of=src["day"], specs=_specs(src["lines"], keep_choice=keeps),
                            existing=True, order_type=body.order_type, treatment=mode.treatment,
                            charges=charges,
-                           offered=await pricing.slab_choices(db) if given else None)
+                           offered=await pricing.slab_choices(db) if given else None,
+                           chosen=src["chosen"])
         warnings += _repriced(src["lines"], ctx)
         if body.order_type == domain.SUBSIDISED:
             from_quote = await quotation_subsidy.for_order(db, body.quotation_ids[0], src["lead"])
@@ -1301,12 +1355,16 @@ async def create_order(db: AsyncSession, caller: Caller, body: sch.OrderCreate,
                    (caller.partner_id if _is_portal(caller) else None))
         lead_id = lead_ref
         party = _party_values(body.party)
+        chosen, new_choice = pricing.choice_for(
+            caller.user_type, given=body.chosen_price_list_id is not None,
+            value=body.chosen_price_list_id, current=None)
         ctx = await _price(db, partner_id=partner, pos=pos, seller=body.seller_gstin_id,
                            as_of=body.price_effective_date,
                            specs=_moded(_body_specs(body.lines), mode),
                            existing=False, order_type=body.order_type, treatment=mode.treatment,
                            charges=pricing.request_charges(body),
-                           offered=await pricing.slab_choices(db))
+                           offered=await pricing.slab_choices(db),
+                           chosen=chosen, new_choice=new_choice)
         _compare_preview(body.lines, ctx)
     await _check_sample(db, body.order_type, ctx)
     await _check_lut(db, mode.treatment, ctx.seller_gstin_id)
@@ -1409,6 +1467,15 @@ async def patch_order(db: AsyncSession, caller: Caller, order_id: str, body: sch
     if _is_portal(caller) and body.partner_given and body.partner_id is None:
         raise ValidationFailed("A dealer's order is its own.", code="partner_required",
                                fields={"partner_id": "required"})
+    current = str(row.chosen_price_list_id) if row.chosen_price_list_id else None
+    if linked and "chosen_price_list_id" in body.model_fields_set \
+            and not pricing.same_id(body.chosen_price_list_id, current):
+        raise ValidationFailed("An order from quotations takes its price list from them.",
+                               code="quotations_disagree",
+                               fields={"chosen_price_list_id": "fixed by the quotations"})
+    chosen, new_choice = pricing.choice_for(
+        caller.user_type, given="chosen_price_list_id" in body.model_fields_set,
+        value=body.chosen_price_list_id, current=current)
     await stock_service.check_order_warehouse(db, caller, body.warehouse_id)
     stored = await _stored(db, order_id)
     # FS-069 rule 2: a type that takes no choice and no freight clears both
@@ -1424,12 +1491,19 @@ async def patch_order(db: AsyncSession, caller: Caller, order_id: str, body: sch
     cleared_lines = sum(1 for r in stored if r.gst_slab_chosen) if not keeps else 0
     # FS-088 rule 15: any charge, not freight alone
     cleared_freight = pricing.has_charge(row) and not keeps
-    ctx = await _price(db, partner_id=partner, pos=pos, seller=seller, as_of=day,
-                       specs=_moded(_specs(stored, keep_choice=keeps), mode,
-                                    was_free=row.sample_pricing == "free"),
-                       existing=True, order_type=new_type, treatment=mode.treatment,
-                       charges=charges if keeps else {},
-                       offered=await pricing.slab_choices(db) if given else None)
+    try:
+        ctx = await _price(db, partner_id=partner, pos=pos, seller=seller, as_of=day,
+                           specs=_moded(_specs(stored, keep_choice=keeps), mode,
+                                        was_free=row.sample_pricing == "free"),
+                           existing=True, order_type=new_type, treatment=mode.treatment,
+                           charges=charges if keeps else {},
+                           offered=await pricing.slab_choices(db) if given else None,
+                           chosen=chosen, new_choice=new_choice)
+    except ValidationFailed as exc:
+        # FS-098 EC-3: name the field that moved the draft out of its list's scope
+        raise pricing.scope_moved(exc, [f for f in _SCOPE_FIELDS
+                                        if f in body.model_fields_set],
+                                   new_choice=new_choice) from None
     await _check_sample(db, new_type, ctx)
     await _check_lut(db, mode.treatment, ctx.seller_gstin_id)
     sets: dict[str, Any] = {"tt": mode.treatment, "ec": country.strip() if country else None,
@@ -1502,7 +1576,7 @@ async def replace_lines(db: AsyncSession, caller: Caller, order_id: str,
                        specs=_moded(_body_specs(body.lines), mode),
                        existing=False, order_type=row.order_type, treatment=mode.treatment,
                        charges=pricing.request_charges(body, row),
-                       offered=await pricing.slab_choices(db))
+                       offered=await pricing.slab_choices(db), chosen=_stored_choice(row))
     _compare_preview(body.lines, ctx)
     await _check_sample(db, row.order_type, ctx)
     await _write_lines(db, order_id, ctx)
@@ -1529,7 +1603,7 @@ async def submit_order(db: AsyncSession, caller: Caller, order_id: str,
                        pos=str(row.place_of_supply_territory_id), seller=str(row.seller_gstin_id),
                        as_of=row.price_effective_date, specs=_specs(stored), existing=True,
                        order_type=row.order_type, submitting=True, treatment=row.tax_treatment,
-                       charges=pricing.stored_charges(row))
+                       charges=pricing.stored_charges(row), chosen=_stored_choice(row))
     _compare_stored(stored, ctx, row)
     _check_staff(caller, row.order_type)
     await _check_sample(db, row.order_type, ctx)
@@ -1692,27 +1766,42 @@ __all__ = ["ApiError", "cancel_order", "close_short", "create_order", "delete_or
 
 # ── the order PDF (FS-012) ───────────────────────────────────────────────────
 
+# FS-095: a PDF made when asked for, marked Draft or Pending approval
+_BEFORE_APPROVAL = ("draft", "submitted")
+
 async def pdf_link(db: AsyncSession, caller: Caller, order_id: str, storage: Storage,
                    *, internal: bool = False) -> PdfLink:
-    """A ten-minute link to the approved order's PDF. The row is read under RLS, so
-    an order out of scope is a 404 like any other. `internal` is the staff-only
-    copy with the approval trail (FS-091); a dealer is refused it outright."""
+    """A ten-minute link to the order's PDF. The row is read under RLS, so an order
+    out of scope is a 404 like any other. `internal` is the staff-only copy with the
+    approval trail (FS-091); a dealer is refused it outright. A draft or pending
+    order's PDF is made now and marked so (FS-095); from approval on it is the
+    stored copy."""
     if internal and _is_portal(caller):
         raise ForbiddenError("The internal copy is for Polysil staff.")
-    row = (await db.execute(text(
+    sql = text(
         "SELECT order_no::text AS order_no, status::text AS status, pdf_state, pdf_key, "
         "pdf_internal_key, pdf_internal_attempts, pdf_internal_error, pdf_error, "
         "COALESCE(pdf_lease_until > now(), false) AS leased "
-        "FROM sales_order WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL"),
-        {"id": order_id})).one_or_none()
+        "FROM sales_order WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL")
+    row = (await db.execute(sql, {"id": order_id})).one_or_none()
     if row is None:
         raise NotFoundError("No such order.")
+    if row.status in _BEFORE_APPROVAL:
+        link = await order_pdf.preview_link(db, order_id, storage, internal=internal)
+        if link is not None:
+            return link
+        # FS-095 R-3: approved, cancelled or deleted between the two reads
+        row = (await db.execute(sql, {"id": order_id})).one_or_none()
+        if row is None or row.status in _BEFORE_APPROVAL:
+            raise NotFoundError("No such order.")
     if row.status == "cancelled":
         # rule 8: the PDF is the approved order, and this one no longer stands
         raise ConflictError("The order was cancelled; its PDF is withdrawn.",
                             code="order_cancelled")
     if row.pdf_state is None:
-        raise NotFoundError("No PDF: the order is not approved yet.")
+        # FS-095 R-10: approved with no render queued; 016 backfilled, so not expected
+        raise ConflictError("The PDF is being prepared; try again in a few seconds.",
+                            code="pdf_pending")
     if row.pdf_state == "failed":
         raise ConflictError("The PDF could not be produced.", code="pdf_failed",
                             fields={} if _is_portal(caller) else {"pdf_error": row.pdf_error or ""})

@@ -98,6 +98,7 @@ counts) is `409`.
 | `partner_id` | string \| null |  | Partner users only: an active partner. |
 | `territory_ids` | string[] |  | Staff only. The districts this person works: they add to their office's area for dealers and automatic leads (FS-086). A state adds nothing; put the person in the state office instead. |
 | `password` | string \| null |  | Staff only. A temporary password of at least 12 characters, told to the person out of band; they must change it at first sign-in. |
+| `reports_to_user_id` | string \| null |  | Staff only (FS-099). The person's manager, picked from GET /users/reports-to-choices: a higher level, in their office or one above it. Their approvals and complaint checks go up this chain. Leave out to work it out from the office. |
 
 **Responses**
 
@@ -159,9 +160,11 @@ same for someone below you; a `users.view` global holder may pass anyone.
 `view=company` gives the whole company, roots being the people with empty
 `manager_ids`.
 
-Managers are worked out from office and role: a person reports to the nearest
-higher line role in their own office or the offices above it. Nothing is stored,
-so the chart follows any change of office or role straight away.
+A person with a named manager (`reports_to` on the user, FS-099) shows under
+that one manager; if the named manager is deactivated, under the next one up
+their chain. Everyone else is worked out from office and role: a person reports
+to the nearest higher line role in their own office or the offices above it. The
+chart follows any change straight away.
 
 **Parameters**
 
@@ -179,6 +182,37 @@ so the chart follows any change of office or role straight away.
 | `403` | `ErrorResponse` | `insufficient_permission`: a partner user, or `view=company` without `users.view` at global scope. `consumer_not_allowed`: a farmer's portal account. |
 | `404` | `ErrorResponse` | `user_id` is not you or someone below you (and you are not a global `users.view` holder), or the person is deactivated or deleted. On a user's detail page, treat this as 'no reporting line to show'. |
 | `422` | `ErrorResponse` | A bad `user_id`, an unknown `view`, or `view` sent with `user_id`. |
+
+---
+
+## `GET /api/v1/users/reports-to-choices`
+
+**Reports To Choices**
+
+The people who may be picked as "Reports to" in the user form (FS-099).
+
+Active staff at a higher level than the role, in the office or an office above
+it; for a line role, line managers only; never someone who already reports to
+the person. Ordered by level, then name; at most 500. Ask again when the form's
+role or office changes, and clear a pick that is no longer offered. An empty
+list for the System office: place the person first.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `role` | query | string | yes | The person's role code, as the form holds it now. |
+| `org_unit_id` | query | string | yes | The person's office, as the form holds it now. |
+| `user_id` | query | string \| null |  | When editing someone: leaves out them and everyone below them in the named chain. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_list_ReportsToChoice__` | Successful Response |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | `insufficient_permission`: you need `users.create` or `users.edit`, and to be staff. |
+| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
 
 ---
 
@@ -271,8 +305,13 @@ a `users.delete` holder, with `deleted_at` set.
 Correct a person. Send only what changes. `territory_ids` replaces the whole
 set. `is_active: false` signs them out everywhere first; `true` reactivates
 into an office that is open or a partner that is active. You cannot change your
-own role, office, partner, territories or active flag, and the last
+own role, office, partner, territories, active flag or manager, and the last
 administrator cannot be deactivated or demoted (`422 fields.id`).
+
+`reports_to_user_id` names the person's manager (FS-099); null clears it. A pick
+that does not fit answers `422 reports_to_invalid` with the reason. A new role or
+office that no longer fits someone who reports to this person answers `422
+reports_to_broken` on `role` or `org_unit_id`, naming them: re-point them first.
 
 **Parameters**
 
@@ -295,6 +334,7 @@ administrator cannot be deactivated or demoted (`422 fields.id`).
 | `partner_id` | string \| null |  | Partner users only: an active partner. Never your own. |
 | `territory_ids` | string[] \| null |  | Staff only. The districts this person works (FS-086). Replaces the whole set. Never your own. |
 | `is_active` | boolean \| null |  | false deactivates (every session is signed out first), true reactivates into an open office or active partner. Never your own. |
+| `reports_to_user_id` | string \| null |  | Staff only (FS-099). The named manager; null clears it, so the manager is worked out from the office again. Never your own. |
 
 **Responses**
 
@@ -489,6 +529,12 @@ failed attempts stay on record. A partner user has nothing to unlock
 |---|---|---|---|
 | `data` | UserDetail | yes |  |
 
+**`Envelope_list_ReportsToChoice__`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | ReportsToChoice[] | yes |  |
+
 **`ErrorBody`**
 
 | Field | Type | Required | Notes |
@@ -590,6 +636,16 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `must_change_password` | boolean |  | Default `True`. |
 | `sessions_revoked` | integer | yes |  |
 
+**`ReportsToChoice`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `full_name` | string | yes |  |
+| `role` | RoleRef | yes |  |
+| `level` | integer | yes | The role's level; higher manages lower. |
+| `org_unit` | OrgUnitRef | yes |  |
+
 **`RevokeResult`**
 
 | Field | Type | Required | Notes |
@@ -664,6 +720,7 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `partner_id` | string \| null |  | Partner users only: an active partner. |
 | `territory_ids` | string[] |  | Staff only. The districts this person works: they add to their office's area for dealers and automatic leads (FS-086). A state adds nothing; put the person in the state office instead. |
 | `password` | string \| null |  | Staff only. A temporary password of at least 12 characters, told to the person out of band; they must change it at first sign-in. |
+| `reports_to_user_id` | string \| null |  | Staff only (FS-099). The person's manager, picked from GET /users/reports-to-choices: a higher level, in their office or one above it. Their approvals and complaint checks go up this chain. Leave out to work it out from the office. |
 
 **`UserDetail`**
 
@@ -681,6 +738,8 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `must_change_password` | boolean | yes | A temporary password set by an administrator is still in force. |
 | `last_login_at` | string \| null | yes |  |
 | `open_leads` | integer \| null | yes | Leads this staff member owns that are not won, lost or merged. Null for a partner user, who owns no leads. |
+| `reports_to` | UserRef \| null |  | FS-099: the manager named by hand, as stored, even when inactive. Null means the manager is worked out from the office and role (the org chart shows them). |
+| `reports_to_active` | boolean \| null |  | False when the named manager is deactivated or deleted: approvals skip past them to the next manager up. Null when nobody is named. |
 | `territories` | TerritoryRef[] | yes | The districts this person works. They add to their office's area for dealers and automatic leads; a state adds nothing (FS-086). |
 | `locked_until` | string \| null |  | Staff only, and only when you hold users.edit: the end of a live sign-in lockout (five failed passwords in fifteen minutes), else null. |
 | `active_sessions` | integer \| null |  | Live sessions, when you hold users.edit; null otherwise. |
@@ -708,6 +767,7 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `partner_id` | string \| null |  | Partner users only: an active partner. Never your own. |
 | `territory_ids` | string[] \| null |  | Staff only. The districts this person works (FS-086). Replaces the whole set. Never your own. |
 | `is_active` | boolean \| null |  | false deactivates (every session is signed out first), true reactivates into an open office or active partner. Never your own. |
+| `reports_to_user_id` | string \| null |  | Staff only (FS-099). The named manager; null clears it, so the manager is worked out from the office again. Never your own. |
 
 **`UserRef`**
 
@@ -732,6 +792,8 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `must_change_password` | boolean | yes | A temporary password set by an administrator is still in force. |
 | `last_login_at` | string \| null | yes |  |
 | `open_leads` | integer \| null | yes | Leads this staff member owns that are not won, lost or merged. Null for a partner user, who owns no leads. |
+| `reports_to` | UserRef \| null |  | FS-099: the manager named by hand, as stored, even when inactive. Null means the manager is worked out from the office and role (the org chart shows them). |
+| `reports_to_active` | boolean \| null |  | False when the named manager is deactivated or deleted: approvals skip past them to the next manager up. Null when nobody is named. |
 
 **`api__schemas__users__PartnerRef`**
 

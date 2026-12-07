@@ -114,6 +114,7 @@ The draft has no number until it is submitted.
 | `warehouse_id` | string \| null |  | "Order to" (FS-023): staff only. Null means the default warehouse. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `remarks` | string \| null |  |  |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). From quotations the order takes theirs: omit it or send the same id (anything else is 422 quotations_disagree). A list that does not apply is 422 price_list_not_applicable. |
 | `lines` | QuotationLineIn[] |  | A direct order's lines, as on a quotation. |
 | `subsidy` | SubsidyBlockIn \| null |  | Required on a subsidised order (FS-054), refused on any other. Its lead_ids replace lead_id, which is refused here. |
 | `freight` | FreightIn \| null |  | FS-069: one freight charge before tax, commercial and industrial only. From quotations, omit it to take their freight summed; send it to replace that. |
@@ -295,6 +296,7 @@ On an order from quotations the fields they fix are fixed.
 | `payment_terms` | `full_payment` \| `credit` \| null |  |  |
 | `warehouse_id` | string \| null |  | "Order to" (FS-023): staff only. Null means the default warehouse. |
 | `remarks` | string \| null |  |  |
+| `chosen_price_list_id` | string \| null |  | FS-098: omit to keep; null for the automatic resolution; an id to choose (staff only). Fixed on an order from quotations. A change of place of supply, date, partner, type or seller that takes the order out of the list's scope is refused naming that field too. |
 | `freight` | FreightIn \| null |  | FS-069: omit to keep, null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
 | `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. Omit to keep; null to remove. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. Omit to keep; null to remove. |
@@ -548,12 +550,18 @@ Replace a draft's lines wholesale, priced as new lines.
 
 **Order Pdf**
 
-A URL for the approved order's PDF, valid ten minutes. **Open it in a new tab;
-do not fetch it with the bearer token.** The order's `pdf_state` says when to
-offer it: `ready` shows "Download PDF" (and, for staff, "Download internal
-copy"), `pending` shows "Preparing PDF". `404` before approval, `409 pdf_pending`
-while the worker has not finished, `409 pdf_failed` when it gave up (staff see
-`pdf_error`), `409 order_cancelled` once the order is cancelled.
+A URL for the order's PDF, valid ten minutes. **Open it in a new tab; do not
+fetch it with the bearer token.**
+
+- **Draft or submitted** (FS-095): made now, every page marked "Draft" or
+  "Pending approval". Offer it at these statuses whatever `pdf_state` says
+  (it stays `none` until approval). The internal copy carries the remarks and
+  every approval round so far. `503 busy` when two PDFs are being made already.
+- **Approved and later**: the stored copy. `pdf_state` says when to offer it:
+  `ready` shows "Download PDF" (and, for staff, "Download internal copy"),
+  `pending` shows "Preparing PDF". `409 pdf_pending` while the worker has not
+  finished, `409 pdf_failed` when it gave up (staff see `pdf_error`).
+- **Cancelled**: `409 order_cancelled`.
 
 **Parameters**
 
@@ -572,6 +580,7 @@ while the worker has not finished, `409 pdf_failed` when it gave up (staff see
 | `404` | `ErrorResponse` | Not in your scope. |
 | `409` | `ErrorResponse` | `pdf_pending`, `pdf_failed`, `order_cancelled` or `storage_unavailable`. |
 | `422` | `ErrorResponse` | A rule refused it; see `code` and `fields`. |
+| `503` | `ErrorResponse` | Draft or pending only: `busy` (two PDFs are being made; try again in a moment) or `pdf_unavailable`. |
 
 ---
 
@@ -736,6 +745,7 @@ and only the outcome to a dealer.
 | `remark` | string \| null | yes | Null for a dealer, always. |
 | `decided_at` | string \| null | yes |  |
 | `stalled` | boolean |  | True on the step waiting now when nobody of its own role can decide it (none covers the document, or the only one raised it). A higher manager decides it instead and sees it in their inbox. Show "No <role> to decide; with the next manager up" rather than "Waiting on <role>". Always false for a dealer. Default `False`. |
+| `waiting_on_person` | UserRef \| null |  | FS-099: the person the step waiting now waits on, when the document owner's named chain (Reports to) picks one. Show "Waiting on <name>". Null when decided, not yet reached, stalled, or when anyone holding the role may decide. Null for a dealer, always. |
 
 **`Dispatch`**
 
@@ -913,6 +923,7 @@ and only the outcome to a dealer.
 | `lut_arn` | string \| null | yes | The LUT an export_lut order is zero-rated under. Taken at submit; null on a draft. |
 | `sample_pricing` | `free` \| `charged` \| null | yes | On a sample only. free: every line 100 % off, total 0, and the approval runs on the gross. |
 | `price_effective_date` | string | yes |  |
+| `chosen_price_list` | PriceListRef \| null |  | FS-098: the list the user chose; every line prices from it. Null for the automatic resolution, or when the reader cannot see the list. |
 | `tax_date` | string \| null | yes | The date GST was taken at: today on a draft, the submit date after. |
 | `is_provisional` | boolean | yes | A line uses stand-in prices or tax data. |
 | `lines` | OrderLine[] | yes |  |
@@ -935,6 +946,7 @@ and only the outcome to a dealer.
 | `subsidy` | SubsidyBlock \| null |  | A subsidised order's subsidy (FS-054); null on every other type. |
 | `warehouse` | WarehouseRef \| null |  | "Order to" (FS-023); null means the default. Always null for a dealer. |
 | `payments` | OrderPayments \| null |  | Payable, received, balance, instalments and receipts (FS-022). Null for a caller who may not see payments. |
+| `points` | OrderPoints \| null |  | FS-104: reward points, expected then earned. Null for a draft, a cancelled order, a type other than commercial or industrial, or a caller without rewards.view. Expected is an estimate: the rules on the day of dispatch and the quantity sent decide. |
 | `submitted_at` | string \| null | yes |  |
 | `approved_at` | string \| null | yes |  |
 | `fully_dispatched_at` | string \| null |  | When the last line shipped (dispatched, or closed short after a dispatch); null otherwise (FS-026). |
@@ -983,6 +995,7 @@ and only the outcome to a dealer.
 | `warehouse_id` | string \| null |  | "Order to" (FS-023): staff only. Null means the default warehouse. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `remarks` | string \| null |  |  |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). From quotations the order takes theirs: omit it or send the same id (anything else is 422 quotations_disagree). A list that does not apply is 422 price_list_not_applicable. |
 | `lines` | QuotationLineIn[] |  | A direct order's lines, as on a quotation. |
 | `subsidy` | SubsidyBlockIn \| null |  | Required on a subsidised order (FS-054), refused on any other. Its lead_ids replace lead_id, which is refused here. |
 | `freight` | FreightIn \| null |  | FS-069: one freight charge before tax, commercial and industrial only. From quotations, omit it to take their freight summed; send it to replace that. |
@@ -1077,6 +1090,7 @@ and only the outcome to a dealer.
 | `payment_terms` | `full_payment` \| `credit` \| null |  |  |
 | `warehouse_id` | string \| null |  | "Order to" (FS-023): staff only. Null means the default warehouse. |
 | `remarks` | string \| null |  |  |
+| `chosen_price_list_id` | string \| null |  | FS-098: omit to keep; null for the automatic resolution; an id to choose (staff only). Fixed on an order from quotations. A change of place of supply, date, partner, type or seller that takes the order out of the list's scope is refused naming that field too. |
 | `freight` | FreightIn \| null |  | FS-069: omit to keep, null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
 | `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. Omit to keep; null to remove. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. Omit to keep; null to remove. |
@@ -1094,6 +1108,14 @@ and only the outcome to a dealer.
 | `overdue_amount` | string | yes |  |
 | `schedule` | InstalmentOut[] | yes |  |
 | `receipts` | ReceiptOut[] | yes |  |
+
+**`OrderPoints`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `kind` | `expected` \| `earned` | yes | expected: what today's rules would give, before the order is fully dispatched or closed short. earned: the points credited for it. |
+| `holders` | PointsHolder[] | yes | Only holders you may see points for. May be empty. |
+| `as_of` | string \| null | yes | expected: today in India. earned: the India date of the last dispatch not voided; null when nothing was sent or you cannot see dispatches. |
 
 **`OrderSchemePreview`**
 
@@ -1166,6 +1188,14 @@ and only the outcome to a dealer.
 | `expires_at` | string | yes |  |
 | `filename` | string | yes |  |
 
+**`PointsHolder`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `holder` | `partner` \| `staff` | yes | partner: the order's dealer or distributor; staff: the order's staff owner. |
+| `name` | string | yes |  |
+| `points` | integer | yes | Whole points, above 0. |
+
 **`PreviewDiscount`**
 
 | Field | Type | Required | Notes |
@@ -1190,6 +1220,13 @@ and only the outcome to a dealer.
 | `kind` | `points` \| `next_order_credit` | yes |  |
 | `points` | integer \| null | yes | Points earned when the order is delivered. |
 | `basis` | string | yes |  |
+
+**`PriceListRef`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes |  |
 
 **`QuotationLineIn`**
 

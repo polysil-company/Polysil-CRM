@@ -45,7 +45,8 @@ from api.domain import leads as leads_domain
 from api.domain import orders as order_domain
 from api.domain import quotations as domain
 from api.domain.identity import MobileError, normalise_mobile
-from api.domain.pricing.types import PricedLine
+from api.domain.pricing.resolve import other_sale_type_warning
+from api.domain.pricing.types import PricedLine, price_sales_type
 from api.errors import ApiError, ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import quotations as sch
 from api.schemas.leads import (
@@ -110,6 +111,8 @@ SELECT q.id, q.quote_no, q.version, q.status, q.sales_type, q.source,
        ps.code AS pos_state_code,
        q.intra_state, q.price_effective_date, q.tax_treatment, q.export_country, q.lut_arn,
        q.price_list_id, pl.name AS price_list_name,
+       q.chosen_price_list_id, cpl.name AS chosen_price_list_name,
+       cpl.sales_type AS chosen_price_list_sales_type,
        q.gross, q.discount, q.taxable, q.cgst, q.sgst, q.igst, q.total,
        {", ".join("q." + c for c in pricing.CHARGE_COLUMNS)},
        q.is_provisional, q.terms, q.valid_until, q.sent_at, q.viewed_at, q.open_count,
@@ -134,6 +137,7 @@ SELECT q.id, q.quote_no, q.version, q.status, q.sales_type, q.source,
   LEFT JOIN seller_gstin sg ON sg.id = q.seller_gstin_id
   LEFT JOIN territory sst ON sst.id = sg.state_territory_id
   LEFT JOIN price_list pl ON pl.id = q.price_list_id
+  LEFT JOIN price_list cpl ON cpl.id = q.chosen_price_list_id
   LEFT JOIN app_user dbu ON dbu.id = q.decided_by
   LEFT JOIN quotation sv ON sv.id = q.supersedes_id
   LEFT JOIN quotation sb ON sb.id = q.superseded_by_id
@@ -208,7 +212,8 @@ def _map_lead_error(exc: DBAPIError) -> Exception:
                              code="status_changed")
     if code == "42501":
         return ForbiddenError("Not permitted on this lead.")
-    return exc
+    from api.services.leads import win_error  # leads imports this module
+    return win_error(exc) or exc
 
 
 async def _stage_lead(db: AsyncSession, quotation_id: str, to: str) -> str:
@@ -228,7 +233,7 @@ async def _lock_quotation(db: AsyncSession, quotation_id: str) -> Any:
         "sales_type, supersedes_id, superseded_by_id, valid_until, partner_id, "
         "place_of_supply_territory_id, seller_gstin_id, price_effective_date, party_name, "
         "party_mobile, party_address, party_gstin, terms, deleted_at, pdf_state, pdf_key, "
-        "tax_treatment, export_country, territory_id, "
+        "tax_treatment, export_country, territory_id, chosen_price_list_id, "
         + ", ".join(pricing.CHARGE_COLUMNS)
         + " FROM quotation WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL FOR UPDATE"),
         {"id": quotation_id})).one_or_none()
@@ -320,19 +325,31 @@ async def _lead_defaults(db: AsyncSession, lead_id: str) -> Any:
 
 # ── pricing: the one pipeline, the comparison, the write ─────────────────────
 
+# FS-098 EC-3: the header fields that can move a draft out of its list's scope
+_SCOPE_FIELDS = ("place_of_supply_territory_id", "price_effective_date", "partner_id",
+                 "sales_type", "seller_gstin_id")
+
+
+def _stored_choice(row: Any) -> str | None:
+    return str(row.chosen_price_list_id) if row.chosen_price_list_id else None
+
+
 async def _price(db: AsyncSession, *, partner_id: str | None, pos_territory_id: str,
                  seller_gstin_id: str | None, as_of: dt.date | None,
                  specs: list[LineSpec], existing: bool, sales_type: str,
                  treatment: str = "domestic", charges: Charges,
-                 offered: Sequence[Decimal] | None = None) -> PricedContext:
+                 offered: Sequence[Decimal] | None = None,
+                 chosen: str | None, new_choice: bool = False) -> PricedContext:
     """`charges` has no default: every caller passes what the document holds or what
     the request says (FS-069 rule 9, plan review B-2; FS-088). `offered` is the
-    admin's list, passed on input only (rule 3)."""
+    admin's list, passed on input only (rule 3). `chosen` has none either: the
+    stored or requested price list (FS-098 rule 4c)."""
     try:
         return await pricing.price_document(
             db, partner_id=partner_id, place_of_supply_territory_id=pos_territory_id,
             seller_gstin_id=seller_gstin_id, as_of=as_of, lines=specs, existing=existing,
-            sales_type=sales_type, tax_treatment=treatment, charges=charges, offered=offered)
+            sales_type=sales_type, tax_treatment=treatment, charges=charges, offered=offered,
+            chosen_price_list_id=chosen, new_choice=new_choice)
     except ValidationFailed as exc:
         # the pipeline speaks the preview's field name; a quotation's is
         # price_effective_date, and a screen attaches errors by field (PR #10 review)
@@ -444,7 +461,7 @@ async def _write_header_figures(db: AsyncSession, quotation_id: Any, ctx: Priced
         UPDATE quotation SET
             seller_gstin_id = CAST(:sg AS uuid), place_of_supply_state_id = CAST(:ps AS uuid),
             intra_state = :intra, price_effective_date = :day,
-            price_list_id = CAST(:pl AS uuid),
+            price_list_id = CAST(:pl AS uuid), chosen_price_list_id = CAST(:cpl AS uuid),
             gross = :gross, discount = :disc, taxable = :taxable,
             cgst = :cgst, sgst = :sgst, igst = :igst, total = :total,
             is_provisional = :prov, """ + pricing.CHARGE_SET_SQL + """
@@ -452,6 +469,7 @@ async def _write_header_figures(db: AsyncSession, quotation_id: Any, ctx: Priced
         {"sg": ctx.seller_gstin_id, "ps": ctx.place_of_supply_state_id,
          "intra": ctx.intra_state, "day": ctx.as_of,
          "pl": next(iter(lists)) if len(lists) == 1 else None,
+         "cpl": ctx.chosen.id if ctx.chosen is not None else None,
          "gross": t.gross, "disc": t.discount, "taxable": t.taxable, "cgst": t.cgst,
          "sgst": t.sgst, "igst": t.igst, "total": t.total,
          "prov": any(p.provisional_fields for p in ctx.document.lines), "q": quotation_id,
@@ -539,6 +557,10 @@ def _warnings(row: Any, lines: list[sch.QuotationLine]) -> list[str]:
     lists = {ln.price_list_id for ln in lines}
     if len(lists) > 1:
         out.append(f"mixed_price_lists: the lines draw from {len(lists)} price lists.")
+    # FS-098 rule 4e: from the stored choice, so a reload shows it too
+    list_type = getattr(row, "chosen_price_list_sales_type", None)
+    if list_type is not None and list_type != price_sales_type(row.sales_type):
+        out.append(other_sale_type_warning(row.chosen_price_list_name, list_type, row.sales_type))
     return out
 
 
@@ -587,6 +609,10 @@ def _to_quotation(row: Any, line_rows: list[Any], settings: Settings,
         price_list=(sch.PriceListRef(id=str(row.price_list_id), name=row.price_list_name)
                     if row.price_list_id and row.price_list_name else None),
         price_list_ids=sorted({ln.price_list_id for ln in lines}),
+        # EC-12: a list the reader's policy hides reads as null, never a 500
+        chosen_price_list=(sch.PriceListRef(id=str(row.chosen_price_list_id),
+                                            name=row.chosen_price_list_name)
+                           if row.chosen_price_list_id and row.chosen_price_list_name else None),
         lines=lines, totals=_totals(row), is_provisional=row.is_provisional,
         freight=pricing.charge_from_row(row, "freight"),
         installation=pricing.charge_from_row(row, "installation"),
@@ -884,12 +910,16 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
         treatment = await _export_treatment(db)
         pos_territory = await _export_pos(db, body.seller_gstin_id, body.price_effective_date)
 
+    chosen, new_choice = pricing.choice_for(
+        caller.user_type, given=body.chosen_price_list_id is not None,
+        value=body.chosen_price_list_id, current=None)
     ctx = await _price(db, partner_id=partner_id, pos_territory_id=pos_territory,
                        seller_gstin_id=body.seller_gstin_id, as_of=body.price_effective_date,
                        specs=_specs_from_body(body.lines), existing=False,
                        sales_type=sales_type, treatment=treatment,
                        charges=pricing.request_charges(body),
-                       offered=await pricing.slab_choices(db))
+                       offered=await pricing.slab_choices(db),
+                       chosen=chosen, new_choice=new_choice)
     _compare(body.lines, ctx)
     arn = await _lut(db, treatment, ctx)
 
@@ -1011,13 +1041,23 @@ async def patch_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
     cleared_lines = sum(1 for r in stored if r.gst_slab_chosen) if not keeps else 0
     # FS-088 rule 15: any charge, not freight alone
     cleared_freight = pricing.has_charge(row) and not keeps
-    ctx = await _price(db, partner_id=partner_id, pos_territory_id=pos_territory,
-                       seller_gstin_id=seller, as_of=day,
-                       specs=_specs_from_rows(stored, keep_choice=keeps),
-                       existing=True, sales_type=sales_type, treatment=treatment,
-                       charges=charges if keeps else {},
-                       offered=(await pricing.slab_choices(db)
-                                if set(pricing.CHARGE_KINDS) & body.model_fields_set else None))
+    chosen, new_choice = pricing.choice_for(
+        caller.user_type, given="chosen_price_list_id" in body.model_fields_set,
+        value=body.chosen_price_list_id, current=row.chosen_price_list_id)
+    try:
+        ctx = await _price(db, partner_id=partner_id, pos_territory_id=pos_territory,
+                           seller_gstin_id=seller, as_of=day,
+                           specs=_specs_from_rows(stored, keep_choice=keeps),
+                           existing=True, sales_type=sales_type, treatment=treatment,
+                           charges=charges if keeps else {},
+                           offered=(await pricing.slab_choices(db)
+                                    if set(pricing.CHARGE_KINDS) & body.model_fields_set else None),
+                           chosen=chosen, new_choice=new_choice)
+    except ValidationFailed as exc:
+        # FS-098 EC-3: name the field that moved the draft out of its list's scope
+        raise pricing.scope_moved(exc, [f for f in _SCOPE_FIELDS
+                                        if f in body.model_fields_set],
+                                   new_choice=new_choice) from None
     arn = await _lut(db, treatment, ctx)
     # 077 checks freight against the type on every statement: going to a type that
     # takes none, the figures (freight cleared) are written before the type moves;
@@ -1108,7 +1148,8 @@ async def replace_lines(db: AsyncSession, caller: Caller, quotation_id: str,
                        specs=_specs_from_body(body.lines), existing=False,
                        sales_type=row.sales_type, treatment=row.tax_treatment,
                        charges=pricing.request_charges(body, row),
-                       offered=await pricing.slab_choices(db))
+                       offered=await pricing.slab_choices(db),
+                       chosen=_stored_choice(row))
     _compare(body.lines, ctx)
     await _write_lines(db, row.id, ctx)
     await _write_header_figures(db, row.id, ctx)
@@ -1172,7 +1213,7 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                        seller_gstin_id=str(row.seller_gstin_id), as_of=row.price_effective_date,
                        specs=_specs_from_rows(stored), existing=True,
                        sales_type=row.sales_type, treatment=row.tax_treatment,
-                       charges=pricing.stored_charges(row))
+                       charges=pricing.stored_charges(row), chosen=_stored_choice(row))
     _compare_stored(stored, ctx, row)
     gate: str = (await db.execute(text("SELECT quotation_send_gate(CAST(:q AS uuid))"),
                              {"q": quotation_id})).scalar_one()
@@ -1359,12 +1400,18 @@ async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
 
     lead = await _lead_defaults(db, lead_id)
     stored = await _stored_lines(db, src.id)
+    # FS-098 rule 5: the source's choice unless the request says otherwise, checked
+    # again at the revision's date (GAP-626)
+    chosen, new_choice = pricing.choice_for(
+        caller.user_type, given="chosen_price_list_id" in body.model_fields_set,
+        value=body.chosen_price_list_id, current=src.chosen_price_list_id)
     ctx = await _price(db, partner_id=str(src.partner_id) if src.partner_id else None,
                        pos_territory_id=str(src.place_of_supply_territory_id),
                        seller_gstin_id=str(src.seller_gstin_id), as_of=body.price_effective_date,
                        specs=_specs_from_rows(stored), existing=True,
                        sales_type=src.sales_type, treatment=src.tax_treatment,
-                       charges=pricing.stored_charges(src))
+                       charges=pricing.stored_charges(src),
+                       chosen=chosen, new_choice=new_choice)
     # rule 5: the treatment as it was; the ARN looked up again at the new price date
     arn = await _lut(db, src.tax_treatment, ctx)
     try:

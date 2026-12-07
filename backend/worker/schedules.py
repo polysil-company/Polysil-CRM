@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from arq import cron
 
+from worker.jobs.android import android_release_refresh
 from worker.jobs.complaints import complaint_escalation
 from worker.jobs.email import email_collect, email_drain, email_morning
 from worker.jobs.leads import lead_dormancy
@@ -17,7 +18,12 @@ from worker.jobs.orders import order_render_due
 from worker.jobs.outbox import outbox_drain, purge_expired_sessions
 from worker.jobs.quotations import quotation_expire, quotation_render_due
 from worker.jobs.schemes import scheme_nightly
-from worker.jobs.tracking import location_point_purge, tracking_auto_end, visit_auto_close
+from worker.jobs.tracking import (
+    location_point_purge,
+    tracking_auto_end,
+    tracking_day_km,
+    visit_auto_close,
+)
 
 CRON_JOBS: list = [
     # Every ten seconds. An OTP that arrives a minute after it was asked for is a
@@ -45,6 +51,9 @@ CRON_JOBS: list = [
     cron(tracking_auto_end, minute=set(range(0, 60, 5))),
     cron(visit_auto_close, minute=set(range(1, 60, 5))),
     cron(location_point_purge, hour=3, minute=23),
+    # FS-106: each person's km per day, from the days whose points changed. Minute 40
+    # UTC is :10 IST, so yesterday is saved by 00:10. arq runs a tick once (unique id).
+    cron(tracking_day_km, minute=40, timeout=280),
     # FS-035: 00:30 IST is 19:00 UTC, after the quotation expiry, so a quotation that
     # expired tonight no longer keeps its lead open.
     cron(lead_dormancy, hour=19, minute=0),
@@ -59,4 +68,7 @@ CRON_JOBS: list = [
     cron(email_drain, second={15, 45}),
     cron(email_morning, weekday={0, 1, 2, 3, 4, 5}, hour={2, 3, 4, 5},
          minute={0, 10, 20, 30, 40, 50}),
+    # FS-101: the Android release from GitHub at minute 4, 9, 14 ..., and at startup
+    # so a deploy answers at once; 12 GitHub calls an hour
+    cron(android_release_refresh, minute=set(range(4, 60, 5)), run_at_startup=True, timeout=90),
 ]

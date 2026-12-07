@@ -46,6 +46,7 @@ PASSWORD = "rbac matrix horse battery"
 # covers every route under it.
 UNGATED_PREFIXES: dict[str, str] = {
     "/api/v1/public/": "no sign-in by design: a share token, an applicant token or a WhatsApp code (FS-003a, FS-005, FS-051)",
+    "/api/v1/app/": "no sign-in by design: the Android app asks for its latest release before anyone signs in; no database (FS-101)",
     "/api/v1/auth/": "signing in, refreshing and signing out; /auth/me reads the caller's own row",
     "/api/v1/lookups/": "reference lists every signed-in user reads; RLS is the row floor",
     "/api/v1/portal/": "the partner's own portal: scoped by the partner claim in the service and by RLS (FS-044)",
@@ -64,6 +65,7 @@ UNGATED_PREFIXES: dict[str, str] = {
 }
 UNGATED: dict[str, str] = {
     "GET /api/v1/approvals/thresholds": "staff only, checked in the handler",
+    "GET /api/v1/users/reports-to-choices": "staff with users.create or users.edit, checked in the definer and the service (FS-099)",
     "GET /api/v1/campaigns": "every staff user reads the list for the lead form's picker; cost hidden without campaigns.view (FS-040, RBAC.md note)",
     "GET /api/v1/campaigns/{campaign_id}": "as the list (FS-040)",
     "GET /api/v1/campaigns/export": "as the list: the handler refuses partners and hides cost without campaigns.view (FS-081)",

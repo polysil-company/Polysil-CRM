@@ -36,7 +36,7 @@ from api.errors import (
     ValidationFailed,
 )
 from api.schemas import complaints as sch
-from api.schemas.leads import PageMeta, TimelineEvent, TimelinePage
+from api.schemas.leads import PageMeta, TimelineEvent, TimelinePage, UserRef
 from api.schemas.tasks import LeadLink, OrderLink, PartnerLink
 from api.services import approval_view, people, pricing, warranty
 from api.services.clock import today_ist
@@ -273,7 +273,14 @@ async def get_complaint(db: AsyncSession, caller: Caller, complaint_id: str) -> 
     quality = next((d for d in decisions if d.stage == "qc"), None)
     cancelled = next((d for d in decisions if d.stage == "cancel"), None)
     now = _now()
+    checker = None
+    if not portal and r.status_text == "submitted":
+        w = (await db.execute(text(
+            "SELECT user_id, full_name FROM complaint_waiting_checker(CAST(:c AS uuid))"),
+            {"c": complaint_id})).one_or_none()
+        checker = UserRef(id=str(w.user_id), full_name=w.full_name) if w else None
     return sch.Complaint(
+        checker=checker,
         id=str(r.id), complaint_no=r.complaint_no, status=r.status_text,
         complaint_type=sch.TypeRef(id=str(r.complaint_type_id), code=r.type_code, name=r.type_name),
         severity=r.severity_text, description=r.description, contact_name=r.contact_name,
@@ -712,8 +719,10 @@ async def submit(db: AsyncSession, caller: Caller, complaint_id: str) -> sch.Com
 
 
 async def check(db: AsyncSession, caller: Caller, complaint_id: str, body: sch.CheckIn) -> sch.Complaint:
-    if body.decision == "return" and (body.severity or body.owner_user_id):
-        raise ValidationFailed(fields={"decision": "severity and owner only with approve"})
+    # an owner on a return only for a complaint that has none (a website complaint,
+    # FS-096): complaint_check refuses the rest with CMPBD
+    if body.decision == "return" and body.severity:
+        raise ValidationFailed(fields={"decision": "severity only with approve"})
     await _definer(db,
                    "SELECT complaint_check(CAST(:c AS uuid), :d, :r, CAST(:s AS complaint_severity), "
                    "CAST(:o AS uuid), :n)",
@@ -807,7 +816,7 @@ async def _replacement_rows(db: AsyncSession, complaint_id: str
         ctx = await pricing.price_document(
             db, partner_id=None, place_of_supply_territory_id=str(c.territory_id), seller_gstin_id=None,
             as_of=today_ist(), lines=specs, existing=False, tax_as_of=today_ist(),
-            sales_type="replacement")
+            sales_type="replacement", chosen_price_list_id=None)
     except (ValidationFailed, NotFoundError) as exc:
         fields = getattr(exc, "fields", None) or {"lines": exc.message}
         raise ValidationFailed("A defective product cannot be priced today.",

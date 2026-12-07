@@ -65,14 +65,21 @@ class PriceList:
         return rank
 
 
-# FS-061: the sale types a price list may be scoped to. Every other quotation sale
-# type and order type prices from general lists only (GAP-469).
+# FS-061: the sale types a price list may be scoped to.
 PRICE_LIST_SALES_TYPES: tuple[str, ...] = ("commercial", "industrial", "subsidised")
+
+# FS-098 (ISS-245): a free replacement and a sample price from the commercial lists,
+# then the general ones. The rate only records the value of goods given away, and
+# prod keeps no general list in force. GAP-628: a product only an industrial or a
+# subsidy list prices is still unpriced. Export stays on general lists (GAP-469).
+_PRICED_AS_COMMERCIAL: tuple[str, ...] = ("replacement", "sample")
 
 
 def price_sales_type(kind: str | None) -> str | None:
     """The price-list sale type a quotation sale type or an order type prices from.
     `None` means general lists only."""
+    if kind in _PRICED_AS_COMMERCIAL:
+        return "commercial"
     return kind if kind in PRICE_LIST_SALES_TYPES else None
 
 

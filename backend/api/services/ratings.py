@@ -53,7 +53,8 @@ SELECT r.id::text AS id, r.target, r.score, r.comment, r.rated_by, r.entered_by,
        r.partner_id, r.lead_id, l.inquiry_no::text AS inquiry_no,
        r.sales_order_id, o.order_no::text AS order_no, o.status::text AS order_status,
        r.complaint_id, c.complaint_no::text AS complaint_no, c.status::text AS complaint_status,
-       r.product_id, p.description::text AS product_name, r.created_at
+       r.product_id, p.description::text AS product_name, r.contact_name, r.contact_mobile,
+       r.created_at
   FROM rating r
   LEFT JOIN lead l ON l.id = r.lead_id
   LEFT JOIN sales_order o ON o.id = r.sales_order_id
@@ -80,6 +81,8 @@ def _out(r: Any, names: people.Names, *, portal: bool) -> sch.Rating:
                               status=r.complaint_status or "") if r.complaint_id else None),
         product=(sch.RatingProduct(id=str(r.product_id), description=r.product_name or "")
                  if r.product_id else None),
+        customer=(sch.RatingCustomer(name=r.contact_name or "", mobile=r.contact_mobile)
+                  if r.target == "general" else None),
         created_at=r.created_at.isoformat())
 
 
@@ -184,6 +187,16 @@ async def summary(db: AsyncSession, *, group_by: str, start: dt.date | None = No
                            average=f"{Decimal(r.a):.2f}", low=r.low) for r in rows]
 
 
+def rating_text(v: Any) -> str | None:
+    """A score or rating as the card shows it: one decimal."""
+    return None if v is None else f"{Decimal(str(v)):.1f}"
+
+
+def average_text(v: Any) -> str | None:
+    """A feedback average as the card shows it: two decimals."""
+    return None if v is None else f"{Decimal(str(v)):.2f}"
+
+
 async def dealer_rating(db: AsyncSession, partner_id: str) -> sch.DealerRating:
     try:
         async with db.begin_nested():
@@ -192,14 +205,10 @@ async def dealer_rating(db: AsyncSession, partner_id: str) -> sch.DealerRating:
     except DBAPIError as exc:
         raise _refusal(exc, card=True) from exc
 
-    def one(v: Any) -> str | None:
-        return None if v is None else f"{Decimal(v):.1f}"
-
     return sch.DealerRating(
         partner_id=partner_id, on=r.on_day.isoformat(), window_days=r.window_days,
-        orders=r.orders, paid_orders=r.paid_orders, payment_days=one(r.payment_days),
+        orders=r.orders, paid_orders=r.paid_orders, payment_days=rating_text(r.payment_days),
         payment_score=r.payment_score, order_value=f"{Decimal(r.order_value):.2f}",
-        value_score=r.value_score, rating=one(r.rating),
+        value_score=r.value_score, rating=rating_text(r.rating),
         feedback=sch.Feedback(count=r.feedback_count,
-                              average=None if r.feedback_average is None
-                              else f"{Decimal(r.feedback_average):.2f}"))
+                              average=average_text(r.feedback_average)))

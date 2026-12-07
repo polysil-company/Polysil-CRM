@@ -10,6 +10,7 @@ only and serves a file the API itself signed for ten minutes.
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from datetime import timedelta
 from typing import Annotated
 
@@ -34,8 +35,10 @@ from api.schemas.public_leads import (
     VerifySent,
 )
 from api.schemas.quotations import PublicQuotation
+from api.schemas.website import PublicSite
 from api.services import public_leads as lead_capture
 from api.services import quotations as service
+from api.services import website
 from api.services import whatsapp_webhook as webhook
 from api.storage import LocalStorage, filename_from_query, get_storage
 
@@ -198,3 +201,53 @@ async def whatsapp_webhook(kind: str, request: Request, db: AnonSession) -> Resp
         return JSONResponse(status_code=500, content={"error": {
             "code": "internal_error", "message": "Something went wrong. Try again shortly."}})
     return JSONResponse({"ok": True})
+
+
+# ── the website (FS-097) ─────────────────────────────────────────────────────
+
+# per address, and loose: the website's image optimiser fetches every picture from
+# the VM's one address (plan review delta). Redis down: serve.
+MEDIA_BURST = 600
+MEDIA_WINDOW = timedelta(minutes=1)
+_NOT_FOUND = '{"error": {"code": "not_found", "message": "No such file."}}'
+_TOO_MANY = '{"error": {"code": "rate_limited", "message": "Too many requests."}}'
+
+
+@router.get("/site", response_model=Envelope[PublicSite], responses={})
+async def public_site(db: AnonSession, response: Response) -> Envelope[PublicSite]:
+    """The website's front page, without sign-in: the headline, picture, intro,
+    contact details and SEO, the products marked for the front page and the social
+    links. Cached a minute; an admin's change shows within it."""
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return Envelope(data=await website.public_site(db))
+
+
+@router.api_route("/media/{media_id}", methods=["GET", "HEAD"], status_code=302,
+                  responses={404: {"model": ErrorResponse, "description": "No such file."},
+                             429: {"model": ErrorResponse, "description": "Too many requests."}})
+async def public_media(media_id: str, request: Request, db: AnonSession) -> Response:
+    """A website picture or file at its fixed address: a redirect to the file,
+    valid an hour and cached 50 minutes. No sign-in. A file to download opens as
+    a download with its name."""
+    try:
+        # one spelling for the database: braces and urn:uuid: reached asyncpg as a 500
+        # (code review F-7)
+        media_id = str(uuid.UUID(media_id))
+    except ValueError:
+        return Response(status_code=404, content=_NOT_FOUND, media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+    ip = _client_ip(request) or "unknown"
+    try:
+        over = await cache.hit_rate_limit(f"web:media:ip:{ip}", MEDIA_BURST, MEDIA_WINDOW)
+    except Exception as exc:  # Redis down: serve, and say so
+        log.warning("public.limiter_unavailable", kind=type(exc).__name__)
+        over = False
+    if over:
+        return Response(status_code=429, media_type="application/json",
+                        headers={"Cache-Control": "no-store"},
+                        content=_TOO_MANY)
+    url = await website.media_link(db, media_id, get_storage(get_settings()))
+    if url is None:
+        return Response(status_code=404, content=_NOT_FOUND, media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=3000"})

@@ -179,6 +179,11 @@ class Settings(BaseSettings):
     # many unrelated subscribers behind one CGNAT address and a dealership's staff
     # share one router, so a tight per-IP cap denies ordinary use.
     otp_per_ip_per_hour: int = 200
+    # FS-096 code review F-3: website codes per address an hour. The global
+    # website_otp_hourly_cap (a setting, 50) would otherwise be one script's to
+    # spend, shutting new farmers out for the hour. Tighter than the backstop
+    # above, so CGNAT can bite (GAP-619)
+    otp_website_per_ip_per_hour: int = 10
 
     session_retention: timedelta = timedelta(days=90)
     login_attempt_retention: timedelta = timedelta(days=90)
@@ -249,6 +254,14 @@ class Settings(BaseSettings):
     # the origin plus 46 characters and the adapter's value bound is 100, so the
     # origin is bounded at 54 (edge case 17).
     public_web_url: str = "http://localhost:3000"
+    # FS-101: the Android app's releases on GitHub. The host picks this site's
+    # release files; empty means the host of public_web_url. Set it on staging when
+    # the APK is built for another host.
+    android_release_repo: str = "polysil-company/Polysil-CRM"
+    android_release_host: str = ""
+    # optional: GitHub allows 60 calls an hour without one, and the job makes 12.
+    # Not `github_token`: CI shells export GITHUB_TOKEN.
+    android_release_github_token: SecretStr | None = None
     # weasyprint renders a PDF; html stores the rendered HTML as the document and
     # is allowed on the dev box only, where WeasyPrint's native libraries are not.
     pdf_renderer: Literal["weasyprint", "html"] = "weasyprint"
@@ -394,7 +407,7 @@ class Settings(BaseSettings):
     @field_validator("whatsapp_template_quotation_share", "r2_endpoint", "r2_bucket",
                      "r2_access_key_id", "r2_secret_access_key", "whatsapp_webhook_secret",
                      "smtp_host", "smtp_username", "smtp_password", "email_from",
-                     "email_redirect_to", mode="before")
+                     "email_redirect_to", "android_release_github_token", mode="before")
     @classmethod
     def _empty_is_unset(cls, v: object) -> object:
         """The compose files pass `${VAR:-}`, and an empty string is not a value:
@@ -424,6 +437,9 @@ class Settings(BaseSettings):
         if len(self.public_web_url) > 54:
             raise ValueError("public_web_url is longer than 54 characters; the share link "
                              "would exceed the WhatsApp value bound of 100")
+        # FS-101: after the origin is normalised
+        self.android_release_host = (self.android_release_host.strip()
+                                     or urlsplit(self.public_web_url).hostname or "").lower()
         if self.environment != "local" and self.pdf_renderer != "weasyprint":
             raise ValueError("pdf_renderer must be weasyprint outside local")
         return self

@@ -103,6 +103,7 @@ that blocks them.
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
 | `party` | Party \| null |  | Defaults from the lead. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |
@@ -255,6 +256,7 @@ anything but a draft with `409 quotation_not_draft`.
 | `seller_gstin_id` | string \| null |  |  |
 | `price_effective_date` | date \| null |  |  |
 | `export_country` | string \| null |  | The buyer's country. Omit to keep. Required on an export. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit to keep; null for the automatic resolution. A change of place of supply, date, partner, type or seller that takes the draft out of the list's scope is refused naming that field too. |
 | `party` | Party \| null |  |  |
 | `terms` | string \| null |  |  |
 | `freight` | FreightIn \| null |  | FS-069: one freight or transport charge, before tax. Commercial and industrial only, and only with at least one line. Omit to keep; null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
@@ -419,6 +421,7 @@ A quotation on a merged lead is revised on the survivor.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `price_effective_date` | date \| null |  | Defaults to today: a revision is a new offer at today's rates. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit to keep the revised version's choice, checked again at the new date (the refusal names a list that covers it); null for the automatic resolution. |
 | `expected_status` | `draft` \| `sent` \| `viewed` \| `accepted` \| `rejected` \| `negotiation` \| `expired` \| null |  |  |
 
 **Responses**
@@ -679,6 +682,7 @@ Every version of the number, oldest first. Any version's id works.
 | `remark` | string \| null | yes | Null for a dealer, always. |
 | `decided_at` | string \| null | yes |  |
 | `stalled` | boolean |  | True on the step waiting now when nobody of its own role can decide it (none covers the document, or the only one raised it). A higher manager decides it instead and sees it in their inbox. Show "No <role> to decide; with the next manager up" rather than "Waiting on <role>". Always false for a dealer. Default `False`. |
+| `waiting_on_person` | UserRef \| null |  | FS-099: the person the step waiting now waits on, when the document owner's named chain (Reports to) picks one. Show "Waiting on <name>". Null when decided, not yet reached, stalled, or when anyone holding the role may decide. Null for a dealer, always. |
 
 **`CalculateRequest`**
 
@@ -879,6 +883,7 @@ Every version of the number, oldest first. Any version's id works.
 | `price_effective_date` | string | yes |  |
 | `price_list` | PriceListRef \| null | yes | Null when the lines drew from more than one list. |
 | `price_list_ids` | string[] | yes |  |
+| `chosen_price_list` | PriceListRef \| null |  | FS-098: the list the user chose; every line prices from it. Null for the automatic resolution, or when the reader cannot see the list. |
 | `lines` | QuotationLine[] | yes |  |
 | `freight` | FreightOut \| null |  | FS-069: the freight, or null. |
 | `installation` | FreightOut \| null |  | FS-088: installation charges, or null. |
@@ -919,6 +924,7 @@ Every version of the number, oldest first. Any version's id works.
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
 | `party` | Party \| null |  | Defaults from the lead. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |
@@ -993,6 +999,7 @@ Every version of the number, oldest first. Any version's id works.
 | `seller_gstin_id` | string \| null |  |  |
 | `price_effective_date` | date \| null |  |  |
 | `export_country` | string \| null |  | The buyer's country. Omit to keep. Required on an export. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit to keep; null for the automatic resolution. A change of place of supply, date, partner, type or seller that takes the draft out of the list's scope is refused naming that field too. |
 | `party` | Party \| null |  |  |
 | `terms` | string \| null |  |  |
 | `freight` | FreightIn \| null |  | FS-069: one freight or transport charge, before tax. Commercial and industrial only, and only with at least one line. Omit to keep; null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
@@ -1051,6 +1058,7 @@ Every version of the number, oldest first. Any version's id works.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `price_effective_date` | date \| null |  | Defaults to today: a revision is a new offer at today's rates. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit to keep the revised version's choice, checked again at the new date (the refusal names a list that covers it); null for the automatic resolution. |
 | `expected_status` | `draft` \| `sent` \| `viewed` \| `accepted` \| `rejected` \| `negotiation` \| `expired` \| null |  |  |
 
 **`SellerRef`**

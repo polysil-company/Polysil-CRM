@@ -116,6 +116,12 @@ _FREIGHT_IN = ("FS-069: one freight or transport charge, before tax. Commercial 
                "industrial only, and only with at least one line.")
 
 
+_CHOSEN_IN = ("FS-098: price every line from this list alone; pick it from "
+              "GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A "
+              "list that does not apply is 422 price_list_not_applicable on this field; a "
+              "product it lacks is 422 product_not_priced on the line.")
+
+
 class QuotationCreate(BaseModel):
     """A draft on a lead. Everything but `lead_id` and `lines` defaults from the
     lead: the party, the place of supply, the partner and the sales type."""
@@ -146,6 +152,9 @@ class QuotationCreate(BaseModel):
     export_country: Annotated[str | None, Field(
         default=None, min_length=2, max_length=60,
         description="The buyer's country. Required on an export, refused on any other type.")]
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description=_CHOSEN_IN + " Omit or null for the automatic resolution.")]
     party: Party | None = Field(default=None, description="Defaults from the lead.")
     terms: Annotated[str | None, Field(default=None, max_length=2000,
                                         description="Free text printed at the foot.")]
@@ -176,6 +185,11 @@ class QuotationPatch(BaseModel):
     export_country: Annotated[str | None, Field(
         default=None, min_length=2, max_length=60,
         description="The buyer's country. Omit to keep. Required on an export.")]
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description=_CHOSEN_IN + " Omit to keep; null for the automatic resolution. A change "
+                    "of place of supply, date, partner, type or seller that takes the draft "
+                    "out of the list's scope is refused naming that field too.")]
     party: Party | None = None
     terms: Annotated[str | None, Field(default=None, max_length=2000)]
     freight: FreightIn | None = Field(
@@ -236,6 +250,11 @@ class ReviseRequest(BaseModel):
     price_effective_date: Annotated[dt.date | None, Field(
         default=None, description="Defaults to today: a revision is a new offer at today's "
                                   "rates.")]
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description=_CHOSEN_IN + " Omit to keep the revised version's choice, checked again at "
+                    "the new date (the refusal names a list that covers it); null for the "
+                    "automatic resolution.")]
     expected_status: Status | None = None
 
 
@@ -438,6 +457,10 @@ class Quotation(BaseModel):
     price_list: PriceListRef | None = Field(description="Null when the lines drew from more "
                                                         "than one list.")
     price_list_ids: list[str]
+    chosen_price_list: PriceListRef | None = Field(
+        default=None, description="FS-098: the list the user chose; every line prices from "
+                                  "it. Null for the automatic resolution, or when the reader "
+                                  "cannot see the list.")
     lines: list[QuotationLine]
     freight: FreightOut | None = Field(default=None, description="FS-069: the freight, or null.")
     installation: FreightOut | None = Field(default=None, description="FS-088: installation "

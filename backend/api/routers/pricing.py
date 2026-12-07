@@ -13,18 +13,21 @@ Two gates matter here and are worth stating in one place:
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, status
 from fastapi.responses import JSONResponse
 
-from api.deps import Claims, DbSession, IdemKey, require
+from api.deps import CallerDep, Claims, DbSession, IdemKey, require
 from api.idempotency import payload_digest, run_idempotent
 from api.schemas.auth import Envelope, ErrorResponse
 from api.schemas.leads import UUID_RE
 from api.schemas.products import (
+    DocumentSalesType,
     GstSlabChoices,
     PriceList,
+    PriceListChoice,
     PriceListCreate,
     PriceListItemsPage,
     PriceListItemsPut,
@@ -281,6 +284,46 @@ async def quote_lines(body: QuoteLinesRequest, db: DbSession) -> Envelope[QuoteL
     `charge_amount_invalid`.
     """
     return Envelope(data=await service.quote_lines(db, body))
+
+
+@router.get("/price-list-choices", response_model=Envelope[list[PriceListChoice]],
+            responses={404: {"model": ErrorResponse,
+                             "description": "An export: no seller registration in force."},
+                        422: {"model": ErrorResponse,
+                              "description": "A field failed a rule; `fields` names it."}})
+async def price_list_choices(
+        db: DbSession, caller: CallerDep,
+        place_of_supply_territory_id: Annotated[str, Query(
+            pattern=UUID_RE, description="Where the goods go; resolved up to its state.")],
+        partner_id: Annotated[str | None, Query(
+            pattern=UUID_RE, description="The document's partner, which decides the tier. "
+                                         "Omit for a direct sale.")] = None,
+        as_of: Annotated[dt.date | None, Query(
+            description="The document's price date. Today in India by default.")] = None,
+        sales_type: Annotated[DocumentSalesType | None, Query(
+            description="The quotation's sale type or the order's type.")] = None,
+        seller_gstin_id: Annotated[str | None, Query(
+            pattern=UUID_RE, description="An export only: its registration, whose state "
+                                         "prices it. Omit for the default.")] = None,
+) -> Envelope[list[PriceListChoice]]:
+    """The lists a quotation or order may be priced from (FS-098). Fill the "Price
+    list" select with "Automatic" first, then these.
+
+    Published, switched-on lists in force on `as_of`, for the delivery state or every
+    state, and the document's tier or every tier. The document's own sale type comes
+    first (`matches_sale_type`), then general lists, then lists of another type,
+    which price the document with the warning `price_list_other_sale_type`. A
+    subsidised document is offered subsidy and general lists only. An export is
+    priced from the seller's state, so pass its `seller_gstin_id`.
+
+    **Only staff choose.** A dealer, distributor or farmer gets an empty list: hide
+    the select. Reload it when the place of supply, the partner, the date or the type
+    changes.
+    """
+    return Envelope(data=await service.price_list_choices(
+        db, staff=caller.user_type == "staff",
+        place_of_supply_territory_id=place_of_supply_territory_id, partner_id=partner_id,
+        as_of=as_of, sales_type=sales_type, seller_gstin_id=seller_gstin_id))
 
 
 @router.get("/gst-slabs", response_model=Envelope[GstSlabChoices])

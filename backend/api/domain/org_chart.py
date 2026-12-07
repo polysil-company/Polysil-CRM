@@ -141,3 +141,37 @@ def team(rows: Sequence[Person], subject_id: str) -> set[str]:
             for m in p.manager_ids:
                 children.setdefault(m, []).append(p.id)
     return {subject_id} | _below([subject_id], children)
+
+
+def group_teams(rows: Sequence[Person], subject_id: str,
+                counted: set[str]) -> list[tuple[str, Person | None, set[str]]]:
+    """FS-107: the subject's own row, a row per direct report (that person and
+    everyone below them), and the counted people in none of them.
+
+    `counted` is who the caller may see and the filters keep; a row holds only
+    them, and a row with nobody is left out. A person with no reports is a team of
+    one. Someone under two leads is in both rows. The subject is never inside one of
+    their own teams, even through a chart loop (EC-9)."""
+    children: dict[str, list[str]] = {}
+    placed = {p.id: p for p in rows if p.relation != "unplaced"}
+    for p in placed.values():
+        if p.id == subject_id:
+            continue   # a loop back through the subject would join two teams (code review 1)
+        for m in p.manager_ids:
+            children.setdefault(m, []).append(p.id)
+    out: list[tuple[str, Person | None, set[str]]] = []
+    if subject_id in counted:
+        out.append(("self", placed.get(subject_id), {subject_id}))
+    direct = set(children.get(subject_id, ())) - {subject_id}
+    leads = sorted((placed[c] for c in direct), key=_name_key)
+    in_a_team: set[str] = set()
+    for lead in leads:
+        members = (({lead.id} | _below([lead.id], children)) - {subject_id}) & counted
+        if members:
+            out.append(("team", lead, members))
+            in_a_team |= members
+    others = counted - in_a_team - {subject_id}
+    if others:
+        out.append(("others", None, others))
+    return out
+

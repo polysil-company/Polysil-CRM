@@ -131,6 +131,68 @@ already placed keep their own figures. Once a day: `409 price_changed_today`.
 
 ---
 
+## `DELETE /api/v1/marketing-materials/{material_id}/image`
+
+**Delete Image**
+
+Remove an item's picture. 204 whether or not it had one. Links already handed
+out keep working for up to an hour.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `material_id` | path | string | yes |  |
+| `idempotency-key` | header | string \| null |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `204` | - | Successful Response |
+| `400` | `ErrorResponse` | `idempotency_key_required`: a write sent without an Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | Not permitted; `own_order`, `not_your_approval`. |
+| `404` | `ErrorResponse` | No such item in your scope, or not one you may change. |
+| `409` | `ErrorResponse` | `idempotency_conflict`: the same key with a different file. |
+| `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
+| `422` | `ErrorResponse` | `attachment_type`: not a JPEG, PNG or WebP by its content (an iPhone HEIC included), a broken or cut-off file, or over 40 megapixels. Show the `message`. |
+| `503` | `ErrorResponse` | `storage_unavailable`: nothing changed; try again. |
+
+---
+
+## `PUT /api/v1/marketing-materials/{material_id}/image`
+
+**Put Image**
+
+Give an item its picture, or replace it. One multipart field, `file`: a JPEG,
+PNG or WebP up to 10 MB. The answer is the item with `image_url` (the full
+picture), `image_thumb_url` (400 px, for lists) and `image_expires_at`. Use a new
+`Idempotency-Key` for each picked file: the same key with another file is 409.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `material_id` | path | string | yes |  |
+| `idempotency-key` | header | string \| null |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_Material_` | Successful Response |
+| `400` | `ErrorResponse` | `idempotency_key_required`: a write sent without an Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | Not permitted; `own_order`, `not_your_approval`. |
+| `404` | `ErrorResponse` | No such item in your scope, or not one you may change. |
+| `409` | `ErrorResponse` | `idempotency_conflict`: the same key with a different file. |
+| `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
+| `422` | `ErrorResponse` | `attachment_type`: not a JPEG, PNG or WebP by its content (an iPhone HEIC included), a broken or cut-off file, or over 40 megapixels. Show the `message`. |
+| `503` | `ErrorResponse` | `storage_unavailable`: nothing changed; try again. |
+
+---
+
 ## `GET /api/v1/marketing-orders`
 
 **List Orders**
@@ -568,7 +630,10 @@ Reject with a remark (required).
 | `unit` | string | yes |  |
 | `price` | string \| null | yes | Today's price. Null if none is in force. |
 | `company_share_pct` | string \| null | yes |  |
-| `image_url` | string \| null |  | Not built yet (GAP-329). |
+| `image_url` | string \| null |  | FS-100: the full picture, a link an <img> loads without sign-in. Valid until image_expires_at. Null when the item has none. |
+| `image_thumb_url` | string \| null |  | At most 400 px on the long side, WebP. For lists. |
+| `image_expires_at` | string \| null |  | When both links stop working (1 hour). A hint: re-fetch the list when an <img> fails to load. |
+| `image_updated_at` | string \| null |  | When the picture last changed; a cache key. |
 | `is_active` | boolean | yes |  |
 | `is_provisional` | boolean | yes | A stand-in price: show it as indicative. |
 

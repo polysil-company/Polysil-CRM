@@ -49,6 +49,14 @@ class UserRow(BaseModel):
     open_leads: int | None = Field(
         description="Leads this staff member owns that are not won, lost or merged. "
         "Null for a partner user, who owns no leads.")
+    reports_to: UserRef | None = Field(
+        default=None,
+        description="FS-099: the manager named by hand, as stored, even when inactive. Null "
+        "means the manager is worked out from the office and role (the org chart shows them).")
+    reports_to_active: bool | None = Field(
+        default=None,
+        description="False when the named manager is deactivated or deleted: approvals skip "
+        "past them to the next manager up. Null when nobody is named.")
 
 
 class UserDetail(UserRow):
@@ -112,6 +120,12 @@ class UserCreate(BaseModel):
         default=None, max_length=128,
         description="Staff only. A temporary password of at least 12 characters, told "
         "to the person out of band; they must change it at first sign-in.")]
+    reports_to_user_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="Staff only (FS-099). The person's manager, picked from GET "
+        "/users/reports-to-choices: a higher level, in their office or one above it. Their "
+        "approvals and complaint checks go up this chain. Leave out to work it out from "
+        "the office.")]
 
 
 class UserPatch(BaseModel):
@@ -141,6 +155,10 @@ class UserPatch(BaseModel):
         default=None,
         description="false deactivates (every session is signed out first), true "
         "reactivates into an open office or active partner. Never your own.")]
+    reports_to_user_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="Staff only (FS-099). The named manager; null clears it, so the "
+        "manager is worked out from the office again. Never your own.")]
 
 
 class PasswordSet(BaseModel):
@@ -185,6 +203,16 @@ class HandoverResult(BaseModel):
     tasks_moved: int = Field(default=0, description="Open tasks moved. All of them go on "
                              "every call.")
     deactivated: bool
+
+
+class ReportsToChoice(BaseModel):
+    """Someone who may be named as the person's manager (FS-099 rule 2)."""
+
+    id: str
+    full_name: str
+    role: RoleRef
+    level: int = Field(description="The role's level; higher manages lower.")
+    org_unit: OrgUnitRef
 
 
 class RoleItem(BaseModel):

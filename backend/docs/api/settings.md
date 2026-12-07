@@ -102,8 +102,8 @@ the old and new value. Returns the full list.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `key` | string | yes |  |
-| `kind` | `choice` \| `int` \| `roles` \| `bands` \| `slabs` \| `set` \| `staff_roles` | yes | choice: one of `allowed`; int: a whole number in `min`..`max`; roles: a list of role codes; bands: four whole numbers, zero or more, strictly rising (FS-043); slabs: GST slabs as strings such as "18", each a slab in force, none twice (FS-069); set: some of `allowed`, none twice, shown as checkboxes; staff_roles: at least one staff role code (FS-071). |
-| `value` | string \| integer \| string[] \| integer[] | yes |  |
+| `kind` | `choice` \| `int` \| `roles` \| `bands` \| `slabs` \| `set` \| `staff_roles` \| `state_amounts` | yes | choice: one of `allowed`; int: a whole number in `min`..`max`; roles: a list of role codes; bands: four whole numbers, zero or more, strictly rising (FS-043); slabs: GST slabs as strings such as "18", each a slab in force, none twice (FS-069); set: some of `allowed`, none twice, shown as checkboxes; staff_roles: at least one staff role code (FS-071); state_amounts: a map of state code (as GET /territories?level=state gives it) to whole rupees, 0 to `max`; a state not listed uses the setting the description names (FS-102). |
+| `value` | string \| integer \| string[] \| integer[] \| object | yes |  |
 | `allowed` | string[] \| null | yes | The choices, for a choice or a set setting. |
 | `min` | integer \| null | yes |  |
 | `max` | integer \| null | yes |  |

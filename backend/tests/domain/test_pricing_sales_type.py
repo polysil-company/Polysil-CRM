@@ -74,10 +74,17 @@ def test_the_three_typed_kinds_price_from_their_own_lists(kind: str) -> None:
     assert price_sales_type(kind) == kind
 
 
-@pytest.mark.parametrize("kind", ["export", "sample", "marketing", "marketing_material",
-                                  "replacement", None, "", "Commercial"])
+@pytest.mark.parametrize("kind", ["export", "marketing", "marketing_material",
+                                  None, "", "Commercial"])
 def test_every_other_kind_prices_from_general_lists(kind: str | None) -> None:
     assert price_sales_type(kind) is None
+
+
+@pytest.mark.parametrize("kind", ["replacement", "sample"])
+def test_a_replacement_and_a_sample_price_from_commercial_lists(kind: str) -> None:
+    """FS-098 (ISS-245): prod keeps no general list in force, so a free replacement
+    could not be priced at all."""
+    assert price_sales_type(kind) == "commercial"
 
 
 def test_the_typed_kinds_are_the_three() -> None:

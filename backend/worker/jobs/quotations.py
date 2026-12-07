@@ -26,23 +26,32 @@ an empty header.
 from __future__ import annotations
 
 import asyncio
-import base64
 import datetime as dt
 import functools
 import io
-import json
-import pathlib
 import time
 from decimal import Decimal
 from typing import Any
 
 import structlog
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pypdf import PdfReader, PdfWriter
 from sqlalchemy import text
 
 from api.config import Settings, get_settings
 from api.db.session import async_session_factory
+from api.doc_templates import (  # noqa: F401  (re-exported for the order worker and tests)
+    TEMPLATES,
+    _date,
+    _datetime,
+    _mobile,
+    _money,
+    _plain,
+    _rupees,
+    decode_claim,
+    discount_columns,
+    discount_tiers,
+    env,
+)
 from api.domain import quotations as domain
 from api.pdf import render_pdf, renderer_available
 from api.services.clock import IST, today_ist
@@ -51,90 +60,12 @@ from worker.jobs.outbox import enter_as_principal
 
 log = structlog.get_logger(__name__)
 
-TEMPLATES = pathlib.Path(__file__).resolve().parents[1] / "templates"
-_env = Environment(loader=FileSystemLoader(str(TEMPLATES)),
-                   autoescape=select_autoescape(["html"]), trim_blocks=True, lstrip_blocks=True)
+# FS-095: the environment, filters and helpers live in api/doc_templates.py, so the
+# API renders an order's draft PDF with the same ones
+_env = env
 
 
 # ── rendering ────────────────────────────────────────────────────────────────
-
-def _money(v: Any) -> str:
-    """Two decimals in Indian grouping: 12,34,567.89 (demo walk D-5)."""
-    d = Decimal(str(v)).quantize(Decimal("0.01"))
-    whole, frac = f"{abs(d):.2f}".split(".")
-    if len(whole) > 3:
-        head, groups = whole[:-3], [whole[-3:]]
-        while len(head) > 2:
-            groups.insert(0, head[-2:])
-            head = head[:-2]
-        whole = ",".join(([head] if head else []) + groups)
-    return f"{'-' if d < 0 else ''}{whole}.{frac}"
-
-
-def _rupees(v: Any) -> str:
-    return "\u20b9" + _money(v)
-
-
-def _plain(v: Any) -> str:
-    """A quantity or a percentage without trailing zeros: 600, 2.5, 18.25."""
-    d = Decimal(str(v))
-    text = format(d.normalize(), "f")
-    return text if d != 0 else "0"
-
-
-def discount_tiers(lines: list[dict[str, Any]]) -> list[int]:
-    """The discount tiers any line uses: a tier nobody uses is three columns of
-    zeros on the page (demo walk D-5). The order PDF's; the quotation folds the
-    tiers into one column since FS-064."""
-    keys = {1: "discount_pct", 2: "discount2_pct", 3: "discount3_pct"}
-    return [t for t, k in keys.items() if any(Decimal(str(ln.get(k) or 0)) != 0 for ln in lines)]
-
-
-def discount_columns(tiers: list[int]) -> int:
-    return sum(2 if t == 3 else 3 for t in tiers)
-
-
-def _date(v: Any) -> str:
-    """A date as given, or a timestamp on the IST calendar: `sent_at` is stored
-    in UTC, and a send at 00:30 IST is the day before in UTC (rule 10)."""
-    if not v:
-        return ""
-    s = str(v)
-    if len(s) > 10:
-        stamp = dt.datetime.fromisoformat(s)
-        if stamp.tzinfo is not None:
-            stamp = stamp.astimezone(IST)
-        return stamp.date().strftime("%d %b %Y")
-    return dt.date.fromisoformat(s).strftime("%d %b %Y")
-
-
-def _datetime(v: Any) -> str:
-    """A timestamp on the IST clock, "20 Nov 2026, 14:05"; empty for none (FS-091)."""
-    if not v:
-        return ""
-    stamp = dt.datetime.fromisoformat(str(v))
-    if stamp.tzinfo is not None:
-        stamp = stamp.astimezone(IST)
-    return stamp.strftime("%d %b %Y, %H:%M")
-
-
-def _mobile(v: Any) -> str:
-    """An Indian mobile as people write it: +91 80858 10855, not +918085810855
-    (walk F-15). Anything else prints as given."""
-    s = str(v or "")
-    digits = s[1:] if s.startswith("+") else s
-    if len(digits) == 12 and digits.isdigit() and digits.startswith("91"):
-        return f"+91 {digits[2:7]} {digits[7:]}"
-    return s
-
-
-_env.filters.update(money=_money, rupees=_rupees, pct=_plain, qty=_plain, date=_date,
-                    datetime=_datetime, mobile=_mobile)
-# the client's logo with its black background knocked out; a data URI, so the
-# renderer needs no file access (walk F-15, client item 5)
-_env.globals["logo"] = "data:image/png;base64," + base64.b64encode(
-    (TEMPLATES / "assets" / "polysil-logo.png").read_bytes()).decode("ascii")
-
 
 def _ist_date(v: Any) -> dt.date | None:
     """`sent_at` on the IST calendar, as `_date` prints it."""
@@ -274,14 +205,6 @@ def render_document(doc: dict[str, Any], settings: Settings) -> tuple[bytes, str
 
 
 # ── the render job ───────────────────────────────────────────────────────────
-
-def decode_claim(doc: Any) -> dict[str, Any]:
-    """The claim's jsonb with every number a Decimal: json's default float would
-    put the money path through IEEE-754 (rule 4). A dict from a codec is re-read
-    the same way, so both shapes decode alike."""
-    raw = doc if isinstance(doc, str) else json.dumps(doc)
-    return dict(json.loads(raw, parse_float=Decimal))
-
 
 async def _claim(settings: Settings) -> dict[str, Any] | None:
     async with async_session_factory() as session, session.begin():

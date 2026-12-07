@@ -66,7 +66,7 @@ dealer sees a customer's rating as the score only: no comment, no name.
 
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
-| `target` | query | `installation` \| `service` \| `product` \| null |  |  |
+| `target` | query | `installation` \| `service` \| `product` \| `general` \| null |  |  |
 | `partner_id` | query | string \| null |  |  |
 | `product_id` | query | string \| null |  |  |
 | `lead_id` | query | string \| null |  | Also matches leads merged into it. |
@@ -147,7 +147,7 @@ Download the ratings as Excel (`format=xlsx`, the default) or CSV, with the same
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
 | `format` | query | `xlsx` \| `csv` \| `pdf` |  | `xlsx` (default) or `csv`. `pdf` only on reports; on a list it answers `422 format_not_available`. Lower case. |
-| `target` | query | `installation` \| `service` \| `product` \| null |  |  |
+| `target` | query | `installation` \| `service` \| `product` \| `general` \| null |  |  |
 | `partner_id` | query | string \| null |  |  |
 | `product_id` | query | string \| null |  |  |
 | `lead_id` | query | string \| null |  | Also matches leads merged into it. |
@@ -268,7 +268,7 @@ the ratings the caller can see. Lowest average first.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | string | yes |  |
-| `target` | `installation` \| `service` \| `product` | yes |  |
+| `target` | `installation` \| `service` \| `product` \| `general` | yes | general: a farmer's feedback from the website (FS-096), with `customer`. |
 | `score` | integer | yes |  |
 | `comment` | string \| null | yes | Null for a dealer reading a customer's rating (GAP-375), or when none was given. |
 | `rated_by` | `customer` \| `dealer` | yes |  |
@@ -279,6 +279,7 @@ the ratings the caller can see. Lowest average first.
 | `order` | RatingDoc \| null | yes |  |
 | `complaint` | RatingDoc \| null | yes |  |
 | `product` | RatingProduct \| null | yes |  |
+| `customer` | RatingCustomer \| null |  | General feedback only: the farmer as they gave it. |
 | `created_at` | string | yes |  |
 
 **`RatingCreate`**
@@ -291,6 +292,13 @@ the ratings the caller can see. Lowest average first.
 | `product_id` | string \| null |  | Product: a product shipped on the order. |
 | `score` | integer | yes | 1 to 5 stars. |
 | `comment` | string \| null |  | Optional. Trimmed; blank is none. |
+
+**`RatingCustomer`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes |  |
+| `mobile` | string \| null | yes |  |
 
 **`RatingDoc`**
 

@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 from uuid import uuid4
 
+import structlog
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, VerifyMismatchError
 from sqlalchemy import text
@@ -66,6 +67,8 @@ _hasher = PasswordHasher()
 # work factor as the known one. Without it "one message for both" is still an
 # oracle, just one measured with a stopwatch instead of read off the response.
 _DUMMY_HASH: Final = _hasher.hash("a password that matches nothing")
+
+log = structlog.get_logger()
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,7 +275,8 @@ async def login(db: AsyncSession, *, email: str, password: str,
 
 # ── OTP ──────────────────────────────────────────────────────────────────────
 
-async def request_otp(db: AsyncSession, *, mobile: str, ip: str | None) -> None:
+async def request_otp(db: AsyncSession, *, mobile: str, ip: str | None,
+                      purpose: str | None = None) -> None:
     """Never raises for a limit, an unknown number or an inactive account.
 
     The endpoint answers 202 either way (section 4). A 429 would tell an attacker
@@ -294,14 +298,30 @@ async def request_otp(db: AsyncSession, *, mobile: str, ip: str | None) -> None:
         timedelta(hours=1),
     ):
         return
+    if purpose == "website" and ip and await cache.hit_rate_limit(
+        f"otp:web-ip:{ip}", settings.otp_website_per_ip_per_hour,
+        timedelta(hours=1),
+    ):
+        return
 
     code = generate_otp(settings.otp_length)
-    issued: Any = (
-        await db.execute(
-            text("SELECT auth_issue_otp_challenge(:m, CAST(:ip AS inet), :c, :cap)"),
-            {"m": mobile, "ip": ip, "c": code, "cap": settings.otp_per_phone_per_day},
-        )
-    ).scalar_one()
+    params = {"m": mobile, "ip": ip, "c": code, "cap": settings.otp_per_phone_per_day}
+    marked: str | None = None
+    if purpose == "website":
+        # FS-096: a known dealer or farmer as today; a new number gets a code marked
+        # "website", and only that mark lets verify make an account (rule 5)
+        kind: Any = (await db.execute(
+            text("SELECT auth_issue_website_otp(:m, CAST(:ip AS inet), :c, :cap)"), params)
+        ).scalar_one()
+        if kind == "capped":
+            # the global hour's cap: new farmers get no code until it passes
+            log.error("website_otp_hourly_cap_reached")
+        issued: Any = kind in ("account", "website")
+        marked = "website" if kind == "website" else None
+    else:
+        issued = (await db.execute(
+            text("SELECT auth_issue_otp_challenge(:m, CAST(:ip AS inet), :c, :cap)"), params)
+        ).scalar_one()
 
     # False covers capped, unknown and inactive alike, and the caller cannot tell
     # which. Only store the challenge when a message is actually queued, or a
@@ -309,11 +329,12 @@ async def request_otp(db: AsyncSession, *, mobile: str, ip: str | None) -> None:
     # GAP-075: the store runs only when a code was issued, so a registered number
     # answers a few milliseconds slower than an unknown one. The body is identical.
     if issued:
-        await cache.store_otp(mobile, hash_otp(code), settings.otp_ttl)
+        await cache.store_otp(mobile, hash_otp(code), settings.otp_ttl, purpose=marked)
 
 
 async def verify_otp(db: AsyncSession, *, mobile: str, code: str,
-                     user_agent: str | None, ip: str | None) -> Bundle | Failure:
+                     user_agent: str | None, ip: str | None,
+                     purpose: str | None = None) -> Bundle | Failure:
     settings = get_settings()
     secret = settings.jwt_secret.get_secret_value()
     replay = otp_replay_key(secret, mobile, code)
@@ -382,6 +403,15 @@ async def verify_otp(db: AsyncSession, *, mobile: str, code: str,
     if current is None or not _matches(current.get("hash", ""), code):
         await _spend_guess(db, mobile, ip, budget)
         return Failure(InvalidOtpError())
+
+    # FS-096: a new number whose code was issued for the website becomes a farmer
+    # account here, under the number's lock and after the challenge's re-read. The
+    # definer refuses (NULL) anything but a new number while the portal is on.
+    if user is None and purpose == "website" and current.get("purpose") == "website":
+        await db.execute(text("SELECT website_consumer_create(:m)"), {"m": mobile})
+        user = (
+            await db.execute(text("SELECT * FROM auth_lookup_by_mobile(:m)"), {"m": mobile})
+        ).one_or_none()
 
     if user is None or not user.is_active:
         await _spend_guess(db, mobile, ip, budget)
@@ -607,9 +637,20 @@ async def me(db: AsyncSession, *, user_id: str) -> MeResponse:
         "SELECT coalesce((SELECT value #>> '{}' FROM app_setting "
         "WHERE key = 'tasks_for_dealers') = 'on', false)"))).scalar_one())
 
+    full_name = row.full_name
+    if row.user_type == "consumer":
+        # FS-096: a website account shows "" until the farmer gives a name; the
+        # stand-in in the row is only there because the column needs one
+        done = (await db.execute(text(
+            "SELECT (portal_me() ->> 'profile_complete')::boolean"))).scalar_one_or_none()
+        # NULL while the portal is off (portal_me needs it on): fall back to the
+        # stand-in name migration 097 gives a website account
+        if done is False or (done is None and row.full_name == "Website visitor"):
+            full_name = ""
+
     return MeResponse(
         id=str(row.id),
-        full_name=row.full_name,
+        full_name=full_name,
         user_type=row.user_type,
         role=RoleRef(code=row.role_code, name=row.role_name) if row.role_code else None,
         org_unit=OrgUnitRef(id=str(row.org_id), name=row.org_name) if row.org_id else None,

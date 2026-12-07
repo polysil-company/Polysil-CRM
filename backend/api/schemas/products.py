@@ -448,6 +448,13 @@ class QuoteLinesRequest(BaseModel):
                     "use their own lists first; every other value, and null, use general "
                     "lists only (FS-061). A GST choice and freight need commercial or "
                     "industrial.")
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="FS-098: price every line from this list alone, as the document will. "
+                    "Null or omitted is the automatic resolution. Pick it from "
+                    "GET /pricing/price-list-choices. A product the list lacks is 422 "
+                    "product_not_priced; a list that does not apply is 422 "
+                    "price_list_not_applicable on this field.")]
     freight: FreightIn | None = Field(default=None, description="FS-069: optional freight.")
     installation: FreightIn | None = Field(default=None, description="FS-088: optional "
                                                                      "installation charges.")
@@ -539,3 +546,23 @@ class QuoteLinesResponse(BaseModel):
     warnings: list[str] = Field(
         description="Each is `code: sentence`. Split on the first colon, switch on the "
                     "code, show the sentence.")
+
+
+class PriceListChoice(BaseModel):
+    """FS-098: one list the price list picker offers."""
+
+    id: str
+    name: str
+    sales_type: PriceListSalesType | None = Field(
+        description="commercial, industrial or subsidised; null is a general list.")
+    state_territory: StateRef | None = Field(description="Null applies to every state.")
+    channel_tier: Tier | None = Field(description="Null applies to every tier.")
+    effective_from: dt.date
+    effective_to: dt.date | None = Field(description="Exclusive. Null while open-ended.")
+    item_count: int = Field(description="Products the list prices.")
+    is_provisional: bool
+    matches_sale_type: bool = Field(
+        description="The list is of the sale type the document resolves to (a commercial "
+                    "list for a sample or a replacement). False for a general list and for "
+                    "a list of another type, which warns price_list_other_sale_type.")
+

@@ -47,7 +47,7 @@ TITLES: Final = {"sales-forecast": "Sales forecast", "insights": "Insights",
                  "lost-leads": "Lost leads", "follow-ups": "Follow-ups",
                  "dealer-performance": "Dealer performance",
                  "territory-performance": "Territory performance", "complaints": "Complaints",
-                 "campaign-performance": "Campaign performance"}
+                 "campaign-performance": "Campaign performance", "visits-km": "Visits and km"}
 
 
 @dataclass(frozen=True)

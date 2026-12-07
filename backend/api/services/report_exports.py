@@ -17,7 +17,7 @@ from api.services.exports import Column
 NAMES: Final = ("sales-forecast", "insights",
                  "lead-conversion", "salesperson-performance", "lost-leads", "follow-ups",
                 "dealer-performance", "territory-performance", "complaints",
-                "campaign-performance")
+                "campaign-performance", "visits-km")
 
 _GROUP: Final = {"source": "Source", "owner": "Owner", "territory": "Territory",
                  "reason": "Lost reason", "type": "Complaint type", "status": "Status",
@@ -51,6 +51,17 @@ def columns(report: str, data: dict[str, Any]) -> tuple[Column, ...]:
                 Column("Orders", "orders", "int"), Column("Order value", "order_value", "money"),
                 Column("Visits", "visits", "int"), Column("Tasks done", "tasks_done", "int"),
                 Column("Tasks overdue", "tasks_overdue", "int"))
+    if report == "visits-km":
+        return (Column("Person", "user.full_name"), Column("Role", "role.name"),
+                Column("Office", "office.name"), Column("Days on duty", "days_on_duty", "int"),
+                Column("Duty hours", "duty_hours", "decimal"), Column("Visits", "visits", "int"),
+                Column("Lead visits", "visits_lead", "int"),
+                Column("Partner visits", "visits_partner", "int"),
+                Column("Other visits", "visits_other", "int"),
+                Column("Auto-closed", "visits_auto_closed", "int"), Column("Km", "km", "decimal"),
+                Column("Km per duty day", "km_per_duty_day", "decimal"),
+                Column("Days without km", "days_without_km", "int"),
+                Column("Days with mock GPS", "days_with_mock", "int"))
     if report == "follow-ups":
         return (Column("Person", "user.full_name"), Column("Due today", "due_today", "int"),
                 Column("Overdue 1-2 days", "overdue_1_2", "int"),
@@ -64,7 +75,11 @@ def columns(report: str, data: dict[str, Any]) -> tuple[Column, ...]:
                 Column("Dispatched value", "dispatched_value", "money"),
                 Column("Leads assigned", "leads_assigned", "int"),
                 Column("Received", "received", "money"), Column("Balance", "balance", "money"),
-                Column("Complaints", "complaints", "int"))
+                Column("Complaints", "complaints", "int"),
+                # FS-103: the card's figures, today's; empty where the card would refuse
+                Column("Rating (today)", "rating", "decimal"),
+                Column("Feedback avg", "feedback_average", "decimal"),
+                Column("Feedback count", "feedback_count", "int"))
     if report == "territory-performance":
         return (Column("Territory", "territory.name"), Column("Leads", "leads", "int"),
                 Column("Won", "won", "int"), Column("Conversion %", "conversion_pct", "decimal"),

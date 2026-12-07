@@ -41,6 +41,44 @@ Complaints on the farmer's enquiries or orders.
 
 ---
 
+## `POST /api/v1/portal/complaints`
+
+**Raise Complaint**
+
+A complaint from the website (BE-051): about one of the farmer's own orders
+(`order_no` from GET /portal/orders, not a dealer's order) or none. It is
+submitted at once, with type Website; the team fills in the details.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `idempotency-key` | header | string \| null |  |  |
+
+**Request body**
+
+**`PortalComplaintCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `order_no` | string \| null |  | One of GET /portal/orders without a dealer, or null. |
+| `description` | string | yes |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `201` | `Envelope_PortalComplaintRaised_` | Successful Response |
+| `400` | `ErrorResponse` | No Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+| `409` | `ErrorResponse` | `profile_required`: send POST /portal/profile first. `profile_complete`: the profile was given already. |
+| `422` | `ErrorResponse` | A field; `order_not_yours`; `no_territory`. |
+| `429` | `ErrorResponse` | `too_many`: the day's limit for this form. |
+| `503` | `ErrorResponse` | `no_checker`: nobody takes complaints for the farmer's area yet. |
+
+---
+
 ## `GET /api/v1/portal/enquiries`
 
 **Enquiries**
@@ -52,6 +90,102 @@ The farmer's enquiries, once qualified, newest first.
 | Status | Body | Meaning |
 |---|---|---|
 | `200` | `Envelope_list_PortalEnquiry__` | Successful Response |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+
+---
+
+## `POST /api/v1/portal/enquiries`
+
+**New Enquiry**
+
+A new request (BE-051): a lead (source Website) with the chosen products in
+its note. At most three leads a day, the profile's included: past that it answers
+`200` with the latest (`created: false`).
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `idempotency-key` | header | string \| null |  |  |
+
+**Request body**
+
+**`PortalEnquiryCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `product_ids` | string[] |  | Website products: `product` items from GET /portal/site. A hidden or deleted one is left out. |
+| `land_hectares` | number \| string \| null |  |  |
+| `note` | string \| null |  |  |
+| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  |  |
+| `mis_system` | string \| null |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `201` | `Envelope_PortalEnquiryMade_` | Successful Response |
+| `400` | `ErrorResponse` | No Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+| `409` | `ErrorResponse` | `profile_required`: send POST /portal/profile first. `profile_complete`: the profile was given already. |
+| `422` | `ErrorResponse` | A field; `order_not_yours`; `no_territory`. |
+| `429` | `ErrorResponse` | `too_many`: the day's limit for this form. |
+| `503` | `ErrorResponse` | `no_checker`: nobody takes complaints for the farmer's area yet. |
+
+---
+
+## `POST /api/v1/portal/feedback`
+
+**Give Feedback**
+
+Feedback (BE-051): 1 to 5 stars and a message, about Polysil in general. It
+shows on the CRM's Ratings screen as General.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `idempotency-key` | header | string \| null |  |  |
+
+**Request body**
+
+**`PortalFeedbackCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `score` | integer | yes |  |
+| `message` | string | yes |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `201` | `Envelope_PortalFeedbackGiven_` | Successful Response |
+| `400` | `ErrorResponse` | No Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+| `409` | `ErrorResponse` | `profile_required`: send POST /portal/profile first. `profile_complete`: the profile was given already. |
+| `422` | `ErrorResponse` | A field; `order_not_yours`; `no_territory`. |
+| `429` | `ErrorResponse` | `too_many`: the day's limit for this form. |
+| `503` | `ErrorResponse` | `no_checker`: nobody takes complaints for the farmer's area yet. |
+
+---
+
+## `GET /api/v1/portal/lookups`
+
+**Lookups**
+
+The lists for "Tell us about you" and a new request: states, irrigation
+systems, inquiry types and crops. Districts and talukas below a state come from
+`GET /public/territories?parent_id=`.
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_PortalLookups_` | Successful Response |
 | `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
 | `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
 
@@ -119,6 +253,50 @@ The farmer's orders with their dispatches.
 | `200` | `Envelope_list_PortalOrder__` | Successful Response |
 | `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
 | `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+
+---
+
+## `POST /api/v1/portal/profile`
+
+**Profile**
+
+"Tell us about you" (FS-096): the name and place of a farmer who signed in
+on the website for the first time. Completes the account and makes the lead
+(source Website), which the farmer sees at once in GET /portal/enquiries. Once
+only: `409 profile_complete` after.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `idempotency-key` | header | string \| null |  |  |
+
+**Request body**
+
+**`PortalProfile`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | The farmer's name. 120 at most: it is the complaint contact too. |
+| `territory_id` | string | yes | A district or taluka. |
+| `village` | string \| null |  |  |
+| `crops` | string[] |  | Crop codes from GET /lookups/crops, at most 10. [] for none. |
+| `note` | string \| null |  |  |
+| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  | Blank means commercial (GAP-617). |
+| `mis_system` | string \| null |  | A code from mis_systems. Blank means other (GAP-617). |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_PortalMe_` | Successful Response |
+| `400` | `ErrorResponse` | No Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+| `409` | `ErrorResponse` | `profile_required`: send POST /portal/profile first. `profile_complete`: the profile was given already. |
+| `422` | `ErrorResponse` | A field; `order_not_yours`; `no_territory`. |
+| `429` | `ErrorResponse` | `too_many`: the day's limit for this form. |
+| `503` | `ErrorResponse` | `no_checker`: nobody takes complaints for the farmer's area yet. |
 
 ---
 
@@ -199,7 +377,55 @@ changed. Send the number from the orders or complaints list.
 
 ---
 
+## `GET /api/v1/portal/site`
+
+**Site**
+
+The signed-in website (FS-097): the welcome line, the contact details and
+every visible item by kind then position. For anyone signed in, staff and
+dealers too; a farmer only while the portal is on (`403 portal_off`).
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_MemberSite_` | Successful Response |
+| `401` | `ErrorResponse` | Not signed in, or the portal was switched off: sign in again. |
+| `403` | `ErrorResponse` | `not_a_consumer`: staff and dealers use the main app. `portal_off`: the portal is switched off. |
+
+---
+
 ## Models
+
+**`Envelope_MemberSite_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | MemberSite | yes |  |
+
+**`Envelope_PortalComplaintRaised_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PortalComplaintRaised | yes |  |
+
+**`Envelope_PortalEnquiryMade_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PortalEnquiryMade | yes |  |
+
+**`Envelope_PortalFeedbackGiven_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PortalFeedbackGiven | yes |  |
+
+**`Envelope_PortalLookups_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PortalLookups | yes |  |
 
 **`Envelope_PortalMe_`**
 
@@ -263,6 +489,21 @@ changed. Send the number from the orders or complaints list.
 |---|---|---|---|
 | `detail` | ValidationError[] |  |  |
 
+**`MemberSite`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `welcome_message` | string | yes |  |
+| `contact` | WebsiteContact | yes |  |
+| `items` | WebsiteItem[] | yes | Visible items by kind then position. A member of a hidden team group is left out. |
+
+**`PortalCode`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `code` | string | yes |  |
+| `name` | string | yes |  |
+
 **`PortalComplaint`**
 
 | Field | Type | Required | Notes |
@@ -270,6 +511,21 @@ changed. Send the number from the orders or complaints list.
 | `complaint_no` | string | yes |  |
 | `status` | string | yes | in_progress or closed. |
 | `raised_at` | string \| null | yes |  |
+
+**`PortalComplaintCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `order_no` | string \| null |  | One of GET /portal/orders without a dealer, or null. |
+| `description` | string | yes |  |
+
+**`PortalComplaintRaised`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `complaint_no` | string | yes |  |
+| `status` | string | yes |  |
+| `raised_at` | string | yes |  |
 
 **`PortalConsent`**
 
@@ -293,6 +549,48 @@ changed. Send the number from the orders or complaints list.
 | `system` | string | yes | The irrigation system asked about. |
 | `created_at` | string | yes |  |
 
+**`PortalEnquiryCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `product_ids` | string[] |  | Website products: `product` items from GET /portal/site. A hidden or deleted one is left out. |
+| `land_hectares` | number \| string \| null |  |  |
+| `note` | string \| null |  |  |
+| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  |  |
+| `mis_system` | string \| null |  |  |
+
+**`PortalEnquiryMade`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `inquiry_no` | string | yes |  |
+| `status` | string | yes | The lead's stage: new. |
+| `created_at` | string | yes |  |
+| `created` | boolean | yes | false: a request was already made today, and this is that one. |
+
+**`PortalFeedbackCreate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `score` | integer | yes |  |
+| `message` | string | yes |  |
+
+**`PortalFeedbackGiven`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `created_at` | string | yes |  |
+
+**`PortalLookups`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `states` | PortalState[] | yes | The states; their districts and talukas from GET /public/territories?parent_id=. |
+| `mis_systems` | PortalCode[] | yes |  |
+| `inquiry_types` | string[] | yes | commercial, subsidised, industrial. |
+| `crops` | PortalCode[] | yes |  |
+
 **`PortalMe`**
 
 | Field | Type | Required | Notes |
@@ -302,8 +600,10 @@ changed. Send the number from the orders or complaints list.
 | `email` | string \| null | yes |  |
 | `village` | string \| null | yes |  |
 | `territory_name` | string \| null | yes |  |
+| `territory_id` | string \| null |  |  |
 | `consent_given_at` | string \| null | yes |  |
 | `consent_channel` | string \| null | yes |  |
+| `profile_complete` | boolean |  | false until the farmer gives a name (FS-096): show "Tell us about you" and send POST /portal/profile. The name is "" until then. Default `True`. |
 
 **`PortalOrder`**
 
@@ -314,6 +614,18 @@ changed. Send the number from the orders or complaints list.
 | `total` | string \| null | yes | Null on a dealer's order. |
 | `submitted_at` | string \| null | yes |  |
 | `dispatches` | PortalDispatch[] | yes |  |
+
+**`PortalProfile`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `name` | string | yes | The farmer's name. 120 at most: it is the complaint contact too. |
+| `territory_id` | string | yes | A district or taluka. |
+| `village` | string \| null |  |  |
+| `crops` | string[] |  | Crop codes from GET /lookups/crops, at most 10. [] for none. |
+| `note` | string \| null |  |  |
+| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  | Blank means commercial (GAP-617). |
+| `mis_system` | string \| null |  | A code from mis_systems. Blank means other (GAP-617). |
 
 **`PortalQuotation`**
 
@@ -348,6 +660,13 @@ changed. Send the number from the orders or complaints list.
 | `score` | integer | yes | 1 to 5 stars. |
 | `comment` | string \| null |  | Optional. |
 
+**`PortalState`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes |  |
+
 **`ValidationError`**
 
 | Field | Type | Required | Notes |
@@ -357,3 +676,55 @@ changed. Send the number from the orders or complaints list.
 | `type` | string | yes |  |
 | `input` | any |  |  |
 | `ctx` | object |  |  |
+
+**`WebsiteContact`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `toll_free` | string | yes | "Call us now": every product's "Want to buy?" calls it. |
+| `phone` | string \| null |  |  |
+| `whatsapp` | string \| null |  |  |
+| `email` | string \| null |  |  |
+| `address` | string \| null |  |  |
+| `map_url` | string \| null |  | A Google Maps link to the works. |
+
+**`WebsiteItem`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `kind` | `vision` \| `mission` \| `core_value` \| `milestone` \| `brand_story` \| `certification` \| `team_group` \| `team_member` \| `service` \| `product` \| `gallery` \| `download` \| `csr` \| `social` | yes |  |
+| `visible` | boolean | yes | Hidden items stay in the admin tab and never reach the website. |
+| `position` | integer | yes | Order within the kind, from 0, no gaps. |
+| `title` | string | yes |  |
+| `subtitle` | string \| null | yes | A role, year, product family, download category code or social platform code, by kind. |
+| `body` | string \| null | yes |  |
+| `group_id` | string \| null | yes | A team member's team group. |
+| `url` | string \| null | yes | A social channel's link. |
+| `media` | WebsiteMedia[] | yes | In order. The first is the profile photo or the front page's picture. |
+| `lists` | WebsiteLists | yes | A product's lists; empty for other kinds. |
+| `on_front_page` | boolean | yes | A product shown on the public front page too. |
+| `updated_at` | string | yes |  |
+
+**`WebsiteLists`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `sizes` | string[] |  | Up to 40, each up to 80 characters. |
+| `features` | string[] |  | Up to 40, each up to 200 characters. |
+| `benefits` | string[] |  | Up to 40, each up to 200 characters. |
+| `advantages` | string[] |  | Up to 40, each up to 200 characters. |
+
+**`WebsiteMedia`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `url` | string | yes | Its fixed address: a redirect to the file, cacheable, no sign-in. Never changes. |
+| `kind` | `image` \| `file` | yes | `image` when the content is a picture, else `file` (a PDF). |
+| `content_type` | string | yes |  |
+| `name` | string | yes | The file name as uploaded, cleaned. Shown on downloads. |
+| `size_bytes` | integer | yes |  |
+| `width` | integer \| null | yes | Pixels as shown (a phone photo's rotation applied); null for a PDF. |
+| `height` | integer \| null | yes |  |
+| `alt` | string \| null |  | Not editable yet: fall back to the item's title. |

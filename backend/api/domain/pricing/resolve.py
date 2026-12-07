@@ -22,9 +22,10 @@ and nobody has told us which.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Iterable, Mapping
 
-from api.domain.pricing.types import PriceList, Rate
+from api.domain.pricing.types import PriceList, Rate, price_sales_type
 
 MIXED = "mixed_price_lists"
 
@@ -90,3 +91,46 @@ def applicable(lists: Iterable[PriceList], *, state_territory_id: str | None,
             continue
         out.append(pl)
     return out
+
+
+# ── a list chosen for a document (FS-098) ───────────────────────────────────
+
+SUBSIDISED = "subsidised"
+
+
+def chosen_list_problems(pl: PriceList, *, status: str, is_active: bool, day: dt.date,
+                         state_territory_id: str | None, tier: str | None,
+                         document_type: str | None, new: bool) -> str | None:
+    """Why a chosen list may not price this document, or None (FS-098 rules 1, 2, 2c).
+
+    Checked on the list's header before any item loads, so a list that does not
+    apply is named as such and never reads as every product unpriced (rule 4d).
+    The sale type may differ from the document's, except that a subsidised
+    document takes a subsidised or a general list only (owner, 6 Dec). `is_active`
+    is read for a new choice only: a stored choice survives a later switch-off, as
+    resolution never reads the flag (rule 2c, 4b)."""
+    if status != "published":
+        return f"{pl.name!r} is not published."
+    if not (pl.effective_from <= day and (pl.effective_to is None or day < pl.effective_to)):
+        return f"{pl.name!r} is not in force on {day}."
+    if pl.state_territory_id is not None and pl.state_territory_id != state_territory_id:
+        return f"{pl.name!r} prices another state."
+    if pl.channel_tier is not None and pl.channel_tier != tier:
+        return f"{pl.name!r} prices another tier."
+    if document_type == SUBSIDISED and pl.sales_type not in (None, SUBSIDISED):
+        return "A subsidised document is priced from a subsidy list or a general one."
+    if new and not is_active:
+        return f"{pl.name!r} is switched off."
+    return None
+
+
+def other_sale_type(pl: PriceList, document_type: str | None) -> bool:
+    """Rule 2's warning: a typed list that is not the one the document's type
+    resolves to. A general list never warns; an export (general lists only) warns
+    on any typed list."""
+    return pl.sales_type is not None and pl.sales_type != price_sales_type(document_type)
+
+
+def other_sale_type_warning(name: str, list_type: str, document_type: str | None) -> str:
+    return (f"price_list_other_sale_type: the lines are priced from {name!r}, a {list_type} "
+            f"list, on a {document_type or 'general'} document.")

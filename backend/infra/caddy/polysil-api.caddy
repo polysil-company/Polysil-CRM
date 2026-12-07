@@ -34,6 +34,11 @@ polysil-api.pranayx.tech {
 		max_size 12MB
 	}
 
+	# FS-097: website pictures and files, up to 20 MB plus framing
+	request_body /api/v1/website/media* {
+		max_size 22MB
+	}
+
 	# polysil-api is the container name, fixed in infra/docker-compose.staging.yml
 	# for exactly this. It resolves once that container is connected to this
 	# network; port 8000 is the container's port, not a host port. Nothing about

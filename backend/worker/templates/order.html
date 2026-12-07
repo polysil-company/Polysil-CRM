@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Order {{ o.order_no }}</title>
+<title>{% if stage == 'draft' %}Draft order{% if o.order_no %} {{ o.order_no }}{% endif %}{% elif stage %}Order {{ o.order_no }}, pending approval{% else %}Order {{ o.order_no }}{% endif %}</title>
 <style>
   /* landscape: nineteen columns do not fit a portrait A4 at a legible size
      (cross-vendor A-3); the CI test checks every glyph lies on the page */
@@ -21,6 +21,12 @@
   /* FS-091 EC-10: every page of the internal copy says so, not only the first */
   @page { @top-right { content: "Internal copy. Not for the customer."; font-size: 8pt;
                        color: #1f4e79; font-family: "Noto Sans", "DejaVu Sans", sans-serif; } }
+  {% endif %}
+  {% if stage %}
+  /* FS-095: a draft or pending order says so on every page; the internal copy's
+     own mark is top right, so this one is top left */
+  @page { @top-left { content: "{{ 'Draft. Not an approved order.' if stage == 'draft' else 'Pending approval. Not an approved order.' }}";
+                      font-size: 8pt; color: #b3402c; font-family: "Noto Sans", "DejaVu Sans", sans-serif; } }
   {% endif %}
   body { font-family: "Noto Sans", "Noto Sans Gujarati", "Noto Sans Devanagari", "DejaVu Sans", sans-serif;
          font-size: 10.5pt; color: #111; }
@@ -54,11 +60,20 @@
 </head>
 <body>
   <img class="logo" src="{{ logo }}" alt="Polysil">
+  {% if stage %}
+  <h1>{% if stage == 'draft' %}Draft order{% if o.order_no %} {{ o.order_no }}{% endif %}{% else %}Sales order {{ o.order_no }}, pending approval{% endif %}</h1>
+  <div class="muted">
+    {% if stage == 'pending' %}Ordered {{ o.submitted_at | date }} &middot; {% endif %}
+  {% else %}
   <h1>Sales order {{ o.order_no }}</h1>
   <div class="muted">
     Approved {{ o.approved_at | date }} &middot; Ordered {{ o.submitted_at | date }} &middot;
+  {% endif %}
     Prices as on {{ o.price_effective_date | date }} &middot; {{ o.order_type | replace('_', ' ') | capitalize }} order
   </div>
+  {% if stage %}
+  <div class="banner">{{ 'Draft. Not an approved order.' if stage == 'draft' else 'Pending approval. Not an approved order.' }}</div>
+  {% endif %}
   {% if internal %}
   <div class="banner internal">Internal copy. Not for the customer.</div>
   {% endif %}
@@ -199,7 +214,7 @@
   {% endif %}
 
   <div class="foot">
-    {% if internal %}Internal copy. {% endif %}Sales order {{ o.order_no }}. Prepared on {{ rendered_on }}.
+    {% if internal %}Internal copy. {% endif %}{% if stage == 'draft' %}Draft order{% if o.order_no %} {{ o.order_no }}{% endif %}{% elif stage %}Sales order {{ o.order_no }}, pending approval{% else %}Sales order {{ o.order_no }}{% endif %}. Prepared on {{ rendered_on }}.
     Tax is worked out per line at the rate in force on the price date; each component is rounded on its own and the
     document total is the sum of the rounded lines.
   </div>

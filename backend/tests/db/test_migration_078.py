@@ -123,6 +123,7 @@ def _078() -> Any:
 
 
 async def _run(db: AsyncSession, step: str) -> None:
+    """078 alone; `_round` steps through 102 first, as alembic would at head."""
     m = _078()
     op = _Op()
     m.op = op
@@ -130,6 +131,12 @@ async def _run(db: AsyncSession, step: str) -> None:
     conn = await db.connection()
     for sql in op.sql:
         await conn.exec_driver_sql(sql)
+
+
+async def _round_down(db: AsyncSession) -> None:
+    from tests.db.test_migration_102 import run_102
+    await run_102(db, "downgrade")
+    await _run(db, "downgrade")
 
 
 async def _application(db: AsyncSession) -> str:
@@ -144,8 +151,10 @@ async def _application(db: AsyncSession) -> str:
 
 async def test_the_migration_round_trips_over_a_plain_application(db: AsyncSession) -> None:
     await _application(db)
-    await _run(db, "downgrade")
+    await _round_down(db)
     await _run(db, "upgrade")
+    from tests.db.test_migration_102 import run_102
+    await run_102(db, "upgrade")
     assert (await db.execute(text(
         "SELECT count(*) FROM dealer_application WHERE firm_name = 'Mig Firm' AND deposit_set = 0 "
         "AND partner_type = 'dealer'"))).scalar_one() == 1
@@ -166,7 +175,7 @@ async def test_the_downgrade_refuses_a_distributor_a_sheet_or_a_slip(db: AsyncSe
     await db.execute(text(change), {"a": app})
     async with db.begin_nested() as sp:
         with pytest.raises(DBAPIError) as err:
-            await _run(db, "downgrade")
+            await _round_down(db)
         await sp.rollback()
     assert "remove them first" in str(err.value), err.value
 

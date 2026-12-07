@@ -20,43 +20,18 @@ from sqlalchemy.exc import DBAPIError
 
 from api.config import Settings, get_settings
 from api.db.session import async_session_factory
+from api.doc_templates import render_order_html
 from api.domain import orders as domain
-from api.domain import quotations as quotation_domain
-from api.services.clock import today_ist
 from api.storage import Storage, get_storage
 from worker.jobs.outbox import enter_as_principal
-from worker.jobs.quotations import (
-    _env,
-    decode_claim,
-    discount_columns,
-    discount_tiers,
-    render_pdf,
-    renderer_available,
-)
+from worker.jobs.quotations import decode_claim, render_pdf, renderer_available
 
 log = structlog.get_logger(__name__)
 
 
-_OUTCOMES = {"approved": "Approved", "rejected": "Returned for changes",
-             "cancelled": "Withdrawn", "pending": "Waiting"}
-_env.filters["outcome"] = lambda v: _OUTCOMES.get(str(v), str(v).replace("_", " ").capitalize())
-
-
 def render_html(doc: dict[str, Any], *, internal: bool = False) -> str:
-    """Money and rates arrive as strings the filters format; the template does no
-    arithmetic. The customer copy has no approver names and no remarks (rule 9):
-    the claim keeps them out of `order`, and only the internal copy (FS-091) is
-    given the claim's `internal` key."""
-    o = doc["order"]
-    tiers = discount_tiers(doc["lines"])
-    return _env.get_template("order.html").render(
-        o=o, lines=doc["lines"], tiers=tiers, discount_cols=discount_columns(tiers),
-        # FS-069 rule 16, FS-088 rule 11: each charge is a row of its own, so the rows
-        # add up to the total
-        charges=quotation_domain.charge_rows(o),
-        is_provisional=bool(o.get("is_provisional")),
-        intra_state=bool(o.get("intra_state")), rendered_on=today_ist().strftime("%d %b %Y"),
-        internal=(doc.get("internal") or {"approvals": []}) if internal else None)
+    """The approved copy (FS-012, FS-091), from `api.doc_templates` (FS-095)."""
+    return render_order_html(doc, internal=internal)
 
 
 def render_document(doc: dict[str, Any], settings: Settings, *,

@@ -65,6 +65,8 @@ PORTAL_REMARK: Final = "Returned for changes; your contact at Polysil will expla
 
 # question 15.14: a partner sees that an order was decided, never by whom
 _DECIDER_KINDS: Final = frozenset({"order.returned", "order.approved",
+                                    # FS-105: who asked the partner to confirm a win, or withdrew
+                                    "lead.win_requested", "lead.win_withdrawn",
                                     # FS-013: the discount's decision is internal too
                                     "quotation.approval_approved",
                                     "quotation.approval_returned",
@@ -223,3 +225,12 @@ def internal_pdf_state(pdf_state: str | None, internal_key: str | None,
 
 def pdf_filename(order_no: str, *, internal: bool = False) -> str:
     return f"{_UNSAFE.sub('-', order_no).strip('-')}{'-internal' if internal else ''}.pdf"
+
+
+def preview_filename(order_no: str | None, order_id: str, stage: str, *,
+                     internal: bool = False, extension: str = "pdf") -> str:
+    """A draft or pending order's PDF (FS-095): `SO-GJ-2026-27-00007-pending.pdf`,
+    or `order-draft-1a2b3c4d.pdf` for a draft never submitted, which has no number."""
+    base = (f"{_UNSAFE.sub('-', order_no).strip('-')}-{stage}" if order_no
+            else f"order-{stage}-{order_id.replace('-', '')[:8]}")
+    return f"{base}{'-internal' if internal else ''}.{extension}"

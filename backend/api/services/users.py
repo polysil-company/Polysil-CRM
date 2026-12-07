@@ -31,13 +31,14 @@ from api.authz.predicate import Caller, scope_predicate
 from api.config import get_settings
 from api.domain import identity
 from api.domain import leads as domain_leads
-from api.errors import NotFoundError, ValidationFailed
+from api.errors import ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas.leads import OrgUnitRef, PageMeta, TerritoryRef, UserRef
 from api.schemas.users import (
     HandoverRequest,
     HandoverResult,
     PartnerRef,
     PasswordSetResult,
+    ReportsToChoice,
     RevokeResult,
     RoleItem,
     RoleRef,
@@ -57,6 +58,11 @@ HANDOVER_BATCH = 500
 
 PRINCIPAL_REFUSED = "system accounts are not administrable"
 LAST_ADMIN = "the last administrator cannot be deactivated, deleted or demoted"
+REPORTS_TO_INVALID = "reports_to_invalid"
+REPORTS_TO_BROKEN = "reports_to_broken"
+# FS-099: any change to a named line takes this lock before any app_user row lock
+# (plan review B-1). Namespace 14; 11, 12 and 13 belong to the website.
+_LINE_LOCK = text("SELECT pg_advisory_xact_lock(14, 0)")
 
 # The columns the scope predicate, the list filters and the keyset order read.
 _UUID = sa.Uuid()
@@ -122,11 +128,18 @@ def _pg_text(exc: DBAPIError) -> str:
     return str(getattr(exc.orig, "args", [""])[0] or exc.orig)
 
 
-def _map_db_error(exc: DBAPIError) -> ValidationFailed | None:
+def _map_db_error(exc: DBAPIError, breaks_field: str = "role") -> ValidationFailed | None:
     """The database refusals this feature turns into a field 422. Anything else
-    stays a 500: an unmapped refusal is a bug to see, not to hide."""
+    stays a 500: an unmapped refusal is a bug to see, not to hide. The FS-099 guard's
+    two codes are a backstop: the service's own pre-checks normally answer first."""
     code = _sqlstate(exc)
     msg = _pg_text(exc)
+    if code == "USRRT":
+        return ValidationFailed(msg.split("\n")[0], code=REPORTS_TO_INVALID,
+                                fields={"reports_to_user_id": msg.split("\n")[0]})
+    if code == "USRRB":
+        return ValidationFailed(msg.split("\n")[0], code=REPORTS_TO_BROKEN,
+                                fields={breaks_field: msg.split("\n")[0]})
     if code == "23505":
         if "uq_app_user_email" in msg:
             return ValidationFailed(fields={"email": "already in use"})
@@ -147,7 +160,13 @@ def _map_db_error(exc: DBAPIError) -> ValidationFailed | None:
             return ValidationFailed(fields={"email": "not an email"})
         if "ck_app_user_name_shape" in msg:
             return ValidationFailed(fields={"full_name": "1 to 200 characters"})
+        if "ck_app_user_reports_to" in msg:
+            return ValidationFailed(code=REPORTS_TO_INVALID,
+                                    fields={"reports_to_user_id": "staff only, not themselves"})
     if code == "23503":
+        if "reports_to" in msg:
+            return ValidationFailed(code=REPORTS_TO_INVALID,
+                                    fields={"reports_to_user_id": "not found"})
         if "org_unit" in msg:
             return ValidationFailed(fields={"org_unit_id": "not found or closed"})
         if "partner" in msg:
@@ -155,11 +174,12 @@ def _map_db_error(exc: DBAPIError) -> ValidationFailed | None:
     return None
 
 
-async def _execute_mapped(db: AsyncSession, stmt: Any, params: dict[str, Any]) -> Any:
+async def _execute_mapped(db: AsyncSession, stmt: Any, params: dict[str, Any],
+                          breaks_field: str = "role") -> Any:
     try:
         return await db.execute(stmt, params)
     except DBAPIError as exc:
-        mapped = _map_db_error(exc)
+        mapped = _map_db_error(exc, breaks_field)
         if mapped is None:
             raise
         raise mapped from exc
@@ -210,8 +230,21 @@ async def _open_leads(db: AsyncSession, ids: list[str]) -> dict[str, int]:
     return {str(r.user_id): int(r.open_leads) for r in rows}
 
 
-def _row(r: Any, open_leads: int | None) -> UserRow:
+async def _reports_to(db: AsyncSession, ids: list[str]) -> dict[str, Any]:
+    """FS-099: each person's named manager, through a definer, because the caller's
+    users scope may not reach the manager."""
+    if not ids:
+        return {}
+    rows = (await db.execute(text(
+        "SELECT user_id, manager_id, full_name, usable FROM user_reports_to(CAST(:ids AS uuid[]))"),
+        {"ids": ids})).all()
+    return {str(r.user_id): r for r in rows}
+
+
+def _row(r: Any, open_leads: int | None, line: Any | None = None) -> UserRow:
     return UserRow(
+        reports_to=UserRef(id=str(line.manager_id), full_name=line.full_name) if line else None,
+        reports_to_active=bool(line.usable) if line else None,
         id=str(r.id), user_type=r.user_type, full_name=r.full_name,
         email=r.email, mobile=r.mobile,
         role=RoleRef(code=r.role_code, name=r.role_name) if r.role_code else None,
@@ -285,7 +318,9 @@ async def list_users(db: AsyncSession, caller: Caller, *, q: str | None = None,
     by_id = {str(r.id): r for r in rows}
     staff_ids = [i for i in ids if i in by_id and by_id[i].user_type == "staff"]
     counts = await _open_leads(db, staff_ids)
-    data = [_row(by_id[i], counts.get(i, 0) if by_id[i].user_type == "staff" else None)
+    lines = await _reports_to(db, staff_ids)
+    data = [_row(by_id[i], counts.get(i, 0) if by_id[i].user_type == "staff" else None,
+                 lines.get(i))
             for i in ids if i in by_id]
     return UserPage(data=data, meta=PageMeta(limit=limit, next_cursor=next_cursor))
 
@@ -325,7 +360,9 @@ async def get_user(db: AsyncSession, caller: Caller, user_id: str) -> UserDetail
                  "l": settings.login_lockout})).scalar_one())
         active_sessions = int((await db.execute(text(
             "SELECT auth_user_session_count(CAST(:id AS uuid))"), {"id": user_id})).scalar_one())
-    base = _row(row, counts.get(user_id, 0) if row.user_type == "staff" else None)
+    lines = await _reports_to(db, [user_id]) if row.user_type == "staff" else {}
+    base = _row(row, counts.get(user_id, 0) if row.user_type == "staff" else None,
+                lines.get(user_id))
     return UserDetail(
         **base.model_dump(),
         territories=[TerritoryRef(id=str(t.id), name=t.name, level=t.level) for t in territories],
@@ -511,6 +548,11 @@ async def create_user(db: AsyncSession, caller: Caller, body: UserCreate) -> Use
     email = _normalised_email(body.email, required=staff)
     mobile = _normalised_mobile(body.mobile, required=not staff)
     password_hash: str | None = None
+    if body.reports_to_user_id is not None:
+        if not staff:
+            raise ValidationFailed(code=REPORTS_TO_INVALID,
+                                   fields={"reports_to_user_id": "only staff have a manager"})
+        await db.execute(_LINE_LOCK)
 
     if staff:
         if body.partner_id is not None:
@@ -548,6 +590,9 @@ async def create_user(db: AsyncSession, caller: Caller, body: UserCreate) -> Use
 
     await _assert_anchor_in_scope(db, caller, org_unit_id=body.org_unit_id,
                                   partner_id=body.partner_id)
+    if body.reports_to_user_id is not None:
+        await _check_line(db, None, role_id, body.org_unit_id or "", body.reports_to_user_id,
+                          active=True)
     if email is not None:
         await _identifier_free(db, "email", email)
     if mobile is not None:
@@ -555,14 +600,16 @@ async def create_user(db: AsyncSession, caller: Caller, body: UserCreate) -> Use
 
     new_id = str((await _execute_mapped(db, text("""
         INSERT INTO app_user (user_type, email, mobile, password_hash, full_name, role_id,
-                              org_unit_id, partner_id, must_change_password, created_by)
+                              org_unit_id, partner_id, must_change_password, created_by,
+                              reports_to_user_id)
         VALUES (CAST(:ut AS user_type), CAST(:email AS citext), :mobile, :hash, :name,
                 CAST(:role AS uuid), CAST(:ou AS uuid), CAST(:partner AS uuid), :mcp,
-                CAST(:me AS uuid))
+                CAST(:me AS uuid), CAST(:rt AS uuid))
         RETURNING id"""), {
         "ut": body.user_type, "email": email, "mobile": mobile, "hash": password_hash,
         "name": body.full_name.strip(), "role": role_id, "ou": body.org_unit_id,
         "partner": body.partner_id, "mcp": staff, "me": caller.user_id,
+        "rt": body.reports_to_user_id,
     })).scalar_one())
     for tid in body.territory_ids:
         await db.execute(text(
@@ -570,7 +617,8 @@ async def create_user(db: AsyncSession, caller: Caller, body: UserCreate) -> Use
             "VALUES (CAST(:u AS uuid), CAST(:t AS uuid))"), {"u": new_id, "t": tid})
     await _emit(db, user_id=new_id, kind="user.created", actor_id=caller.user_id,
                 user_type=body.user_type, role_id=role_id, org_unit_id=body.org_unit_id,
-                partner_id=body.partner_id, territory_ids=list(body.territory_ids))
+                partner_id=body.partner_id, territory_ids=list(body.territory_ids),
+                reports_to_user_id=body.reports_to_user_id)
     return await get_user(db, caller, new_id)
 
 
@@ -578,7 +626,7 @@ async def create_user(db: AsyncSession, caller: Caller, body: UserCreate) -> Use
 
 _LOCK = text(
     "SELECT id, user_type::text AS user_type, email::text AS email, mobile, full_name, "
-    "role_id, org_unit_id, partner_id, is_active, deleted_at "
+    "role_id, org_unit_id, partner_id, is_active, deleted_at, reports_to_user_id "
     "FROM app_user WHERE id = CAST(:id AS uuid) FOR UPDATE")
 
 
@@ -595,6 +643,7 @@ _SELF_LABELS = {
     "partner_id": "you cannot move yourself",
     "territory_ids": "you cannot change your own territories",
     "is_active": "you cannot deactivate yourself",
+    "reports_to_user_id": "you cannot pick your own manager",
 }
 
 
@@ -608,12 +657,14 @@ async def patch_user(db: AsyncSession, caller: Caller, user_id: str,
     """Correct a person (FS-006 4). user_type never changes; a partner user's role
     follows its partner; territory_ids replaces the set; deactivation revokes
     first; the last administrator is protected at the floor (rule 16)."""
+    user_id = user_id.lower()   # FS-099 code review F-1: the path accepts upper case
     _refuse_principal(user_id)
     fields = body.model_fields_set
     if not fields:
         raise ValidationFailed(fields={"body": "nothing to change"})
     if user_id == caller.user_id:
-        for f in ("role", "org_unit_id", "partner_id", "territory_ids", "is_active"):
+        for f in ("role", "org_unit_id", "partner_id", "territory_ids", "is_active",
+                  "reports_to_user_id"):
             if f in fields:
                 raise ValidationFailed(fields={f: _SELF_LABELS[f]})
     if not await _visible(db, caller, user_id):
@@ -627,9 +678,16 @@ async def patch_user(db: AsyncSession, caller: Caller, user_id: str,
         {"id": user_id})).one_or_none()
     if pre is None:
         raise NotFoundError("No such person.")
+    # FS-099 B-1: the line lock before any row lock, and never for a pure deactivation
+    if fields & {"reports_to_user_id", "role", "org_unit_id"} or (
+            "is_active" in fields and body.is_active is True):
+        await db.execute(_LINE_LOCK)
     revoked_early = 0
     if "is_active" in fields and body.is_active is False and pre.is_active:
         revoked_early = await _revoke(db, user_id)
+    if "reports_to_user_id" in fields and body.reports_to_user_id:
+        await db.execute(text("SELECT reports_to_lock_pair(CAST(:p AS uuid), CAST(:m AS uuid))"),
+                         {"p": user_id, "m": body.reports_to_user_id})
     row = await _lock(db, user_id)
     if row is None:
         raise NotFoundError("No such person.")
@@ -736,6 +794,31 @@ async def patch_user(db: AsyncSession, caller: Caller, user_id: str,
             raise ValidationFailed(
                 fields={"territory_ids": "this role needs at least one territory"})
 
+    # FS-099 rules 2 and 3, checked here so the 422 can say who and what; the
+    # trigger is the backstop
+    manager_now = str(row.reports_to_user_id) if row.reports_to_user_id else None
+    if "reports_to_user_id" in fields:
+        if body.reports_to_user_id is not None and not staff:
+            raise ValidationFailed(code=REPORTS_TO_INVALID,
+                                   fields={"reports_to_user_id": "only staff have a manager"})
+        new_manager = body.reports_to_user_id.lower() if body.reports_to_user_id else None
+        if new_manager != manager_now:
+            if new_manager is not None:
+                await _check_line(db, user_id, role_id or "", office_now or "", new_manager,
+                                  active=True)
+            sets.append("reports_to_user_id = CAST(:rt AS uuid)")
+            params["rt"] = new_manager
+            changed["reports_to_user_id"] = new_manager
+        manager_now = new_manager
+    reactivating = ("is_active" in fields and body.is_active is True and not row.is_active)
+    if staff and manager_now and "reports_to_user_id" not in changed and (
+            role_changed or office_changed or reactivating):
+        await _check_line(db, user_id, role_id or "", office_now or "", manager_now,
+                          active=False, field="org_unit_id" if office_changed else "role")
+    if staff and (role_changed or office_changed):
+        await _check_breaks(db, caller, user_id, role_id or "", office_now or "",
+                            "org_unit_id" if office_changed else "role")
+
     active_change: str | None = None
     if "is_active" in fields and body.is_active is not None and body.is_active != row.is_active:
         if not body.is_active:
@@ -754,7 +837,8 @@ async def patch_user(db: AsyncSession, caller: Caller, user_id: str,
     if sets:
         sets.append("updated_by = CAST(:me AS uuid)")
         r = await _execute_mapped(db, text(
-            f"UPDATE app_user SET {', '.join(sets)} WHERE id = CAST(:id AS uuid)"), params)
+            f"UPDATE app_user SET {', '.join(sets)} WHERE id = CAST(:id AS uuid)"), params,
+            breaks_field="org_unit_id" if office_changed else "role")
         if r.rowcount == 0:
             raise NotFoundError("No such person.")
     if changed:
@@ -768,6 +852,63 @@ async def patch_user(db: AsyncSession, caller: Caller, user_id: str,
     if role_changed or active_change:
         await _force_admin_floor(db)
     return await get_user(db, caller, user_id)
+
+
+# ── reports to (FS-099) ──────────────────────────────────────────────────────
+
+async def _check_line(db: AsyncSession, person: str | None, role_id: str, org_unit_id: str,
+                      manager: str, *, active: bool, field: str = "reports_to_user_id") -> None:
+    """Rule 2 for one line, in the database's one copy (`reports_to_rule`)."""
+    problem: str | None = (await db.execute(text(
+        "SELECT reports_to_check(CAST(:p AS uuid), CAST(:r AS uuid), CAST(:o AS uuid), "
+        "CAST(:m AS uuid), :a)"),
+        {"p": person, "r": role_id or None, "o": org_unit_id or None, "m": manager,
+         "a": active})).scalar_one()
+    if problem:
+        raise ValidationFailed(problem, code=REPORTS_TO_INVALID, fields={field: problem})
+
+
+async def _check_breaks(db: AsyncSession, caller: Caller, user_id: str, role_id: str,
+                        org_unit_id: str, field: str) -> None:
+    """Rule 3: a new role or office must not break the line of anyone who names this
+    person. The message lists the people the caller can see, and counts the rest
+    (EC-13)."""
+    rows = (await db.execute(text(
+        "SELECT user_id, full_name, is_active FROM reports_to_breaks(CAST(:u AS uuid), "
+        "CAST(:r AS uuid), CAST(:o AS uuid))"),
+        {"u": user_id, "r": role_id or None, "o": org_unit_id or None})).all()
+    if not rows:
+        return
+    shown = [f"{r.full_name}{'' if r.is_active else ' (inactive)'}" for r in rows
+             if await _visible(db, caller, str(r.user_id))]
+    hidden = len(rows) - len(shown)
+    names = ", ".join(shown)
+    if hidden:
+        names = f"{names} and {hidden} more" if names else f"{hidden} people"
+    message = f"These people report to this person and would no longer fit: {names}. " \
+              "Re-point or clear their Reports to first."
+    raise ValidationFailed(message, code=REPORTS_TO_BROKEN, fields={field: message})
+
+
+async def reports_to_choices(db: AsyncSession, caller: Caller, *, role: str,
+                             org_unit_id: str, user_id: str | None) -> list[ReportsToChoice]:
+    """Who may be named as the manager of a person with this role and office (rule 2).
+    Staff callers with users.create or users.edit; the definer checks both."""
+    if caller.user_type != "staff":
+        raise ForbiddenError()
+    try:
+        rows = (await db.execute(text(
+            "SELECT id, full_name, role_code, role_name, level, org_unit_id, org_unit_name "
+            "FROM reports_to_choices(:r, CAST(:o AS uuid), CAST(:u AS uuid))"),
+            {"r": role, "o": org_unit_id, "u": user_id})).all()
+    except DBAPIError as exc:
+        if _sqlstate(exc) == "42501":
+            raise ForbiddenError() from exc
+        raise
+    return [ReportsToChoice(id=str(r.id), full_name=r.full_name,
+                            role=RoleRef(code=r.role_code, name=r.role_name), level=r.level,
+                            org_unit=OrgUnitRef(id=str(r.org_unit_id), name=r.org_unit_name))
+            for r in rows]
 
 
 # ── the admin actions ────────────────────────────────────────────────────────
@@ -836,9 +977,10 @@ async def handover(db: AsyncSession, caller: Caller, user_id: str,
     500 per call, one `lead.assigned` event each, and all their open tasks (FS-014
     rule 9b); optionally deactivate the leaver once nothing remains. Both people are
     locked first, in id order (rule 20)."""
+    user_id = user_id.lower()
     _refuse_principal(user_id)
     _refuse_principal(body.to_user_id, "to_user_id")
-    if body.to_user_id == user_id:
+    if body.to_user_id.lower() == user_id:
         raise ValidationFailed(fields={"to_user_id": "choose a different person"})
     if body.deactivate and user_id == caller.user_id:
         raise ValidationFailed(fields={"id": _SELF_LABELS["is_active"]})
@@ -916,6 +1058,7 @@ async def delete_user(db: AsyncSession, caller: Caller, user_id: str) -> None:
     """Soft delete (users.delete). Refused while they own an open lead or hold an
     open task, for the caller's own row, the last administrator and the principal.
     A repeat is a no-op."""
+    user_id = user_id.lower()
     _refuse_principal(user_id)
     if user_id == caller.user_id:
         raise ValidationFailed(fields={"id": "you cannot delete yourself"})

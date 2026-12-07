@@ -555,6 +555,16 @@ def f_approval() -> None:
               "submitted. Steps decide in sequence.\n"
               "A reject returns the order to DRAFT; resubmit\n"
               "runs the whole chain again.", w=350, colour=GREEN)
+    e += note("n5", 0, 800,
+              "REPORTS TO PICKS THE PERSON (FS-099, 100)\n\n"
+              "The limits pick the roles; the owner's named chain\n"
+              "picks who answers each, worked out when read:\n"
+              "skip inactive, deleted and self (the floor rises),\n"
+              "skip who cannot decide it (role, level, approve,\n"
+              "office). The other DM in the district is refused.\n"
+              "DM away -> their SM at once; DM away and naming\n"
+              "nobody -> any manager above them (GAP-635).\n"
+              "Nobody named: the role decides, as before.", w=380, colour=RED)
     e += note("n2", 1040, 440,
               "APPROVERS NEVER UPDATE THE BUSINESS ROW.\n\n"
               "They write their own approval_step (needs the\n"
@@ -1333,6 +1343,16 @@ def f_order() -> None:
               "answers 409 order_cancelled. No approver names\n"
               "and no remarks on the page.",
               w=380, colour=RED)
+    e += note("nGreen2", -420, 1460,
+              "A PDF AT EVERY STAGE (FS-095, 096)\n\n"
+              "Draft or submitted: made when asked for, marked\n"
+              "Draft / Pending approval on every page, stored\n"
+              "under order-preview/, never on the order.\n"
+              "One builder, order_print_doc(), for the claim and\n"
+              "the preview, so they cannot drift. A draft prints\n"
+              "the master seller, as the order screen does.\n"
+              "Two renders at once per process: 503 busy.",
+              w=380, colour=GREEN)
     e += note("nGrey1", 300, y + 20,
               "Not here: payments, stock, schemes, export / sample / marketing /\n"
               "subsidised / replacement orders (GAP-121).",
@@ -1459,6 +1479,18 @@ def f_auth() -> None:
               "containment above is documentation until the\n"
               "VPS arrives (GAP-021).", w=570, colour=YELLOW)
 
+    e += note("nRedWeb", 920, 470,
+              "WEBSITE CODES (FS-096, 097)\n\n"
+              "purpose=website: a NEW number (Indian, no account\n"
+              "of any kind, no customer) gets a code while the\n"
+              "portal is on, under website_otp_hourly_cap\n"
+              "and 10 an hour per address.\n"
+              "Staff, inactive and foreign numbers: no code.\n"
+              "Only a code marked 'website' in Redis makes an\n"
+              "account on verify, after the locked re-read.\n"
+              "Still 202 and one body; timing differs (GAP-075).",
+              w=420, colour=RED)
+
     write("09-authentication", e)
 
 
@@ -1567,19 +1599,20 @@ def f_admin() -> None:
               "4 owner: backdate over 45 days, clamped to the FY,\n"
               "   audit triggers off for one transaction", w=520, colour=VIOLET)
     e += note("nGreen2", 1240, 1000,
-              "WHO REPORTS TO WHOM  GET /users/org-chart (FS-080)\n\n"
-              "Worked out, not stored: walk up from the person's office;\n"
-              "the first office with an active line role above their\n"
-              "level wins, and everyone there at the lowest such level\n"
-              "manages. Vacancies are skipped. Functional roles manage\n"
-              "nobody. reporting_lines() (definer) shows a caller their\n"
-              "own line only; users.view global sees everyone.", w=420, colour=GREEN)
+              "WHO REPORTS TO WHOM  GET /users/org-chart (FS-080, 099)\n\n"
+              "Named first: reports_to_user_id, set by an admin, wins;\n"
+              "an inactive named manager hands over to the next one\n"
+              "up their chain. Otherwise worked out: walk up from the\n"
+              "office; the first office with an active line role above\n"
+              "their level wins. reporting_lines() (definer) shows a\n"
+              "caller their own line; users.view global sees everyone.", w=420, colour=GREEN)
     e += note("nYellow2", 0, 1120,
-              "ASSUMED, ASK THE CLIENT (37.1 to 37.3)\n\n"
-              "Two DMs in one district both manage its officers, and a\n"
-              "Regional Manager reports to Admin-Sales and the MD both\n"
-              "(GAP-553). Account, Dispatch, QC/QA and State\n"
-              "Co-ordinators sit outside the line (GAP-554).", w=520, colour=YELLOW)
+              "REPORTS TO (FS-099, migration 100)\n\n"
+              "A higher level, line for line staff, in the person's\n"
+              "office or above it, no loop, never your own. A move or\n"
+              "role change that breaks someone's line: 422 naming them.\n"
+              "Guard: lock 14, never on a deactivation (B-1). Leave,\n"
+              "cross-district, one chain per person: 53.1 to 53.4.", w=520, colour=YELLOW)
     e += note("nRed082", 0, 1260,
               "FIELD STAFF NEED AN OFFICE WITH AN AREA (FS-082)\n\n"
               "Field Officer or District Manager into an office with no\n"
@@ -1991,6 +2024,12 @@ def f_field_tracking() -> None:
     e += note("nYellow2", 1240, 1180,
               "One person per phone, 3 phones per person, 30 days\n"
               "(GAP-522, question 9.5).", w=420, colour=YELLOW)
+    e += note("nRed5", 1240, 1300,
+              "THE UPDATE CHECK READS GITHUB, NOT A SETTING (FS-101)\n\n"
+              "GET /app/android/latest, no sign-in. The worker reads\n"
+              "the releases every 5 minutes; a failed read writes\n"
+              "nothing, so a required release is never lost. No worker\n"
+              "on the dev box: 503 until it has run once.", w=420, colour=RED)
     write("29-field-tracking", e)
 
 
@@ -2228,6 +2267,8 @@ def f_targets() -> None:
         ("t1", "PUT /targets {user, month, targets}\nbelow me: my subtree, not me, lower rank", BLUE),
         ("t2", "sales_target: append-only, latest wins\n+ target.set on the person", VIOLET),
         ("t3", "GET /targets/achievement?month\nme + everyone below, with or without targets\norders on the sale_counted_at date (FS-026)", GREEN),
+        ("t4", "FS-107: team_of, roles narrow the people\nbefore the 500 cap; truncated says if cut", BLUE),
+        ("t5", "group_by=team: own row, a row per direct\nreport's chain (group_teams), others;\ntotals count each person once", GREEN),
     ], 0)
     e += note("nRed1", 620, 0,
               "THE SUBTREE HOLDS ME AND MY PEERS\n\n"
@@ -2236,6 +2277,13 @@ def f_targets() -> None:
     e += note("nYellow1", 620, 200,
               "A transfer moves this and later months (trigger).\n"
               "Stand-ins: four measures, monthly (GAP-230 to GAP-233).", w=420, colour=YELLOW)
+    e += note("nRed2", 620, 360,
+              "TEAM ROWS OVERLAP\n\n"
+              "Someone under two managers counts in both rows.\n"
+              "Never add the rows up: use totals (FS-107 rule 4).", w=420, colour=RED)
+    e += note("nYellow2", 620, 540,
+              "Teams are as of today for any month (GAP-665).\n"
+              "Admin and MD pick a team (GAP-664).", w=420, colour=YELLOW)
     write("33-targets", e)
 
 
@@ -2312,7 +2360,8 @@ def f_rewards() -> None:
          ("d2", "void: rule and scheme points reversed\nmay take a balance below zero", YELLOW)],
         [("n1", "A FIELD OFFICER READS NO DEALER'S POINTS\n\nrewards V:own: the ledger policy needs a partner\ncaller or a scope other than own (review B3).", RED),
          ("n2", "rewards.create IS HELD BY EVERY DEALER\n\nIt is how they redeem (GAP-043). Rules and gifts\nneed rewards.edit.", RED),
-         ("n3", "Stand-ins: no rule until the admin adds one, Rs 1 a\npoint, 10% (GAP-316 to GAP-320, GAP-336).", YELLOW)])
+         ("n3", "Stand-ins: no rule until the admin adds one, Rs 1 a\npoint, 10% (GAP-316 to GAP-320, GAP-336).", YELLOW),
+         ("n4", "FS-104: GET /orders/{id} shows points expected per\nholder (order_line taxable / per_amount x points,\nfloored, per rule) and earned (the ledger, not reversed).\nOnly with rewards.view; null otherwise (GAP-649, 650).", GREEN)])
 
 
 def f_commission() -> None:
@@ -2334,15 +2383,17 @@ def f_marketing() -> None:
     _columns(
         "44-marketing-material", "Marketing material: order, approve over the office, dispatch",
         "17 items, company and dealer shares copied onto the order.",
-        "BUILT. FS-034: /marketing-materials, /marketing-orders, migration 038.",
+        "BUILT. FS-034: /marketing-materials, /marketing-orders, migration 038. FS-100: /marketing-materials/{id}/image, migration 101.",
         [("s1", "catalogue: price and share, effective-dated\nnever edited; is_provisional stand-ins", BLUE),
          ("s2", "POST /marketing-orders: routed to the office\n(the lead rule); MM/<state>/<FY>/<n>", GREEN),
          ("s3", "District Manager over the office approves\nor rejects with a remark; never their own", VIOLET),
          ("s4", "marketing team: dispatched {date, reference}", GREEN)],
         [("d1", "marketing_order_refusal(): one rule for\nthe definer, can and awaiting=me", YELLOW),
-         ("d2", "office use: no partner, 100% company", GREY)],
+         ("d2", "office use: no partner, 100% company", GREY),
+         ("d3", "picture (FS-100): PUT /{id}/image, JPEG PNG WebP\n10 MB; a 400 px WebP thumbnail; 1-hour links", GREEN)],
         [("n1", "create IS FOR ORDERING ONLY\n\nEvery ordering role holds it, dealers included.\nThe catalogue needs edit (review blocker).", RED),
-         ("n2", "Not yet: images, budgets, billing the dealer's share,\nthe approver's bell (GAP-325 to GAP-335).", YELLOW)])
+         ("n2", "Not yet: budgets, billing the dealer's share, the approver's\nbell (GAP-325 to GAP-335), the picture on order lines\n(GAP-636), HEIC (GAP-637), removing old pictures (GAP-638).", YELLOW),
+         ("n3", "A LINK THAT CANNOT BE SIGNED IS NULL, NOT A 500\n\nA copy restored without R2 still lists the catalogue.\nA replay answers the item as it is now: links expire.", RED)])
 
 
 def f_subsidy_follow_ups() -> None:
@@ -2551,7 +2602,8 @@ def f_ratings() -> None:
          ("n3", "Left out of payment days: orders owing nothing,\nclosed-short orders, unpaid orders younger than the\nfirst band. Never below 0 days.", RED),
          ("n4", "Ours: 1-5 stars, never edited, the formula and bands,\nscore-only for dealers (GAP-372 to GAP-377).", YELLOW),
          ("n5", "A FARMER RATES ONLY WHAT HIS PORTAL LISTS\n\nrating_record()'s consumer arm checks portal_rating_docs()\nbefore any staff check: another farmer's number is 404.\nentered_via is stored: staff cannot read his account.", RED),
-         ("n6", "Ours: installation and service only, one customer\nrating per document, it counts for the dealer\n(GAP-381 to GAP-384).", YELLOW)])
+         ("n6", "Ours: installation and service only, one customer\nrating per document, it counts for the dealer\n(GAP-381 to GAP-384).", YELLOW),
+         ("n7", "FS-103: the Dealer Performance report carries the\nrating per dealer, behind 051's gate, in a savepoint;\na failure gives null and logs reports.dealer_rating_failed.", GREEN)])
 
 def f_subsidised_orders() -> None:
     _columns(
@@ -2682,7 +2734,7 @@ def f_price_lists_by_sale_type() -> None:
          ("p4", "quotation / order: price_document(sales_type=...)\nrequired, no default", GREEN),
          ("p5", "load_rates: lists for this sale type OR general;\nanother type's list never applies", GREEN),
          ("p6", "pick: sale type first, then state + tier, then\nlater start, then id", BLUE)],
-        [("d1", "export, sample, marketing, replacement:\ngeneral lists only (GAP-469)", YELLOW),
+        [("d1", "sample, replacement: commercial then general\n(FS-098); export: general only (GAP-469)", YELLOW),
          ("d2", "order from quotations: commercial <-> industrial\nrefused, type_mismatch (GAP-474)", YELLOW),
          ("d3", "PATCH a draft's sale type: repriced from\nthe new type's lists", GREY)],
         [("n1", "PUBLISH MATCHED STATE AND TIER ONLY\n\nBefore 073 a commercial list closed the general one,\nand every other sale type lost its prices (EC-1).", RED),
@@ -2745,8 +2797,8 @@ def f_partner_recruitment() -> None:
     _columns(
         "71-partner-recruitment", "Recruiting a dealer or a distributor",
         "Staff start it, the applicant fills the data sheet, the deposit is paid or relaxed, a decider approves.",
-        "BUILT. FS-051 (dealers), FS-071 (distributors, data sheet, deposit, PDF): migrations 062, 078.",
-        [("s1", "POST /dealer-applications {partner_type}\ndeposit copied from <type>_deposit_amount, kept", BLUE),
+        "BUILT. FS-051 (dealers), FS-071 (distributors, data sheet, deposit, PDF), FS-102 (deposit per state): migrations 062, 078, 102.",
+        [("s1", "POST /dealer-applications {partner_type}\ndeposit: <type>_deposit_by_state[state], else\n<type>_deposit_amount; copied, kept (FS-102)", BLUE),
          ("s2", "applicant: link + WhatsApp code; fills the\ndata sheet; uploads documents and the slip", GREY),
          ("s3", "submit: FS-051's fields + <type>_application_required", BLUE),
          ("s4", "POST /deposit {amount, paid_on, slip_id}\nor POST /deposit/relaxation {amount_due, reason}", YELLOW),
@@ -2839,6 +2891,103 @@ def f_forecast_insights() -> None:
          ("n3", "Rough by design: the month rule (GAP-542), several\nquotations count once (GAP-547), GST included and\nsubsidy ignored (GAP-548).", YELLOW)])
 
 
+def f_website() -> None:
+    e, n = [], {}
+    e += title("The website's content",
+               sub="An admin edits every section, the front page and the SEO from the CRM; "
+                   "the website reads it (FS-097, BE-049).",
+               status="BUILT (backend). /website, /public/site, /public/media/{id}, /portal/site; "
+                      "migration 098.",
+               status_colour=GREEN)
+    _column(e, n, [
+        ("a1", "POST /website/media: the purpose's size first\n(8 MB picture, 20 MB file), then the content", BLUE),
+        ("a2", "Pillow reads the size from the header; a phone\nphoto's rotation applied; over 40 MP refused", VIOLET),
+        ("a3", "same bytes = the earlier media (sha256);\nstored in the private bucket", BLUE),
+        ("a4", "items: one table, 14 kinds; positions dense\nper kind under lock 13; soft delete", BLUE),
+        ("a5", "settings: one row, contact and SEO\nreplaced whole in one UPDATE", BLUE),
+    ], 0)
+    _column(e, n, [
+        ("c1", "GET /public/site, no token: front page,\nfront products, socials; cached a minute", GREEN),
+        ("c2", "GET /portal/site: anyone signed in;\na farmer only while the portal is on", GREEN),
+        ("c3", "GET or HEAD /public/media/{id}: 302 to a link\nvalid an hour, cached 50 minutes", VIOLET),
+        ("c4", "the API adds each media url from public_web_url;\nthe database stores none", GREY),
+    ], 620)
+    e += note("nRed1", 1240, 0,
+              "PROD CADDY CAPS /api/v1 AT 12 MB\n\n"
+              "request_body rules stack and the smaller wins.\n"
+              "Prod's general rule leaves /website/media out;\n"
+              "the media path has its own 22 MB. A prod step.", w=420, colour=RED)
+    e += note("nRed2", 1240, 220,
+              "SEED-PROD DELETES GRANTS IT DOES NOT KNOW\n\n"
+              "website is in RBAC.md 6.1 and RELEASED.\n"
+              "A new website permission goes in both.", w=420, colour=RED)
+    e += note("nYellow1", 1240, 400,
+              "Every upload loads at its address without sign-in\n"
+              "(owner, 5 Dec; GAP-623). A hidden picture stays on\n"
+              "the website up to Next's image cache (the frontend\n"
+              "sets minimumCacheTTL). Orphans stay (GAP-622).", w=420, colour=YELLOW)
+    e += note("nGreen1", 1240, 600,
+              "The front page reads only the settings' public\n"
+              "parts, front-page products and social links.\n"
+              "Everything else needs sign-in.", w=420, colour=GREEN)
+    write("34-website", e)
+
+
+def f_price_list_choice() -> None:
+    _columns(
+        "35-price-list-choice", "A price list chosen on a quotation or an order",
+        "Staff pick one list; every line prices from it. Automatic stays FS-010's per-product pick.",
+        "BUILT. FS-098: migration 099, chosen_price_list_id; ISS-245 fixed.",
+        [("p1", "GET /pricing/price-list-choices: published, switched on,\nin force, state and tier; staff only (else [])", BLUE),
+         ("p2", "chosen_list_problems on the header first:\nstate, tier, date, subsidised -> subsidy or general", VIOLET),
+         ("p3", "load_rates(only=list): that list's rates alone,\nany sale type; a missing product refuses the line", GREEN),
+         ("p4", "_write_*figures store ctx.chosen; every re-price\npasses the stored choice (required argument)", GREEN),
+         ("p5", "order from quotations: they must agree;\nthe body may only echo (quotations_disagree)", BLUE)],
+        [("d1", "PATCH out of scope: 422 names the field moved\nand chosen_price_list_id", GREY),
+         ("d2", "revise keeps the choice, checked at its date;\nthe 422 names a list that covers it (GAP-626)", YELLOW),
+         ("d3", "replacement and sample: commercial then general\n(ISS-245); 099 restores the refund limits", GREEN)],
+        [("n1", "SALES_ORDER IS GRANTED COLUMN BY COLUMN\n\nA new column with no grant makes every order save a\n403. 099 grants chosen_price_list_id (plan review B-1).", RED),
+         ("n2", "A CHEAPER LIST ASKS NO APPROVAL\n\nNo discount, so FS-013's gate passes. The inbox shows\nthe list (owner, 6 Dec; GAP-627).", RED),
+         ("n3", "Dealers never choose; an echo of the stored choice\npasses, a change is 403 price_list_staff_only.", YELLOW),
+         ("n4", "The preview does not refuse a switched-off list;\nthe save does (rule 2c).", YELLOW)])
+
+
+def f_partner_confirmed_win() -> None:
+    _columns(
+        "75-partner-confirmed-win", "A partner confirms the win",
+        "A staff win on a dealer's lead waits for the dealer; the dealer confirms or declines.",
+        "BUILT. FS-105 (client item 14): migration 103, POST /leads/{id}/win-confirmation, DELETE /leads/{id}/win-request.",
+        [("s1", "staff move a partner's lead to won, or a quotation\nis accepted, or a subsidy file is made", BLUE),
+         ("s2", "lead_win_request(): the stage stays; win_requested_at,\n_by, _via set; lead.win_requested; the dealer's bell", VIOLET),
+         ("s3", "the partner: POST /win-confirmation\n{requested_at, decision, remark?}", BLUE),
+         ("s4", "confirm: the stage moves to won as the requester\nasked; decline: the request clears, remark required", GREEN),
+         ("s5", "the requester withdraws: DELETE /win-request", GREY)],
+        [("d1", "a partner's own win: immediate, clears any request", GREEN),
+         ("d2", "the partner changes or the inquiry becomes a\ndealership: the request clears (guard trigger)", YELLOW),
+         ("d3", "while waiting: no edit, delete or merge of the lead\n(409 win_needs_partner, 422 merge_win_pending)", YELLOW),
+         ("d4", "subsidy cancel: the lead locked first; the request\nclears with basis_cancelled", GREEN)],
+        [("n1", "THE TRIGGER CANNOT UPDATE ITS OWN ROW\n\nThe guard raises LWPND or nulls NEW. Every writer\ngoes through lead_win_request() first (plan review B-1).", RED),
+         ("n2", "requested_at IS THE CONCURRENCY TOKEN\n\nTruncated to milliseconds. A confirm with an old\nvalue is 409 win_request_changed.", RED),
+         ("n3", "Ours: nobody to confirm, a late win's year, asking\nagain, a distributor confirming (GAP-651 to 657,\nquestions 55.4 to 55.10).", YELLOW)])
+
+
+def f_visits_km() -> None:
+    _columns(
+        "76-visits-km", "Km per day and the visits and km report",
+        "Each person's km per day saved from the GPS track; a report per person over a month or range.",
+        "BUILT. FS-106 (client item 3): migration 104, worker tracking_day_km, GET /reports/visits-km.",
+        [("s1", "location points land, any day, late or not", BLUE),
+         ("s2", "trg_location_point_mark_day (statement, definer):\n(user, IST day) in tracking_day_dirty with the xid", VIOLET),
+         ("s3", "tracking_day_km, hourly at :40 UTC, 240 s:\nthe oldest dirty day before today, read once", VIOLET),
+         ("s4", "per person, one short transaction: route_fixes,\ndistance, km(); tracking_day_save()", GREEN),
+         ("s5", "GET /reports/visits-km: saved days + today live;\nduty clipped per IST day; visits by check-in", BLUE)],
+        [("d1", "people: trackers in scope who ever had duty or\nconsent, plus anyone with a visible row in the range", GREY),
+         ("d2", "every other person on the page: a km_report\nrow in the tracking view log, with viewed_to", GREEN),
+         ("d3", "the migration marked every stored day: the backfill", YELLOW)],
+        [("n1", "A MARK IS CLEARED ONLY IF ITS XID IS UNCHANGED\n\nA batch that lands during a save rewrites the mark;\nthe save's DELETE waits on it, then misses (B-1).", RED),
+         ("n2", "A SAVED DAY NEVER SHRINKS\n\nAfter the 90-day purge, fewer points would mean\nless km. The save refuses fewer points than saved.", RED),
+         ("n3", "Ours: mock km counted, flagged; daily km kept\nindefinitely; no row per day (GAP-659 to 663,\nquestions 56.1 to 56.3).", YELLOW)])
+
 if __name__ == "__main__":
     print("generating flows:")
     f_system(); f_request(); f_permissions(); f_lead()
@@ -2854,5 +3003,6 @@ if __name__ == "__main__":
     f_subsidised_orders(); f_subsidy_completion(); f_state_formulas(); f_subsidised_quotations()
     f_price_lists_by_sale_type(); f_excel_import(); f_ap_subsidy(); f_live_checks()
     f_partner_recruitment(); f_report_exports(); f_email_notices(); f_forecast_insights()
-    f_district_offices()
+    f_district_offices(); f_website(); f_price_list_choice()
+    f_partner_confirmed_win(); f_visits_km()
     print(f"\nwrote to {OUT}")

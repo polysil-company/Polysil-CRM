@@ -604,8 +604,7 @@ async def test_the_order_pdf_follows_approval_and_is_withdrawn_on_cancel(
     ho = await _as(client, shop, "field_officer")
     draft = await _create(client, ho, _direct(shop, remarks="Internal: rate agreed below list"))
     assert draft["pdf_state"] == "none"
-    r = await client.get(f"{V1}/orders/{draft['id']}/pdf", headers=ho)
-    assert r.status_code == 404, "no PDF before approval"
+    # FS-095: before approval the PDF is made when asked for (test_order_pdf_preview.py)
 
     order = await _approve_all(client, shop, await _submit(client, ho, draft["id"]))
     assert order["pdf_state"] == "pending"

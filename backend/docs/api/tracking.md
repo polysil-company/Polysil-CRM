@@ -953,8 +953,9 @@ the bearer token.
 |---|---|---|---|
 | `viewer` | UserRef | yes |  |
 | `subject` | UserRef \| null | yes | Null for the team map. |
-| `what` | `route` \| `visits` \| `team` | yes |  |
+| `what` | `route` \| `visits` \| `team` \| `km_report` | yes | km_report: the visits and km report (FS-106), for viewed_date to viewed_to. |
 | `viewed_date` | string \| null | yes |  |
+| `viewed_to` | string \| null |  | km_report only: the range's last day. |
 | `viewed_at` | string | yes |  |
 
 **`Visit`**
