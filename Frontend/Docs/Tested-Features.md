@@ -853,7 +853,7 @@ Sales → **Targets** (`/targets`), on the backend's contract (handover `targets
 
 ## The December client items (#280)
 
-The backend's #280 (FS-095…FS-107), built in PR #282 to its handovers in `backend/docs/handover/`, on mocks. #280 isn't in `integration` yet, so none is checked on a real backend; new wire fields are optional, and against today's backend the new parts stay hidden.
+The backend's #280 (FS-095…FS-107), built in PR #282 to its handovers in `backend/docs/handover/`, on mocks. #280 merged into `integration` on 8 Dec, but the dev API didn't serve it yet that day, so none is checked on a real backend; new wire fields are optional, and against today's backend the new parts stay hidden.
 
 - **SO-014 · An order's PDF at every stage** (FS-095, FS-091). A draft's PDF opens as `…-draft.pdf`; staff also get the internal copy (`copy=internal`), a dealer only the customer's. A cancelled order has none. "Busy" (`503`) says to try again in a moment. 🧪
 - **RWD-005 · Points on the order** (FS-104). Expected points with who holds them while the order is open, Points earned once dispatched, nothing on a draft. 🧪

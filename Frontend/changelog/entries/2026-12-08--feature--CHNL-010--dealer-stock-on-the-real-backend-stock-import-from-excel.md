@@ -206,7 +206,7 @@ breaking: false
 **The app's update check (APP-017, FS-101):**
 
 - **Checked against the backend's handover:** `{data: null}`, `503 releases_unavailable` and `429` all carry on with no banner and no block. A dropped connection is still tried once more, but a `503` or `429` is not (the backend says to ask later). The call now gives up after 5 seconds.
-- **The mock stays** among the handlers that are off against a real backend, until #280 is merged and deployed.
+- **The mock stays** among the handlers that are off against a real backend, until the dev API serves #280. #280 merged into `integration` on 8 Dec; the dev API had not been redeployed with it when checked.
 
 ## Discussion
 
@@ -215,7 +215,7 @@ breaking: false
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
 - **No second confirm.** The stock import's confirm text is shown on the review, above the button that answers it ("Yes, set to the count", "Yes, add 12 receipts"), rather than in a second dialog over the first.
 - **The mock's count date.** The mock compares a count with today's stock; the backend compares with the stock at the end of `as_of`.
-- **Both new order fields are optional** in the schema (`pdf_internal_state`, `points`), because #280 isn't merged into `integration` yet. An older backend reads as "no internal copy, no points box".
+- **Both new order fields are optional** in the schema (`pdf_internal_state`, `points`), so a backend without #280 still reads. An older backend reads as "no internal copy, no points box".
 - **Not yet checked on the real backend.** None of this has been walked on staging, so nothing is marked 🔌.
 
 ## Files changed
