@@ -18,6 +18,7 @@ dataIds:
   - LEAD-021
   - RPT-007
   - TGT-003
+  - APP-017
 author: Claude
 breaking: false
 ---
@@ -36,6 +37,7 @@ breaking: false
 - **A partner's lead** was won as soon as staff marked it won, accepted its quotation or started its subsidy application. The backend's FS-105 (#280) makes it wait for the dealer or distributor to confirm.
 - **Reports** had no report of field visits and distance. The backend's FS-106 (#280) adds `GET /reports/visits-km`, and writes each opening of it to the tracking view log.
 - **Targets** listed you and everyone below you, one row per person, with no way to narrow it or see a team's sums. The backend's FS-107 (#280) adds `team_of`, `roles` and `group_by=team` to `GET /targets/achievement`.
+- **The Android app's update check** (APP-017) was built on mocks while BE-048 was open. The backend's FS-101 (#280) serves `GET /app/android/latest`, and its handover asks the app never to wait on a `503` or `429`.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -201,7 +203,14 @@ breaking: false
   - When only an Others row comes back, it asks to pick a team. When more people matched than were counted, both views say so.
 - **The mock** keeps a fixed org chart (one person reports to two managers, one to no one), narrows by team and roles, refuses `user_id` with a team, roles or the grouping, refuses a partner, and answers `404 not_in_your_line` for someone outside your line.
 
+**The app's update check (APP-017, FS-101):**
+
+- **Checked against the backend's handover:** `{data: null}`, `503 releases_unavailable` and `429` all carry on with no banner and no block. A dropped connection is still tried once more, but a `503` or `429` is not (the backend says to ask later). The call now gives up after 5 seconds.
+- **The mock stays** among the handlers that are off against a real backend, until #280 is merged and deployed.
+
 ## Discussion
+
+- **How the app calls the update check** (the handover's question): through the WebView, with the same API client as every screen. The app loads the live site, and the API sits at `/api/v1` on the same origin, so there is no cross-origin call and nothing to add to CORS.
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
 - **No second confirm.** The stock import's confirm text is shown on the review, above the button that answers it ("Yes, set to the count", "Yes, add 12 receipts"), rather than in a second dialog over the first.
@@ -263,6 +272,7 @@ breaking: false
   - `components/targets-view.tsx` (the Team, Roles and grouping controls, and the by-team view);
   - `src/mocks/handlers/targets.ts`;
   - `src/lib/data-ids/registry.ts` and `Docs/Data-IDs.md`.
+- **Update check:** `src/features/app-update/api/app-update.api.ts` (the 5-second timeout) and `app-update.queries.ts` (no retry on `503` or `429`).
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -336,6 +346,8 @@ breaking: false
   - a team and a role narrow the people, and someone outside your line gets `404 not_in_your_line`;
   - the by-team view shows the overlap note, and a team's By person button opens it by person;
   - a field officer gets no team controls.
+  - a team measure sent as `{}`, as in the handover's example, reads as nothing set, and a missing role as none.
+- **Update check:** `app-update.test.tsx`: no release, `503` and `429` each ask once and show nothing.
 - **`company-settings.test.tsx`:** the "Settings saved" waits allow 3 seconds, as they missed the default 1 second when the whole suite ran under load.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

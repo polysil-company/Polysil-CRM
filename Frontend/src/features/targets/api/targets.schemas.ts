@@ -75,13 +75,22 @@ export interface AchievementParams {
 
 const NO_MEASURE = { target: null, achieved: null, pct: null } as const;
 
+/** A team's measure: a field left out (the handover's example sends `{}`) reads as null. */
+const teamMeasureSchema = z
+  .object({ target: figure.optional(), achieved: figure.optional(), pct: decimal.nullish() })
+  .transform((wire) => ({
+    target: wire.target ?? null,
+    achieved: wire.achieved ?? null,
+    pct: wire.pct ?? null,
+  }));
+
 /** A team's measures: one the backend leaves out reads as nothing set and nothing achieved. */
 const teamMeasuresSchema = z
   .object({
-    order_value: measureSchema.nullish(),
-    orders: measureSchema.nullish(),
-    leads_won: measureSchema.nullish(),
-    visits: measureSchema.nullish(),
+    order_value: teamMeasureSchema.nullish(),
+    orders: teamMeasureSchema.nullish(),
+    leads_won: teamMeasureSchema.nullish(),
+    visits: teamMeasureSchema.nullish(),
   })
   .transform((wire) => ({
     order_value: wire.order_value ?? NO_MEASURE,

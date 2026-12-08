@@ -281,3 +281,37 @@ describe("[TGT-003] TargetsView by team", () => {
     expect(screen.queryByRole("button", { name: "By team" })).not.toBeInTheDocument();
   });
 });
+
+describe("[TGT-003] Team targets, the wire", () => {
+  afterEach(reset);
+
+  it("reads a team row whose measures are empty, as the handover's example sends them", async () => {
+    signInAs("state_manager");
+    server.use(
+      http.get(buildApiUrl("/targets/achievement"), () =>
+        HttpResponse.json({
+          data: {
+            month: THIS_MONTH,
+            group_by: "team",
+            truncated: true,
+            subject: { id: "u-1", full_name: "Asha Rao" },
+            rows: [
+              {
+                kind: "team",
+                lead: { id: "u-2", full_name: "Ravi Patel" },
+                people: 6,
+                metrics: { orders: {} },
+              },
+            ],
+            totals: { people: 9, metrics: {} },
+          },
+        }),
+      ),
+    );
+    const team = await getTeamAchievement(ALL_THIS_MONTH);
+    expect(team.truncated).toBe(true);
+    expect(team.rows[0]?.metrics.orders).toEqual({ target: null, achieved: null, pct: null });
+    expect(team.rows[0]?.lead?.role).toBeNull();
+    expect(team.totals.metrics.visits.target).toBeNull();
+  });
+});
