@@ -488,6 +488,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **Update check:** `app-update.test.tsx`: no release, `503` and `429` each ask once and show nothing.
 - **`company-settings.test.tsx`:** the "Settings saved" waits allow 3 seconds, as they missed the default 1 second when the whole suite ran under load.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
+- **`printed-sheets.test.tsx`:** the second Download PDF click waits for the button, which is still leaving "Preparing…" when the file is saved. Under the whole suite's load it was read too early.
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.
 
 ## 3 December 2026
