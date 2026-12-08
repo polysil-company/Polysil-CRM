@@ -12,7 +12,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
-| 2026-12-04 | [The public website, with farmers' sign-in and an Admin tab to edit it](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md) | `feature` | `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` |
+| 2026-12-04 | [The public website, with farmers' sign-in and an Admin tab to edit it](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md) | `feature` | `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` `LEAD-021` `RWD-005` `MKT-007` `ADMN-010` `QUOT-018` `RPT-007` `TGT-003` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
 | 2026-12-03 | [Dashboard charts coloured by meaning, a Schemes and Rewards nudge, and downloads and updates in the Android app](changelog/entries/2026-12-03--feature--RPT-001--dashboard-charts-coloured-by-meaning-a-schemes-and-rewards.md) | `feature` | `RPT-001` `APP-014` `APP-015` `APP-016` `SUBS-002` `CMPL-008` `APP-017` |
 | 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
@@ -496,7 +496,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ### The public website, with farmers' sign-in and an Admin tab to edit it
 
-`feature` · `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` · Claude · [entry](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md)
+`feature` · `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` `LEAD-021` `RWD-005` `MKT-007` `ADMN-010` `QUOT-018` `RPT-007` `TGT-003` · Claude · [entry](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md)
 
 #### Before
 
@@ -539,6 +539,10 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - **Search engines** (SITE-013): the front page has the admin's title, description, keywords, canonical address, Open Graph and Twitter cards, and Google verification, plus Organization JSON-LD with contact point, channels and products. `robots.txt` allows only the front page; `sitemap.xml` lists it once a site address is set.
 - **Type:** Archivo, semi-expanded, for the website's headings only, loaded by its layouts so the CRM never downloads it. Body text stays Geist, and numbered overlines use Geist Mono. The teal drip line divides sections.
 - Phone first, from 360px; light and dark; keyboard and screen reader names throughout.
+- **The December screens (#280), checked in a browser and given stories (8 Dec):** each was opened on a 360 px phone and a desktop, light and dark, on the mock backend, and saved to `Docs/screenshots/` (the win-request banner, visits and km, the dealer rating, team targets, the price list, Reports to, item pictures, the deposit per state, points on an order, website feedback in Ratings, the front page and the staff link). That found two layout faults, now fixed:
+  - **Ratings on a phone:** with the fifth kind, **Website**, the kind chips squeezed: "All kinds" broke onto two lines and **Website** was cut off. The chips now stay on one line and the row scrolls.
+  - **Points on an order, on a phone:** the card's description sat beside "Expected points", squeezing the title onto two lines. It now sits under the title, as on every other card.
+  - **Stories** for the components that had none: `Leads/WinRequestBanner`, `Rewards/OrderRewardPoints`, `Marketing/MaterialPicture`, `Users/ReportsToPicker`, `Quotations/PriceListPicker`, `Reports/VisitsKmPerson` and `Targets/TeamTargetsBody`, each with its states. For them, `TeamTargetsBody` and the measures it shows moved out of `targets-view.tsx` into their own files, `VisitsKmPerson` out of `report-bodies.tsx`, and the banner, the points box and the picture take only the fields they read.
 
 #### Discussion
 
@@ -583,7 +587,13 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - `src/features/website/components/farmer-actions.tsx`, `api/website.schemas.ts`, `api/website.api.ts`, `lib/site-seo.ts` — the FS-096/097 alignment: refusals, `created`, the share picture.
 - `src/features/auth/components/mobile-sign-in.tsx` — the staff link on the website's code screen.
 - `src/features/complaints/components/complaint-actions.tsx`, `src/mocks/handlers/complaints.ts` — an owner on return for an ownerless complaint.
-- `src/features/ratings/` (schemas, labels, form, `RatingRow`), `src/mocks/handlers/ratings.ts`, `src/mocks/data/ratings.ts` — the `general` target and its `customer`.
+- `src/features/ratings/` (schemas, labels, form, `RatingRow`), `src/mocks/handlers/ratings.ts`, `src/mocks/data/ratings.ts` — the `general` target and its `customer`; `ratings-page.tsx` — the kind chips stay on one line.
+- `src/features/rewards/components/order-reward-points.tsx` — the description under the title; takes only `points` and `partner`.
+- `src/features/targets/components/team-targets-body.tsx`, `target-measures.tsx` — new: moved out of `targets-view.tsx`.
+- `src/features/reports/components/visits-km-person.tsx` — new: moved out of `report-bodies.tsx`.
+- `src/features/leads/components/win-request-banner.tsx`, `src/features/marketing/components/material-picture.tsx` — take only the fields they read.
+- New stories: `win-request-banner`, `order-reward-points`, `material-picture`, `reports-to-picker`, `price-list-picker`, `visits-km-person`, `team-targets-body` (`*.stories.tsx` beside each).
+- `Docs/screenshots/{leads,reports,targets,quotations,users,marketing,settings,sales-orders,ratings,website}/` — the browser checks.
 - `.storybook/preview.tsx` — the display face in stories.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md` — SITE-001 … SITE-013.
 - `../docs/Backend-Tasks.md` — BE-049, BE-050, BE-051.
@@ -608,7 +618,8 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - `src/features/session/api/session.schemas.test.ts` — `[SITE-003]`: an empty name.
 - `src/lib/auth/redirects.test.ts` — `[SITE-002]`: `/` is open; member pages sign in on the website, keeping `next`.
 - `src/features/portal/components/portal.test.tsx` — staff on My page see the farmers' view and the way back.
-- Stories: `Website/Blocks` (headings, picture shapes, divider, contact).
+- Stories: `Website/Blocks` (headings, picture shapes, divider, contact), and the seven new ones above, all rendered in Chromium with the accessibility check (`vitest --project storybook`: 25 passed).
+- **By hand, 8 Dec:** the twelve screens listed under Now, on a 360 px phone and a 1440 px desktop, light and dark, on the mock backend (screenshots linked from `Docs/Tested-Features.md`). No screen scrolls sideways.
 - **By hand** (screenshots in `Docs/screenshots/website/`):
   - the front page on a phone and a desktop, light and dark;
   - sign in as Hitesh (`6798273387`, code `123456`), then every page, a product, a complaint and a request;

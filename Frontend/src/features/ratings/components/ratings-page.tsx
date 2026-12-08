@@ -104,9 +104,11 @@ function RatingsList(): React.JSX.Element {
           }}
           className="max-w-full overflow-x-auto"
         >
-          <ToggleGroupItem value={ALL}>All kinds</ToggleGroupItem>
+          <ToggleGroupItem value={ALL} className="shrink-0 whitespace-nowrap">
+            All kinds
+          </ToggleGroupItem>
           {RATING_TARGETS.map((value) => (
-            <ToggleGroupItem key={value} value={value}>
+            <ToggleGroupItem key={value} value={value} className="shrink-0 whitespace-nowrap">
               {RATING_TARGET_LABELS[value]}
             </ToggleGroupItem>
           ))}

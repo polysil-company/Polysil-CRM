@@ -7,8 +7,11 @@ import { formatCalendarDay } from "@/lib/format";
 
 const TITLE_ID = "order-reward-points-title";
 
+/** What the box reads from an order. */
+export type OrderPointsSource = Pick<Order, "points" | "partner">;
+
 /** Who a holder is: the order's dealer (or distributor), or the staff member who owns it. */
-function holderLabel(holder: "partner" | "staff", order: Order): string {
+function holderLabel(holder: "partner" | "staff", order: OrderPointsSource): string {
   if (holder === "staff") return "Salesperson";
   return order.partner?.partnerType === "distributor" ? "Distributor" : "Dealer";
 }
@@ -20,7 +23,11 @@ function holderLabel(holder: "partner" | "staff", order: Order): string {
  * null where no points apply (a draft, a cancelled order, another type, no rewards access), so the
  * box hides then, and when no holder is left.
  */
-export function OrderRewardPoints({ order }: { order: Order }): React.JSX.Element | null {
+export function OrderRewardPoints({
+  order,
+}: {
+  order: OrderPointsSource;
+}): React.JSX.Element | null {
   const points = order.points;
   if (points === null || points.holders.length === 0) return null;
   const expected = points.kind === "expected";
@@ -28,16 +35,18 @@ export function OrderRewardPoints({ order }: { order: Order }): React.JSX.Elemen
     <section aria-labelledby={TITLE_ID}>
       <Card>
         <CardHeader>
-          <CardTitle level={3} id={TITLE_ID}>
-            {expected ? "Expected points" : "Points earned"}
-          </CardTitle>
-          <CardDescription>
-            {expected
-              ? "Final points are set when the order is fully dispatched or closed, on what was sent."
-              : points.asOf === null
-                ? "Credited for what was sent."
-                : `Credited for what was sent, as of ${formatCalendarDay(points.asOf)}.`}
-          </CardDescription>
+          <div className="flex min-w-0 flex-col gap-1">
+            <CardTitle level={3} id={TITLE_ID}>
+              {expected ? "Expected points" : "Points earned"}
+            </CardTitle>
+            <CardDescription>
+              {expected
+                ? "Final points are set when the order is fully dispatched or closed, on what was sent."
+                : points.asOf === null
+                  ? "Credited for what was sent."
+                  : `Credited for what was sent, as of ${formatCalendarDay(points.asOf)}.`}
+            </CardDescription>
+          </div>
         </CardHeader>
         <CardContent>
           <ul className="flex flex-col divide-y divide-border">

@@ -31,7 +31,7 @@ export function MaterialPicture({
   material,
   size = "md",
 }: {
-  material: Material;
+  material: Pick<Material, "id" | "name" | "picture">;
   size?: keyof typeof SIZES;
 }): React.JSX.Element {
   const queryClient = useQueryClient();
