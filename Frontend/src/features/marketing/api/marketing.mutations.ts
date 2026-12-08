@@ -8,6 +8,8 @@ import {
   createMaterial,
   dispatchMarketingOrder,
   patchMaterial,
+  removeMaterialImage,
+  uploadMaterialImage,
   type WriteInput,
 } from "./marketing.api";
 import { marketingKeys } from "./marketing.queries";
@@ -55,6 +57,40 @@ export function usePatchMaterial(): UseMutationResult<
     mutationKey: [...marketingKeys.all, "patch-material"],
     mutationFn: ({ materialId, ...input }) => patchMaterial(materialId, input),
     meta: { dataId: "MKT-002" },
+    onSuccess: refresh,
+  });
+}
+
+/** MKT-007 · Add or replace an item's picture. */
+export function useUploadMaterialImage(): UseMutationResult<
+  Material,
+  Error,
+  {
+    readonly materialId: string;
+    readonly file: Blob & { readonly name: string };
+    readonly idempotencyKey: string;
+  }
+> {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationKey: [...marketingKeys.all, "upload-image"],
+    mutationFn: ({ materialId, ...input }) => uploadMaterialImage(materialId, input),
+    meta: { dataId: "MKT-007" },
+    onSuccess: refresh,
+  });
+}
+
+/** MKT-007 · Remove an item's picture. */
+export function useRemoveMaterialImage(): UseMutationResult<
+  void,
+  Error,
+  { readonly materialId: string; readonly idempotencyKey: string }
+> {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationKey: [...marketingKeys.all, "remove-image"],
+    mutationFn: ({ materialId, ...input }) => removeMaterialImage(materialId, input),
+    meta: { dataId: "MKT-007" },
     onSuccess: refresh,
   });
 }

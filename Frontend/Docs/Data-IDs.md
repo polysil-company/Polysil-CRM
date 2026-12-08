@@ -268,6 +268,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | MKT-004 | Marketing material order decisions: approve, reject, cancel, dispatch (`/marketing-orders/{id}/approve`, `/reject`, `/cancel`, `/dispatch`) | shared | in-progress |
 | MKT-005 | Campaigns: the list with lead counts and cost, a campaign's summary; Marketing adds, changes, switches off and deletes (`/campaigns`) | shared | in-progress |
 | MKT-006 | A campaign on a lead and a QR code: the picker, the name on the lead, the lead list's campaign filter (`campaign_id`) | shared | in-progress |
+| MKT-007 | A marketing item's picture: upload, replace and remove (`PUT`/`DELETE /marketing-materials/{id}/image`), the thumbnail in the list and the order dialog | shared | in-progress |
 | SCHM-001 | Schemes — the list and a scheme (`GET /schemes`, `GET /schemes/{id}`) | shared | in-progress |
 | SCHM-002 | Create and change a scheme (`POST /schemes`, `PATCH /schemes/{id}`) | shared | in-progress |
 | SCHM-003 | A period scheme's standing (`GET /schemes/{id}/standing`) | shared | in-progress |

@@ -15,7 +15,8 @@ const securityHeaders = [
 
 // TODO(OBS-002): add a Content-Security-Policy with a nonce once hosting is decided.
 // The theme init script in the root layout is inline and will need that nonce, and the map
-// (TRK-001) needs its tile host in img-src.
+// (TRK-001) needs its tile host in img-src, and marketing item pictures (MKT-007, FS-100) the
+// file store's (R2) host.
 
 /** Where the backend listens in local development (backend/infra/docker-compose.yml). */
 const DEFAULT_API_PROXY_TARGET = "http://127.0.0.1:8000";

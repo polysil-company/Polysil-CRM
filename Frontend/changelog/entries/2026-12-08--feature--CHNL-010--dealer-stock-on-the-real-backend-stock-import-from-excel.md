@@ -11,6 +11,7 @@ dataIds:
   - SO-014
   - RWD-005
   - RPT-002
+  - MKT-007
 author: Claude
 breaking: false
 ---
@@ -22,6 +23,7 @@ breaking: false
 - **An order's PDF** was offered only once the order was approved, and staff had no internal copy, though the backend has served `?copy=internal` since FS-091. The client's list item 12 asks for a PDF at every stage; the backend shipped it as FS-095 in #280.
 - **An order's reward points** were not shown on the order. The backend's FS-104 (#280) adds `points`: expected, then earned.
 - **The Dealer Performance report** had no rating. The backend's FS-103 (#280) adds each dealer's rating and feedback to its rows.
+- **Marketing items** had no pictures. The backend's FS-100 (#280) stores one per item.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -82,6 +84,21 @@ breaking: false
 - **A note under the table:** "Rating as of today: commercial and industrial orders in the last 365 days, in all territories." The rating doesn't follow the report's dates or territories.
 - **The mock** reads the dealer card's figures (`dealerRatingOf`), for a reader who sees payments.
 
+**Marketing item pictures (MKT-007, FS-100):**
+
+- **In the catalogue**, an item's **Change** dialog has a **Picture** field. You can upload a picture or replace it, and **Remove picture** is there when it has one. Each acts at once, apart from the item's other fields. A new item gets its picture once saved.
+- **Every picked file gets its own `Idempotency-Key`**, as the handover asks, and a `409` starts a new one.
+- **Refusals:**
+  - `413`: "Up to 10 MB.";
+  - `422 attachment_type`: the backend's message;
+  - `503 storage_unavailable`: "Pictures cannot be stored right now; try again later.";
+  - `404`: "This item is gone, or you may not change it."
+  - A file over 10 MB or not a JPEG, PNG or WebP (an iPhone HEIC included) is caught before it is sent.
+- **Thumbnails** show in the catalogue list and on the order cards dealers and staff pick from. Each opens the full picture in a new tab, and a placeholder shows when there is none.
+- **Expired links.** When a thumbnail fails to load (its hour is up, or the phone's clock drifted), the catalogue is fetched again for fresh links, once. A picture that fails twice stays a placeholder, so a broken store can't loop.
+- **The backend's question about `img-src`:** the web app sets no Content-Security-Policy yet. The note for OBS-002 in `next.config.ts` now says the R2 host must be allowed when one comes.
+- **The mock** keeps the picture inside a `data:` link and seeds one on the cap.
+
 ## Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -111,6 +128,11 @@ breaking: false
   - `src/features/rewards/components/order-reward-points.tsx` (new);
   - `src/mocks/handlers/orders.ts`.
 - **Dealer rating:** `src/features/reports/api/reports.schemas.ts`, `components/report-bodies.tsx`, `src/mocks/handlers/reports.ts` and `ratings.ts`.
+- **Marketing pictures:**
+  - `src/features/marketing/api/` (schemas, `uploadMaterialImage`, `removeMaterialImage`, mutations);
+  - `components/material-picture.tsx` and `material-picture-field.tsx` (new), `catalogue-admin.tsx` and `order-material.tsx`;
+  - `src/mocks/handlers/marketing.ts` and `src/mocks/data/marketing.ts`;
+  - `next.config.ts` (the CSP note).
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -139,5 +161,10 @@ breaking: false
   - a cancelled order shows no PDF;
   - Expected points with each holder, Points earned after dispatch, and no box on a draft.
 - **`reports.test.tsx`:** the rating columns, blanks for a null and the note; the mock gives the card's figures to Admin and nulls to a State Manager.
+- **`marketing.test.tsx`:**
+  - a picture is stored with an expiry and removed;
+  - too big, HEIC and a dealer are refused;
+  - the order card shows the cap's picture and placeholders;
+  - the team uploads from the item's dialog, and a HEIC file is caught before sending.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

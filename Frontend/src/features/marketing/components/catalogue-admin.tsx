@@ -39,6 +39,9 @@ import { formatInr } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
+import { MaterialPicture } from "./material-picture";
+import { MaterialPictureField } from "./material-picture-field";
+
 const log = createLogger({
   file: "features/marketing/components/catalogue-admin.tsx",
   dataId: "MKT-002",
@@ -118,7 +121,12 @@ export function CatalogueAdmin(): React.JSX.Element {
         <DialogContent>
           {opened === null ? null : (
             <MaterialForm
-              material={opened.kind === "edit" ? opened.material : null}
+              // The live row, so a picture saved in the dialog shows at once.
+              material={
+                opened.kind === "edit"
+                  ? (query.data?.find((item) => item.id === opened.material.id) ?? opened.material)
+                  : null
+              }
               onClose={() => {
                 setOpened(null);
               }}
@@ -167,26 +175,29 @@ function CatalogueRow({
         !material.active && "bg-muted",
       )}
     >
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-          {material.name}
-          {material.active ? null : (
-            <Badge variant="neutral" size="sm">
-              Switched off
-            </Badge>
-          )}
-          {material.provisional ? (
-            <Badge variant="outline" size="sm">
-              Indicative price
-            </Badge>
-          ) : null}
-        </span>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          <span className="font-mono">{material.code}</span> ·{" "}
-          {material.price === null
-            ? "No price in force"
-            : `${formatInr(material.price, { paise: true })} / ${material.unit}`}{" "}
-          · company pays {percentText(material.companySharePct)}
+      <span className="flex min-w-0 items-center gap-3">
+        <MaterialPicture material={material} size="sm" />
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+            {material.name}
+            {material.active ? null : (
+              <Badge variant="neutral" size="sm">
+                Switched off
+              </Badge>
+            )}
+            {material.provisional ? (
+              <Badge variant="outline" size="sm">
+                Indicative price
+              </Badge>
+            ) : null}
+          </span>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            <span className="font-mono">{material.code}</span> ·{" "}
+            {material.price === null
+              ? "No price in force"
+              : `${formatInr(material.price, { paise: true })} / ${material.unit}`}{" "}
+            · company pays {percentText(material.companySharePct)}
+          </span>
         </span>
       </span>
       <span className="flex flex-wrap gap-2">
@@ -477,6 +488,16 @@ function MaterialForm({
             {refusal}
           </p>
         )}
+        {/* MKT-007 · The picture is saved apart from the fields, once the item exists. */}
+        <div className="sm:col-span-2">
+          {material === null ? (
+            <p className="text-sm text-muted-foreground">
+              Add a picture once the item is saved: open it with Change.
+            </p>
+          ) : (
+            <MaterialPictureField material={material} />
+          )}
+        </div>
       </DialogBody>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>

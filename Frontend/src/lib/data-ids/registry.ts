@@ -1099,6 +1099,16 @@ export const DATA_IDS = {
     owner: "shared",
     status: "in-progress",
   },
+  "MKT-007": {
+    domain: "MKT",
+    title:
+      "A marketing item's picture — upload, replace and remove it in the catalogue; the thumbnail in the list and the order dialog",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["PUT /marketing-materials/{id}/image", "DELETE /marketing-materials/{id}/image"],
+    notes:
+      "FS-100. JPEG, PNG or WebP up to 10 MB; a new Idempotency-Key per file. Links signed for an hour: an <img> that fails refetches the catalogue once. 413 attachment_too_large, 422 attachment_type, 503 storage_unavailable.",
+  },
   "SCHM-001": {
     domain: "SCHM",
     title: "Schemes — the list and a scheme, for staff and the dealers they're aimed at",

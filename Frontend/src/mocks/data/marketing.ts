@@ -34,6 +34,25 @@ const CATALOGUE: readonly (readonly [string, string, string, string])[] = [
   ["MM-DIARY-B", "POLYSIL DIARY BIG", "Nos", "320.00"],
 ];
 
+/** MKT-007 · A plain drawn stand-in for a product photo; links last an hour from the seed. */
+function seededPicture(): Pick<
+  MaterialWire,
+  "image_url" | "image_thumb_url" | "image_expires_at" | "image_updated_at"
+> {
+  const svg =
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'>" +
+    "<rect width='80' height='80' fill='#e6f2ea'/>" +
+    "<path d='M16 50h48v8H16zM24 30c0-9 7-16 16-16s16 7 16 16v20H24z' fill='#2f7d4f'/></svg>";
+  const url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+  const now = Date.now();
+  return {
+    image_url: url,
+    image_thumb_url: url,
+    image_expires_at: new Date(now + 60 * 60 * 1000).toISOString(),
+    image_updated_at: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+  };
+}
+
 export function seedMaterials(): MaterialWire[] {
   return [
     ...CATALOGUE.map(([code, name, unit, price], index): MaterialWire => ({
@@ -44,7 +63,8 @@ export function seedMaterials(): MaterialWire[] {
       unit,
       price,
       company_share_pct: "50.00",
-      image_url: null,
+      // MKT-007 · The cap has a picture, so the list shows both states.
+      ...(code === "MM-CAP" ? seededPicture() : { image_url: null }),
       is_active: true,
       is_provisional: true,
     })),

@@ -37,7 +37,13 @@ const materialWireSchema = z.object({
   /** Today's price; null when none is in force. */
   price: decimal.nullable(),
   company_share_pct: decimal.nullable(),
+  /** MKT-007 · FS-100: the full picture; with the thumbnail, good until `image_expires_at`. */
   image_url: z.string().nullish(),
+  /** At most 400 px, WebP: for the list and the order dialog. */
+  image_thumb_url: z.string().nullish(),
+  image_expires_at: z.iso.datetime({ offset: true }).nullish(),
+  /** When the picture last changed: a cache key. */
+  image_updated_at: z.iso.datetime({ offset: true }).nullish(),
   is_active: z.boolean(),
   /** A stand-in price: show it as indicative. */
   is_provisional: z.boolean(),
@@ -54,6 +60,16 @@ export interface Material {
   readonly companySharePct: string | null;
   readonly active: boolean;
   readonly provisional: boolean;
+  /** MKT-007 · The item's picture; null when it has none, or its link couldn't be signed. */
+  readonly picture: MaterialPicture | null;
+}
+
+/** MKT-007 · Signed links that work in an `<img>` without sign-in, for about an hour. */
+export interface MaterialPicture {
+  readonly thumbUrl: string;
+  readonly url: string;
+  readonly expiresAt: string | null;
+  readonly updatedAt: string | null;
 }
 
 function toMaterial(wire: z.output<typeof materialWireSchema>): Material {
@@ -67,6 +83,15 @@ function toMaterial(wire: z.output<typeof materialWireSchema>): Material {
     companySharePct: wire.company_share_pct,
     active: wire.is_active,
     provisional: wire.is_provisional,
+    picture:
+      wire.image_url == null
+        ? null
+        : {
+            url: wire.image_url,
+            thumbUrl: wire.image_thumb_url ?? wire.image_url,
+            expiresAt: wire.image_expires_at ?? null,
+            updatedAt: wire.image_updated_at ?? null,
+          },
   };
 }
 
