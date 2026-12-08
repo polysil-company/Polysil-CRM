@@ -112,6 +112,9 @@ jobs:
       run:
         working-directory: mobile
     steps:
+      # Checkout first: the job's steps run in mobile/, which exists only once the code is here.
+      - uses: actions/checkout@v7
+
       - name: Say whether this release is optional or required
         env:
           UPDATE: ${{ inputs.update }}
@@ -120,8 +123,6 @@ jobs:
             echo "::error::Choose whether this release is optional or required (the 'update' input). See Frontend/AGENTS.md §11."
             exit 1
           fi
-
-      - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
         with:
