@@ -1,7 +1,7 @@
 ---
 date: 2026-12-08
 type: feature
-title: Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
+title: Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)
 dataIds:
   - CHNL-010
   - CHNL-009
@@ -273,7 +273,7 @@ breaking: false
   - `src/mocks/handlers/targets.ts`;
   - `src/lib/data-ids/registry.ts` and `Docs/Data-IDs.md`.
 - **Update check:** `src/features/app-update/api/app-update.api.ts` (the 5-second timeout) and `app-update.queries.ts` (no retry on `503` or `429`).
-- **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
+- **Records:** `Docs/Plan.md` §9 (the #280 items on mocks), `Docs/Tested-Features.md` (a story for each #280 item) and `../docs/Backend-Tasks.md` (BE-046 picked up; a note on BE-048 answering the FS-101 handover).
 
 ## Tests
 

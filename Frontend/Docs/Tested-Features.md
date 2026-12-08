@@ -851,6 +851,23 @@ Sales → **Targets** (`/targets`), on the backend's contract (handover `targets
   - Campaigns.
   - Checked: each of the 24 calls downloads Excel and CSV under the backend's file name with its column headings; the list's filters are sent and the page or cursor is not; `export_too_large` is refused; the stock list and ledger buttons save the file. In the mock each file holds the headings and one sample row. 🧪 👀
 
+## The December client items (#280)
+
+The backend's #280 (FS-095…FS-107), built in PR #282 to its handovers in `backend/docs/handover/`, on mocks. #280 isn't in `integration` yet, so none is checked on a real backend; new wire fields are optional, and against today's backend the new parts stay hidden.
+
+- **SO-014 · An order's PDF at every stage** (FS-095, FS-091). A draft's PDF opens as `…-draft.pdf`; staff also get the internal copy (`copy=internal`), a dealer only the customer's. A cancelled order has none. "Busy" (`503`) says to try again in a moment. 🧪
+- **RWD-005 · Points on the order** (FS-104). Expected points with who holds them while the order is open, Points earned once dispatched, nothing on a draft. 🧪
+- **RPT-002 · The dealer rating in Dealer Performance** (FS-103). The rating and its feedback count per dealer, blank where there is none, with a note on what it is. 🧪
+- **MKT-007 · Marketing item pictures** (FS-100). The marketing team uploads one picture per item from its dialog and removes it; too big, HEIC (caught before sending) and a dealer are refused. The order card shows each item's picture, or a placeholder. 🧪
+- **ADMN-010 · Reports to** (FS-099). An admin names a staff member's manager from the higher levels, lowest first, or clears it; not on your own row. A person's page says when that manager has left. Approvals and complaint checks then name the person they wait on ("Waiting on …", "Check by …"). 🧪
+- **ADMN-011 · The deposit per state** (FS-102). Company settings hold an amount per state for dealers and distributors; a state is checked (unknown, twice, negative), and a new partner's application takes their state's amount, or the amount for any other state. A listed state's code is locked in Territories. 🧪
+- **QUOT-018 · Choosing a price list** (FS-098). Staff pick one list for every line on a quotation or order, or Automatic; a subsidised document offers general lists only, a dealer sees no choice. A product the list lacks is refused on its line; quotations from different lists can't make one order. 🧪
+- **LEAD-021 · The partner confirms a won lead** (FS-105). Marking a partner's lead won, accepting its quotation or starting its subsidy application asks the partner first. Staff see "Waiting for … to confirm the win" with Withdraw, no Delete and no Mark as lost; the partner confirms, or says not won with a reason. The list's "Awaiting the partner" filter and badge, the history and the bell show it. 🧪
+- **RPT-007 · Visits and km** (FS-106). Per field person: days on duty, duty hours, visits by kind, km, km per duty day and days without km, with a Total. Fake-location days and deactivated people are marked; today's km is provisional. A Month picker. Each opening is written to the tracking view log, so the Reports home asks for no figures. A field officer sees only themself; partners and people without tracking are refused. 🧪
+- **TGT-003 · Team targets** (FS-107). Managers and administrators narrow Targets to a **Team** (a person and everyone below them) and **Roles**, and switch to **By team**: their own row, a card per direct report's team, Others, and All together, with the note that someone reporting to two people counts in both teams and once in the total. A team's **By person** opens it. A field officer gets none of this. 🧪
+- **APP-017 · The update check against the backend** (FS-101). No release, `503` and `429` ask once and carry on with nothing shown. 🧪
+- **Not built here:** the website's sign-in and content (FS-096, FS-097), which belong to the public website's branch.
+
 ## Not built yet
 
 The backend serves these, and the frontend has no screen for them — in the order of [Plan.md §9.3](Plan.md):

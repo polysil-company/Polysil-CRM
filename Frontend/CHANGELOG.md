@@ -11,7 +11,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
-| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
+| 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
 | 2026-12-03 | [Dashboard charts coloured by meaning, a Schemes and Rewards nudge, and downloads and updates in the Android app](changelog/entries/2026-12-03--feature--RPT-001--dashboard-charts-coloured-by-meaning-a-schemes-and-rewards.md) | `feature` | `RPT-001` `APP-014` `APP-015` `APP-016` `SUBS-002` `CMPL-008` `APP-017` |
 | 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
@@ -157,7 +157,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## 8 December 2026
 
-### Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
+### Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)
 
 `feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
 
@@ -411,7 +411,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - `src/mocks/handlers/targets.ts`;
   - `src/lib/data-ids/registry.ts` and `Docs/Data-IDs.md`.
 - **Update check:** `src/features/app-update/api/app-update.api.ts` (the 5-second timeout) and `app-update.queries.ts` (no retry on `503` or `429`).
-- **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
+- **Records:** `Docs/Plan.md` §9 (the #280 items on mocks), `Docs/Tested-Features.md` (a story for each #280 item) and `../docs/Backend-Tasks.md` (BE-046 picked up; a note on BE-048 answering the FS-101 handover).
 
 #### Tests
 

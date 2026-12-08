@@ -1133,6 +1133,7 @@ in the same shape. Never renumber or reuse a number.
   - the app sends its own `?version_code=4`. Log it if useful (who still runs old versions); it must not change the answer.
 - **Why not hard-code it:** a required release must take effect the moment it's published, without a backend deploy.
 - **Done when:** with the 0.1.4 release published for `crm.polysilirrigation.com`, `GET /app/android/latest` on production answers it, without a token; marking a release required raises `min_version_code`; `docs/api/` has the endpoint.
+- **Frontend note (8 Dec 2026, PR #282):** read against the FS-101 handover (#280). The app calls it from the WebView through the same API client as every screen. The WebView loads the live site and the API is at `/api/v1` on the same origin, so it isn't a cross-origin call and CORS needs nothing. `{data: null}`, `503` and `429` carry on, and a `503` or `429` isn't retried. The call gives up after 5 seconds. The frontend keeps its mock on until #280 is deployed; tick this box once it is.
 - **Done in:** —
 - **Backend notes:** —
 - **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.
