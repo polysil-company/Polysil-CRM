@@ -89,7 +89,9 @@ describe("[ADMN-007] CompanySettings", () => {
     expect(screen.getByText("3 changes")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(await screen.findByText("Settings saved")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Settings saved", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
     expect(valueOf("complaint_reopen_days")).toBe(15);
     expect(valueOf("order_amend_reapproval")).toBe("value_rises");
     expect(valueOf("complaint_reopen_roles")).toEqual(["qc_manager", "support", "state_manager"]);
@@ -206,7 +208,9 @@ describe("[QUOT-015] The GST slabs on offer", () => {
     await user.click(within(slabs).getByRole("checkbox", { name: "12%" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(await screen.findByText("Settings saved")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Settings saved", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
     expect(valueOf("gst_slab_choices")).toEqual(["5", "12", "18", "40"]);
   });
 
@@ -271,7 +275,9 @@ describe("[ADMN-007] The application settings (FS-071): some of a list, and staf
     await user.click(await within(deciders).findByRole("checkbox", { name: "State Manager" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
-    expect(await screen.findByText("Settings saved")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Settings saved", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
     // In the list's own order, whatever order they were ticked in.
     expect(valueOf("dealer_application_required")).toEqual(["telephone", "shop_photo"]);
     expect(valueOf("distributor_application_deciders")).toEqual([

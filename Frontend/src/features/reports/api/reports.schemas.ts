@@ -25,6 +25,8 @@ export const REPORT_NAMES = [
   // FS-079
   "sales-forecast",
   "insights",
+  // FS-106 · RPT-007, needs tracking
+  "visits-km",
 ] as const;
 
 export type ReportName = (typeof REPORT_NAMES)[number];
@@ -361,6 +363,82 @@ const complaintTotalsSchema = z.object({
   refunds: z.object({ count, amount: decimal }),
 });
 
+// ── visits and km (RPT-007, FS-106) ──────────────────────────────────────────────
+
+const visitsKmRowSchema = z
+  .object({
+    user: z.object({
+      id,
+      full_name: z.string(),
+      /** False once deactivated; null when the reader can't see the account (moved or deleted). */
+      is_active: z.boolean().nullish(),
+    }),
+    role: z.object({ code: z.string(), name: z.string() }).nullish(),
+    office: z.object({ id, name: z.string() }).nullish(),
+    days_on_duty: count,
+    duty_hours: decimal,
+    visits: count,
+    visits_lead: count,
+    visits_partner: count,
+    visits_other: count,
+    visits_auto_closed: count,
+    /** From the phone's GPS track, the same as the day's route; one decimal. */
+    km: decimal,
+    /** Null with no duty days. */
+    km_per_duty_day: decimal.nullish(),
+    days_without_km: count,
+    /** Days on a fake-location app; the row is marked when above 0. */
+    days_with_mock: count,
+    /** Today's km is provisional. */
+    km_today_live: z.boolean().nullish(),
+  })
+  .transform((wire) => ({
+    user: { id: wire.user.id, name: wire.user.full_name, active: wire.user.is_active ?? null },
+    role: wire.role?.name ?? null,
+    office: wire.office?.name ?? null,
+    daysOnDuty: wire.days_on_duty,
+    dutyHours: wire.duty_hours,
+    visits: wire.visits,
+    visitsLead: wire.visits_lead,
+    visitsPartner: wire.visits_partner,
+    visitsOther: wire.visits_other,
+    visitsAutoClosed: wire.visits_auto_closed,
+    km: wire.km,
+    kmPerDutyDay: wire.km_per_duty_day ?? null,
+    daysWithoutKm: wire.days_without_km,
+    daysWithMock: wire.days_with_mock,
+    kmTodayLive: wire.km_today_live === true,
+  }));
+
+/** The same sums; `km_per_duty_day` is km on duty days over duty days, across every row. */
+const visitsKmTotalsSchema = z
+  .object({
+    days_on_duty: count,
+    duty_hours: decimal,
+    visits: count,
+    visits_lead: count.nullish(),
+    visits_partner: count.nullish(),
+    visits_other: count.nullish(),
+    visits_auto_closed: count.nullish(),
+    km: decimal,
+    km_per_duty_day: decimal.nullish(),
+    days_without_km: count.nullish(),
+    days_with_mock: count.nullish(),
+  })
+  .transform((wire) => ({
+    daysOnDuty: wire.days_on_duty,
+    dutyHours: wire.duty_hours,
+    visits: wire.visits,
+    visitsLead: wire.visits_lead ?? null,
+    visitsPartner: wire.visits_partner ?? null,
+    visitsOther: wire.visits_other ?? null,
+    visitsAutoClosed: wire.visits_auto_closed ?? null,
+    km: wire.km,
+    kmPerDutyDay: wire.km_per_duty_day ?? null,
+    daysWithoutKm: wire.days_without_km ?? null,
+    daysWithMock: wire.days_with_mock ?? null,
+  }));
+
 // ── sales forecast (RPT-004, FS-079) ──────────────────────────────────────────────
 
 /** `later`: anything past the three months shown. */
@@ -498,6 +576,7 @@ export const REPORT_SCHEMAS = {
   complaints: reportSchema(complaintRowSchema, complaintTotalsSchema),
   "sales-forecast": forecastSchema,
   insights: insightsSchema,
+  "visits-km": reportSchema(visitsKmRowSchema, visitsKmTotalsSchema),
 } as const;
 
 export type ReportData<N extends ReportName> = z.output<(typeof REPORT_SCHEMAS)[N]>["data"];

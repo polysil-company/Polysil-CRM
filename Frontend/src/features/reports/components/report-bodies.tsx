@@ -702,7 +702,161 @@ export function ReportBody({
       return <ForecastReport params={params} />;
     case "insights":
       return <InsightsReport params={params} />;
+    case "visits-km":
+      return <VisitsKmReport params={params} />;
   }
+}
+
+// ── visits and km (RPT-007, FS-106) ───────────────────────────────────────────────
+
+/** "1,243.7": km and hours at one decimal. */
+function oneDecimal(value: string): string {
+  return formatNumber(Number(value), 1);
+}
+
+/** Who the row is: name, role and office, and whether the account is still active. */
+function VisitsKmPerson({
+  row,
+}: {
+  row: ReportData<"visits-km">["rows"][number];
+}): React.JSX.Element {
+  const detail = [row.role, row.office].filter((part) => part !== null).join(" · ");
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span>{row.user.name}</span>
+      {detail === "" ? null : (
+        <span className="text-xs font-normal text-muted-foreground">{detail}</span>
+      )}
+      {row.user.active === false ? (
+        <Badge variant="neutral" size="sm">
+          Deactivated
+        </Badge>
+      ) : null}
+      {row.daysWithMock > 0 ? (
+        <Badge variant="danger" size="sm">
+          Fake location on {formatNumber(row.daysWithMock)}{" "}
+          {row.daysWithMock === 1 ? "day" : "days"}
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
+function VisitsKmReport({ params }: { params: ReportParams }): React.JSX.Element {
+  return (
+    <ReportFrame name="visits-km" params={params} hidden={() => false}>
+      {(data) => (
+        <div className="flex flex-col gap-2">
+          <ReportTable
+            caption="Visits and km per person"
+            rows={data.rows}
+            rowKey={(row) => row.user.id}
+            rowHeader={{
+              id: "user",
+              header: "Person",
+              cell: (row) => <VisitsKmPerson row={row} />,
+            }}
+            columns={[
+              {
+                id: "days",
+                header: "Days on duty",
+                cell: (row) => formatNumber(row.daysOnDuty),
+                total: formatNumber(data.totals.daysOnDuty),
+              },
+              {
+                id: "hours",
+                header: "Duty hours",
+                cell: (row) => oneDecimal(row.dutyHours),
+                total: oneDecimal(data.totals.dutyHours),
+                wide: true,
+              },
+              {
+                id: "visits",
+                header: "Visits",
+                cell: (row) => formatNumber(row.visits),
+                total: formatNumber(data.totals.visits),
+              },
+              {
+                id: "lead",
+                header: "To leads",
+                cell: (row) => formatNumber(row.visitsLead),
+                total:
+                  data.totals.visitsLead === null
+                    ? undefined
+                    : formatNumber(data.totals.visitsLead),
+                wide: true,
+              },
+              {
+                id: "partner",
+                header: "To partners",
+                cell: (row) => formatNumber(row.visitsPartner),
+                total:
+                  data.totals.visitsPartner === null
+                    ? undefined
+                    : formatNumber(data.totals.visitsPartner),
+                wide: true,
+              },
+              {
+                id: "other",
+                header: "Other",
+                cell: (row) => formatNumber(row.visitsOther),
+                total:
+                  data.totals.visitsOther === null
+                    ? undefined
+                    : formatNumber(data.totals.visitsOther),
+                wide: true,
+              },
+              {
+                id: "auto",
+                header: "Closed by the system",
+                cell: (row) => formatNumber(row.visitsAutoClosed),
+                total:
+                  data.totals.visitsAutoClosed === null
+                    ? undefined
+                    : formatNumber(data.totals.visitsAutoClosed),
+                wide: true,
+              },
+              {
+                id: "km",
+                header: "Km",
+                cell: (row) => (
+                  <span className="flex flex-col items-end">
+                    <span>{oneDecimal(row.km)}</span>
+                    {row.kmTodayLive ? (
+                      <span className="text-xs text-muted-foreground">today so far</span>
+                    ) : null}
+                  </span>
+                ),
+                total: oneDecimal(data.totals.km),
+              },
+              {
+                id: "per-day",
+                header: "Km per duty day",
+                cell: (row) => (row.kmPerDutyDay === null ? "" : oneDecimal(row.kmPerDutyDay)),
+                total:
+                  data.totals.kmPerDutyDay === null ? "" : oneDecimal(data.totals.kmPerDutyDay),
+                wide: true,
+              },
+              {
+                id: "no-km",
+                header: "Days without km",
+                cell: (row) => formatNumber(row.daysWithoutKm),
+                total:
+                  data.totals.daysWithoutKm === null
+                    ? undefined
+                    : formatNumber(data.totals.daysWithoutKm),
+                wide: true,
+              },
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">
+            Km comes from the phone&apos;s GPS track. Days with no GPS show no km. Today&apos;s km
+            is provisional.
+          </p>
+        </div>
+      )}
+    </ReportFrame>
+  );
 }
 
 /** The forecast and insights: their own shapes, the same loading, empty and refusal states. */

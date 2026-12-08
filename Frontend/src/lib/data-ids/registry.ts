@@ -1537,6 +1537,15 @@ export const DATA_IDS = {
     notes:
       "FS-082. team_of is a person and everyone below them; 404 not_in_your_line outside the caller's line. Not with owner_id.",
   },
+  "RPT-007": {
+    domain: "RPT",
+    title: "Visits and km — per field person: days on duty, duty hours, visits and GPS km",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /reports/visits-km", "GET /tracking/view-log"],
+    notes:
+      "FS-106. Staff who may track; a field officer sees themself. Opening it is written to the tracking view log (`what: km_report`), so the reports home does not ask for it.",
+  },
   "SUBS-001": {
     domain: "SUBS",
     title: "Subsidy forms and case status",

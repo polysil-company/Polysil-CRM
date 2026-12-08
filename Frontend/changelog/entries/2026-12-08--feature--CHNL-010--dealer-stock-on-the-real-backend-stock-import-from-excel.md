@@ -16,6 +16,7 @@ dataIds:
   - ADMN-011
   - QUOT-018
   - LEAD-021
+  - RPT-007
 author: Claude
 breaking: false
 ---
@@ -32,6 +33,7 @@ breaking: false
 - **A quotation or order** always priced from the lists that applied; staff couldn't pick one. The backend's FS-098 (#280) lets staff choose one list for every line.
 - **A new partner's deposit** was one amount for dealers and one for distributors, wherever they were. The backend's FS-102 (#280) adds an amount per state.
 - **A partner's lead** was won as soon as staff marked it won, accepted its quotation or started its subsidy application. The backend's FS-105 (#280) makes it wait for the dealer or distributor to confirm.
+- **Reports** had no report of field visits and distance. The backend's FS-106 (#280) adds `GET /reports/visits-km`, and writes each opening of it to the tracking view log.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -179,6 +181,16 @@ breaking: false
 - **After accepting a quotation or starting a subsidy application** the lead is read again, as before, so the banner shows if it now waits.
 - **The mock** asks the partner on all three paths, answers confirm, decline and withdraw with the backend's codes, clears the request when the partner changes, and seeds one of the demo dealer's leads as waiting.
 
+**Visits and km report (RPT-007, FS-106):**
+
+- **Reports → Visits and km:** per field person, days on duty, duty hours, visits (to leads, to partners, other, closed by the system), km, km per duty day (blank with no duty days) and days without km, with a Total line.
+  - A person who used a fake-location app is marked "Fake location on N days"; a deactivated one reads "Deactivated" and still shows for the days they worked.
+  - Today's km reads "today so far". The note under the table says "Km comes from the phone's GPS track. Days with no GPS show no km. Today's km is provisional."
+  - A **Month** picker sets the window to that month's first and last day; From and to still take any range. Person, Team and Roles filters as on the other reports. Excel, CSV and PDF downloads, under RPT-007.
+- **The Reports home** shows its card without asking for its figures, since the backend logs every opening; it shows only to staff who may track.
+- **The tracking view log** reads the new `km_report` rows as "<name> opened the km report for <from> to <to>". A kind it doesn't know yet reads as "looked at something" instead of failing the whole log.
+- **The mock** answers it for the tracked people (a field officer sees only themself), refuses partners and people without tracking, and logs the opening.
+
 ## Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -232,6 +244,10 @@ breaking: false
   - `components/win-request-banner.tsx` (new), `lead-detail.tsx`, `lead-stage-menu.tsx`, `lead-stage-dialog.tsx`, `lead-edit-dialog.tsx`, `duplicate-review.tsx`, `lead-timeline.tsx`, `leads-toolbar.tsx`, `leads-columns.tsx`;
   - `src/features/notifications/` (the two kinds and their icons);
   - `src/mocks/handlers/leads.ts`, `lead-events.ts` (`askPartnerToConfirmWin`), `quotations.ts`, `subsidy-applications.ts`, `src/mocks/data/partner-scope.ts` and `src/mocks/db.ts`.
+- **Visits and km:**
+  - `src/features/reports/api/` (`visits-km` schemas, `reportDataId`), `lib/report-catalogue.ts` (`month`, `logged`), `components/report-bodies.tsx`, `report-view.tsx` (the month picker) and `reports-home.tsx`;
+  - `src/features/tracking/api/policy.schemas.ts` (`km_report`, `viewed_to`) and `components/tracking-settings.tsx`;
+  - `src/mocks/handlers/reports.ts` and `policy.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -294,5 +310,12 @@ breaking: false
   - the dealer says not won with a reason, never sees who asked, and confirms a win;
   - a changed request tells the dealer to look again;
   - the list filter sends `win_pending=true` and marks the row.
+- **Visits and km:** `visits-km.test.tsx` (new):
+  - a manager gets each person's figures with the sums, a fake-location day and a leaver; a past month has nothing provisional;
+  - a dealer is refused;
+  - an opening is logged with its range, and the view log names it;
+  - the month picker sends the month's first and last day;
+  - the home card asks for nothing and is hidden from a dealer.
+- **`company-settings.test.tsx`:** the "Settings saved" waits allow 3 seconds, as they missed the default 1 second when the whole suite ran under load.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

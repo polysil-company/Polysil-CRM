@@ -17,6 +17,7 @@ import {
   type ReportParams,
 } from "@/features/reports/api/reports.schemas";
 import { REPORTS } from "@/features/reports/lib/report-catalogue";
+import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
 import { isApiError } from "@/lib/api/errors";
 import { formatInrCompact, formatNumber } from "@/lib/format";
 
@@ -110,7 +111,14 @@ const HEADLINES: { readonly [N in ReportName]: (data: ReportData<N>) => Figure }
     value: plural(data.rows.length, "insight", "insights"),
     note: data.rows[0]?.title ?? "Too little happened to say anything",
   }),
+  "visits-km": (data) => ({
+    value: `${formatNumber(Number(data.totals.km), 1)} km`,
+    note: `${plural(data.totals.visits, "visit", "visits")} by ${plural(data.rows.length, "person", "people")}`,
+  }),
 };
+
+/** The reports whose figures the home page asks for; a logged one is opened only on purpose. */
+const PREVIEWED = REPORT_NAMES.filter((name) => REPORTS[name].logged !== true);
 
 /**
  * RPT-002 · Reports home: a card per report the user may open, with its headline over the
@@ -118,7 +126,7 @@ const HEADLINES: { readonly [N in ReportName]: (data: ReportData<N>) => Figure }
  */
 export function ReportsHome(): React.JSX.Element {
   const results = useQueries({
-    queries: REPORT_NAMES.map((name) => reportQueryOptions(name, DEFAULTS)),
+    queries: PREVIEWED.map((name) => reportQueryOptions(name, DEFAULTS)),
   });
   if (results.length > 0 && results.every((result) => forbidden(result.error))) {
     return (
@@ -146,9 +154,15 @@ export function ReportsHome(): React.JSX.Element {
 }
 
 function ReportCard<N extends ReportName>({ name }: { name: N }): React.JSX.Element | null {
-  const query = useQuery(reportQueryOptions(name, DEFAULTS));
   const entry = REPORTS[name];
-  if (forbidden(query.error)) return null;
+  // RPT-007 · Opening the km report is written to the tracking view log (FS-106), so its card
+  // asks for nothing; it shows for staff who may track.
+  const logged = entry.logged === true;
+  const canTrack = useCan("tracking");
+  const staff = useIsStaff();
+  const mayTrack = canTrack && staff;
+  const query = useQuery({ ...reportQueryOptions(name, DEFAULTS), enabled: !logged });
+  if (logged ? !mayTrack : forbidden(query.error)) return null;
   const figure = query.data === undefined ? null : HEADLINES[name](query.data);
   return (
     <li className="flex">
@@ -166,7 +180,11 @@ function ReportCard<N extends ReportName>({ name }: { name: N }): React.JSX.Elem
         </div>
         <p className="text-sm text-muted-foreground">{entry.description}</p>
         <div className="mt-auto flex flex-col gap-0.5">
-          {query.status === "pending" ? (
+          {logged ? (
+            <span className="text-xs text-muted-foreground">
+              Open it to see the figures. Opening it is noted in the tracking view log.
+            </span>
+          ) : query.status === "pending" ? (
             <>
               <Skeleton className="h-7 w-24" />
               <Skeleton className="h-4 w-40" />
