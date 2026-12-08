@@ -53,7 +53,11 @@ import { seedMarketingOrders, seedMaterials, type MockMarketingOrder } from "./d
 import { generateConversations, generateGroups, type MockGroupMember } from "./data/messages";
 import { generateNotifications } from "./data/notifications";
 import { generateOrders } from "./data/orders";
-import { handLeadsToSessionPartners, sessionPartnerRecords } from "./data/partner-scope";
+import {
+  handLeadsToSessionPartners,
+  seedWinRequest,
+  sessionPartnerRecords,
+} from "./data/partner-scope";
 import type { MockPartnerBooks } from "./data/partner-stock";
 import { seedPartners, type MockPartnerRecord } from "./data/partners";
 import { seedPayments, seedSchedules, type MockInstalment } from "./data/payments";
@@ -289,6 +293,7 @@ function createMockDb(): MockDb {
   const warehouses = seedWarehouses();
   const leads = generateLeads();
   handLeadsToSessionPartners(leads);
+  seedWinRequest(leads);
   const customers = deriveCustomers(leads);
   const campaigns = seedCampaigns();
   tagLeadsWithCampaigns(leads, campaigns);

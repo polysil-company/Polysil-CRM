@@ -135,6 +135,13 @@ export function stageChangeError(error: unknown): { message: string; stale: bool
         message: "This lead can't move that way any more. It now shows the latest.",
         stale: true,
       };
+    // LEAD-021 · Staff asked the partner to confirm a win; nothing else moves until they answer.
+    case "win_request_open":
+      return {
+        message:
+          "This lead is waiting for its partner to confirm the win. Withdraw that request first. It now shows the latest.",
+        stale: true,
+      };
     case "quotation_required":
       return {
         message:

@@ -36,6 +36,7 @@ import {
   landText,
   partnerTypeLabel,
 } from "@/features/leads/lib/lead-labels";
+import { isWaitingForPartner } from "@/features/leads/lib/win-request";
 import { LookupName } from "@/features/lookups/components/lookup-name";
 import { formatTerritory } from "@/features/lookups/lib/lookup-labels";
 import { toShareParam } from "@/features/messages/lib/share-attachment";
@@ -61,6 +62,7 @@ import { LeadNoteComposer } from "./lead-note-composer";
 import { LeadStageBadge } from "./lead-stage-badge";
 import { LeadStageMenu } from "./lead-stage-menu";
 import { LeadTimeline, LeadTimelineSkeleton } from "./lead-timeline";
+import { WinRequestBanner } from "./win-request-banner";
 
 /** Stages the backend closes to reassignment (`TERMINAL` in backend/api/domain/leads.py). */
 const CLOSED_STAGES: ReadonlySet<LeadStage> = new Set(["won", "lost", "merged"]);
@@ -191,12 +193,19 @@ function LeadNotices({
           </li>
         ))}
       </ul>
-      <Link
-        href="/leads/duplicates"
-        className="w-fit font-medium text-primary-text underline-offset-4 hover:underline"
-      >
-        Review and merge
-      </Link>
+      {/* LEAD-021 · A lead waiting for its partner to confirm a win can't be merged. */}
+      {isWaitingForPartner(lead) ? (
+        <p className="text-muted-foreground">
+          It can be merged once the partner answers the win request.
+        </p>
+      ) : (
+        <Link
+          href="/leads/duplicates"
+          className="w-fit font-medium text-primary-text underline-offset-4 hover:underline"
+        >
+          Review and merge
+        </Link>
+      )}
     </LeadNotice>
   );
 }
@@ -211,6 +220,8 @@ function LeadDetailView({ lead }: { lead: Lead }): React.JSX.Element {
   const canSeeTasks = useCan("tasks") && staff;
   const whatsappNumber = lead.phone.replace(/\D/g, "");
   const lost = lead.stage === "lost";
+  // LEAD-021 · Waiting for the partner to confirm a win: no delete, lost or merge (FS-105).
+  const waiting = isWaitingForPartner(lead);
 
   return (
     <div className="flex flex-col gap-5">
@@ -277,12 +288,14 @@ function LeadDetailView({ lead }: { lead: Lead }): React.JSX.Element {
               New order
             </Link>
           ) : null}
-          {/* LEAD-011 · Holders of leads.delete only. */}
-          {canDelete ? <LeadDeleteDialog lead={lead} /> : null}
+          {/* LEAD-011 · Holders of leads.delete only; not while a win waits (LEAD-021). */}
+          {canDelete && !waiting ? <LeadDeleteDialog lead={lead} /> : null}
           {/* LEAD-007 · The main action on a lead, for whoever may edit it. */}
           {canEdit ? <LeadStageMenu lead={lead} /> : null}
         </div>
       </div>
+
+      <WinRequestBanner lead={lead} staff={staff} canEdit={canEdit} />
 
       <LeadNotices lead={lead} showDuplicates={staff} />
 

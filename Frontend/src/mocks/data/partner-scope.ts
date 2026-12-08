@@ -4,6 +4,7 @@ import { isPartnerRole, PARTNER_ROLES } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 
 import type { MockPartnerRecord } from "./partners";
+import { MOCK_STAFF } from "./reference";
 import { mockMeFor } from "./sessions";
 
 /**
@@ -52,6 +53,22 @@ export function handLeadsToSessionPartners(leads: LeadWire[]): void {
       };
     }
   }
+}
+
+/**
+ * LEAD-021 · One of the demo dealer's leads waits for the dealer to confirm a win (FS-105), so
+ * the banner, the list marker and the filter can be previewed by staff and by the dealer.
+ */
+export function seedWinRequest(leads: LeadWire[]): void {
+  const partner = mockMeFor("dealer").data.partner;
+  const lead = leads.find(
+    (item) => item.assigned_partner?.id === partner?.id && item.stage === "contacted",
+  );
+  const asker = MOCK_STAFF[1] ?? MOCK_STAFF[0];
+  if (lead === undefined || asker === undefined) return;
+  const at = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().replace("Z", "000+00:00");
+  lead.win_request = { requested_at: at, requested_by: asker, via: "subsidy_application" };
+  lead.win_pending = true;
 }
 
 /**

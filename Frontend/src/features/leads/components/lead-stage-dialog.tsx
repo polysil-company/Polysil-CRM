@@ -29,8 +29,10 @@ import {
 } from "@/features/leads/api/leads.schemas";
 import { LEAD_STAGE_LABELS } from "@/features/leads/lib/lead-labels";
 import { stageChangeError } from "@/features/leads/lib/lead-lifecycle";
+import { winNeedsPartner } from "@/features/leads/lib/win-request";
 import { lookupListQueryOptions } from "@/features/lookups/api/lookups.queries";
 import { LookupSelect } from "@/features/lookups/components/lookup-select";
+import { useIsStaff } from "@/features/session/hooks/use-session";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCloseAfterSuccess } from "@/hooks/use-close-after-success";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
@@ -262,6 +264,9 @@ function MarkWonForm({ lead, onClose }: FormProps): React.JSX.Element {
   // LEAD-015 · Winning a dealership lead answers with its dealer application, shown once.
   const [started, setStarted] = useState<DealerApplicationStart | null>(null);
   const dealership = lead.type === "dealership";
+  // LEAD-021 · Staff marking a partner's lead won ask the partner first (FS-105).
+  const staff = useIsStaff();
+  const askPartner = winNeedsPartner(lead, staff);
 
   const submit = useAsyncAction({
     action: () => {
@@ -281,6 +286,14 @@ function MarkWonForm({ lead, onClose }: FormProps): React.JSX.Element {
     fn: "handleMarkWon",
     dataId: "LEAD-007",
     onSuccess: (won) => {
+      // LEAD-021 · A partner's lead waits for the partner to confirm (FS-105).
+      if (won.winRequest !== null && won.stage !== "won") {
+        toast.success(`Sent to ${won.channelPartner?.name ?? "the partner"} to confirm`, {
+          description: `${lead.customerName} stays ${LEAD_STAGE_LABELS[won.stage]} until they confirm.`,
+        });
+        closeSoon();
+        return;
+      }
       toast.success("Lead won", { description: lead.customerName });
       if (won.dealerApplication === null) {
         closeSoon();
@@ -318,6 +331,11 @@ function MarkWonForm({ lead, onClose }: FormProps): React.JSX.Element {
             ? "A dealership lead needs no quotation. Winning it starts their dealer application, with a link to send them."
             : "The lead needs an accepted quotation. If it has none yet, accept the quotation first."}
         </p>
+        {askPartner && lead.channelPartner !== null ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {lead.channelPartner.name} is asked to confirm first. The lead is won when they do.
+          </p>
+        ) : null}
         <RefusalAlert message={refusal.message} />
       </DialogBody>
       <DialogFooter>

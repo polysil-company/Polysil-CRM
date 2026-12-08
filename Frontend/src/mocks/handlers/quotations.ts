@@ -44,7 +44,7 @@ import { newestFirst } from "@/mocks/data/timeline";
 import { mockDb } from "@/mocks/db";
 
 import { exportTreatment, lutArnOn, withTaxTreatment } from "./export-sample";
-import { MOCK_CREATOR, newMockEvent, recordLeadEvent } from "./lead-events";
+import { MOCK_CREATOR, askPartnerToConfirmWin, newMockEvent, recordLeadEvent } from "./lead-events";
 import {
   chosenListName,
   chosenListRef,
@@ -1663,7 +1663,11 @@ export const quotationHandlers = [
     }
     recordQuotationEvent(quotation, `quotation.${to}`, { from, to, remark: remark ?? null });
     if (to === "accepted") {
-      moveLead(quotation, "won");
+      // LEAD-021 · A partner's lead waits for the partner to confirm (FS-105).
+      const lead = leadOf(quotation);
+      if (lead === undefined || !askPartnerToConfirmWin(lead, "quotation")) {
+        moveLead(quotation, "won");
+      }
     } else if (to === "negotiation" && leadOf(quotation)?.stage === "quoted") {
       moveLead(quotation, "negotiation");
     }

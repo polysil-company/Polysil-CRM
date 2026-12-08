@@ -6,6 +6,7 @@ import {
   CheckmarkBadge01Icon,
   CheckmarkCircle02Icon,
   AlarmClockIcon,
+  Clock01Icon,
   AlertCircleIcon,
   CustomerSupportIcon,
   DiscountTag01Icon,
@@ -81,6 +82,8 @@ const KIND_ICONS: Readonly<Record<NotificationKind, IconGlyph>> = {
   subsidy_closed: CheckmarkCircle02Icon,
   subsidy_cancelled: CancelCircleIcon,
   subsidy_reopened: RefreshIcon,
+  lead_win_requested: Clock01Icon,
+  lead_win_declined: CancelCircleIcon,
 };
 
 /** A kind the backend added before the app knew about it gets the plain bell. */

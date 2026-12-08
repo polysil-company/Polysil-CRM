@@ -197,7 +197,12 @@ describe("[LEAD-007] LeadStageMenu", () => {
 
   it("wins a lead whose quotation was accepted", async () => {
     signInAs("employee");
-    const lead = leadAt("negotiation");
+    // LEAD-021 · A partner's lead would wait for the partner instead.
+    const lead = mockDb.leads.find(
+      (item) =>
+        item.stage === "negotiation" && item.merged_into === null && item.assigned_partner === null,
+    );
+    if (lead === undefined) throw new Error("No negotiation lead without a partner");
     const user = showLead(lead.id);
 
     const menu = await openStageMenu(user);

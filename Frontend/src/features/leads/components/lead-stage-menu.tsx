@@ -26,6 +26,7 @@ import {
   stageMenuFor,
   type StageAction,
 } from "@/features/leads/lib/lead-lifecycle";
+import { isWaitingForPartner } from "@/features/leads/lib/win-request";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { createLogger } from "@/lib/logger";
@@ -42,6 +43,19 @@ export interface LeadStageMenuProps {
 }
 
 /**
+ * LEAD-021 · While the lead waits for its partner to confirm a win, it can be neither won
+ * again nor lost: the backend refuses both (FS-105). The banner offers Withdraw instead.
+ */
+function menuFor(lead: Lead): ReturnType<typeof stageMenuFor> {
+  const menu = stageMenuFor(lead.stage, lead.type);
+  if (!isWaitingForPartner(lead)) return menu;
+  return {
+    actions: menu.actions.filter((action) => action.kind !== "won" && action.kind !== "lost"),
+    hint: menu.hint,
+  };
+}
+
+/**
  * LEAD-007 · "Update stage": the moves the lead's stage allows. Contacting and qualifying
  * happen at once, with a toast; winning, losing and reopening ask first. Steps that happen
  * on a quotation are listed but disabled, so the path forward is never a mystery. A lead
@@ -51,7 +65,7 @@ export function LeadStageMenu({ lead }: LeadStageMenuProps): React.JSX.Element |
   const [dialog, setDialog] = useState<StageDialogKind | null>(null);
   const transition = useTransitionLead();
   const idempotency = useIdempotencyKey();
-  const menu = stageMenuFor(lead.stage, lead.type);
+  const menu = menuFor(lead);
 
   const move = useAsyncAction({
     action: (to: "contacted" | "qualified") => {

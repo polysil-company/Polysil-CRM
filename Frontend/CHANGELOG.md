@@ -11,7 +11,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
-| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` |
+| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
 | 2026-12-03 | [Dashboard charts coloured by meaning, a Schemes and Rewards nudge, and downloads and updates in the Android app](changelog/entries/2026-12-03--feature--RPT-001--dashboard-charts-coloured-by-meaning-a-schemes-and-rewards.md) | `feature` | `RPT-001` `APP-014` `APP-015` `APP-016` `SUBS-002` `CMPL-008` `APP-017` |
 | 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
@@ -159,7 +159,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ### Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
 
-`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
+`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
 
 #### Before
 
@@ -172,6 +172,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **A staff member's manager** was always worked out from their office and role. The backend's FS-099 (#280) lets an admin name one ("Reports to"). Approvals and complaint checks then go to that person and up their chain.
 - **A quotation or order** always priced from the lists that applied; staff couldn't pick one. The backend's FS-098 (#280) lets staff choose one list for every line.
 - **A new partner's deposit** was one amount for dealers and one for distributors, wherever they were. The backend's FS-102 (#280) adds an amount per state.
+- **A partner's lead** was won as soon as staff marked it won, accepted its quotation or started its subsidy application. The backend's FS-105 (#280) makes it wait for the dealer or distributor to confirm.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 #### Now
@@ -305,6 +306,20 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **The mock** checks the map as the backend does, stores codes upper-case, and a new application's deposit reads its state's amount first, then the amount for any other state.
 - **Territories:** a state a deposit map lists reads `code_locked`, so its code can't be edited. Masters → Territories now says "the code numbers its leads or a deposit setting lists it". If the backend refuses a code change for that reason, the dialog says "A deposit setting lists this state: remove it there first, in Company settings." It no longer shows the wrong "another territory has this code".
 
+**A partner confirms a won lead (LEAD-021, FS-105):**
+
+- **Staff marking won** on a dealer's or distributor's lead (not a dealership inquiry) now asks the partner. The Mark as won dialog says "<partner> is asked to confirm first", and the toast says "Sent to <partner> to confirm". The lead keeps its stage.
+- **The lead page** shows a banner while it waits:
+  - staff read "Waiting for <partner> to confirm the win", when, by whom and how (marked won, a quotation accepted, a subsidy application started), with **Withdraw**;
+  - the partner reads "Waiting for you to confirm the win", never who asked, with **Confirm win** and **Not won**, which asks for a reason.
+  - `requested_at` goes back exactly as read. A request that changed meanwhile says "The request has changed" and the page reloads it.
+- **While it waits:** Mark as lost and Delete are hidden, and the duplicates notice says the lead can be merged once the partner answers. The backend's `win_request_open` (lost, delete, a change to a dealership inquiry) and `merge_win_pending` (on the duplicates page) say why in plain words.
+- **The leads list** has an **Awaiting the partner** filter (`win_pending=true`, also on the Excel download), and a waiting lead shows "Awaiting the partner" under its stage.
+- **The timeline** reads `lead.win_requested`, `lead.win_declined` (with the reason), `lead.win_withdrawn` (withdrawn, the partner changed, the partner won it, what it rested on was cancelled) and "confirmed the win" for `lead.stage_changed` with `via: win_confirmation`.
+- **Notifications:** `lead_win_requested` and `lead_win_declined` have their own icons; both open the lead.
+- **After accepting a quotation or starting a subsidy application** the lead is read again, as before, so the banner shows if it now waits.
+- **The mock** asks the partner on all three paths, answers confirm, decline and withdraw with the backend's codes, clears the request when the partner changes, and seeds one of the demo dealer's leads as waiting.
+
 #### Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -352,6 +367,12 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - `src/features/orders/` (`orders.schemas.ts`, `order-builder.tsx`, `order-detail.tsx`, `lib/order-lifecycle.ts`);
   - `src/features/approvals/` (schemas, `approvals-inbox.tsx`, `approval-decision-dialog.tsx`);
   - `src/mocks/handlers/price-list-choice.ts` (new), `quotations.ts`, `orders.ts`, `approvals.ts`, `index.ts`, and `src/mocks/data/products.ts` and `quotations.ts`.
+- **Partner confirms a won lead:**
+  - `src/features/leads/api/` (schemas `win_request`, `win_pending`, `WIN_REQUEST_VIAS`; `answerWinRequest`, `withdrawWinRequest`; `useAnswerWinRequest`, `useWithdrawWinRequest`; the `win_pending` filter);
+  - `lib/win-request.ts` (new), `lib/lead-lifecycle.ts`, `lib/timeline-entries.ts`, `hooks/use-lead-list-params.ts`;
+  - `components/win-request-banner.tsx` (new), `lead-detail.tsx`, `lead-stage-menu.tsx`, `lead-stage-dialog.tsx`, `lead-edit-dialog.tsx`, `duplicate-review.tsx`, `lead-timeline.tsx`, `leads-toolbar.tsx`, `leads-columns.tsx`;
+  - `src/features/notifications/` (the two kinds and their icons);
+  - `src/mocks/handlers/leads.ts`, `lead-events.ts` (`askPartnerToConfirmWin`), `quotations.ts`, `subsidy-applications.ts`, `src/mocks/data/partner-scope.ts` and `src/mocks/db.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 #### Tests
@@ -405,6 +426,15 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - a refused send or submit says why;
   - the builder saves the picked list;
   - the select is hidden from a dealer, and fixed on an order from quotations.
+- **Partner confirms a won lead:** `win-request.test.tsx` (new):
+  - staff marking a partner's lead won ask the partner, and lost is refused while it waits;
+  - `requested_at` goes back exactly; a stale one, a staff answer and a decline with no reason are refused; confirm wins it, and a second answer finds nothing waiting;
+  - `win_pending=true` lists only the waiting lead;
+  - staff see who it waits for, no Delete and no Mark as lost, and withdraw it;
+  - the Mark as won dialog and toast say the partner is asked;
+  - the dealer says not won with a reason, never sees who asked, and confirms a win;
+  - a changed request tells the dealer to look again;
+  - the list filter sends `win_pending=true` and marks the row.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.
 

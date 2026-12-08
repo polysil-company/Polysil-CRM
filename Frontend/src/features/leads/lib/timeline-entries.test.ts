@@ -62,13 +62,21 @@ describe("[LEAD-005] toTimelineEntry", () => {
       to: "lost",
       lostReasonId: "reason-9",
       lostNote: "Bought from a competitor",
+      confirmedByPartner: false,
     });
   });
 
   it("reads a stage the frontend does not know as null rather than dropping the event", () => {
     expect(
       toTimelineEntry(event("lead.stage_changed", { from: 3, to: "archived" }), LEAD_ID),
-    ).toEqual({ type: "stage", from: null, to: null, lostReasonId: null, lostNote: null });
+    ).toEqual({
+      type: "stage",
+      from: null,
+      to: null,
+      lostReasonId: null,
+      lostNote: null,
+      confirmedByPartner: false,
+    });
   });
 
   it("reads a reopening with its note", () => {
@@ -389,5 +397,38 @@ describe("[LEAD-008] assignmentSentence", () => {
         previousOwnerName: null,
       }),
     ).toBe("updated the assignment");
+  });
+});
+
+describe("[LEAD-021] Win request events on the timeline", () => {
+  it("reads a request, a decline with its reason, and how a request ended", () => {
+    expect(toTimelineEntry(event("lead.win_requested", { via: "quotation" }), LEAD_ID)).toEqual({
+      type: "win-requested",
+      via: "quotation",
+    });
+    expect(
+      toTimelineEntry(event("lead.win_declined", { remark: "Bought elsewhere" }), LEAD_ID),
+    ).toEqual({ type: "win-declined", remark: "Bought elsewhere" });
+    expect(
+      toTimelineEntry(event("lead.win_withdrawn", { reason: "partner_changed" }), LEAD_ID),
+    ).toEqual({ type: "win-withdrawn", reason: "partner_changed" });
+    // A reason or path the frontend does not know yet is read as null, never dropped.
+    expect(toTimelineEntry(event("lead.win_withdrawn", { reason: "later" }), LEAD_ID)).toEqual({
+      type: "win-withdrawn",
+      reason: null,
+    });
+    expect(toTimelineEntry(event("lead.win_requested", {}), LEAD_ID)).toEqual({
+      type: "win-requested",
+      via: null,
+    });
+  });
+
+  it("reads the partner's confirmation as a stage change it made", () => {
+    expect(
+      toTimelineEntry(
+        event("lead.stage_changed", { from: "negotiation", to: "won", via: "win_confirmation" }),
+        LEAD_ID,
+      ),
+    ).toMatchObject({ type: "stage", to: "won", confirmedByPartner: true });
   });
 });

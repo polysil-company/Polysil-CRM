@@ -455,6 +455,20 @@ export const DATA_IDS = {
     notes:
       "BE-033, FS-073. On Deleted leads, for people who may delete and edit leads. The owner is kept; the duplicate check runs again.",
   },
+  "LEAD-021": {
+    domain: "LEAD",
+    title:
+      "A partner confirms a won lead — staff ask, the dealer or distributor confirms or says not won",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /leads/{id}/win-confirmation",
+      "DELETE /leads/{id}/win-request",
+      "GET /leads?win_pending=true",
+    ],
+    notes:
+      "FS-105. A partner's lead marked won by staff (stage change, accepted quotation or subsidy application) waits for the partner. Lost, delete and merge wait too.",
+  },
   "RPT-001": {
     domain: "RPT",
     title: "Dashboard overview — KPIs, pipeline, follow-ups, area by system, targets",
