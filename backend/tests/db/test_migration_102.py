@@ -72,7 +72,10 @@ async def run_102(db: AsyncSession, step: str) -> None:
     conn = await db.connection()
     live: dict[str, str] = {}
     for s in sigs:
-        v = (await conn.exec_driver_sql(f"SELECT pg_get_functiondef('{s}'::regprocedure)")).scalar_one()
+        # bound, so the name is looked up each time: a literal regprocedure is fixed at
+        # prepare, and a function dropped and recreated since answers NULL from the cache
+        v = (await conn.exec_driver_sql("SELECT pg_get_functiondef(CAST($1 AS text)::regprocedure)", (s,))).scalar_one()
+        assert v is not None, s
         # after another migration's DDL in the same transaction the driver can hand back bytes
         live[s] = v.decode() if isinstance(v, bytes) else str(v)
     op = _Op(live)

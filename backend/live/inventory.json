@@ -102,6 +102,7 @@
   "/api/v1/reports/lost-leads": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/reports/sales-forecast": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/reports/salesperson-performance": {"query": {}, "public": false, "skip": {}, "forbidden": []},
+  "/api/v1/reports/visits-km": {"query": {}, "public": false, "skip": {"production": "writes tracking_view_log rows (api/services/reports.py visits_km)"}, "forbidden": []},
   "/api/v1/reports/territory-performance": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/reward-rules": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/reward-rules/export": {"query": {}, "public": false, "skip": {"production": "drains the whole list (FS-081); the list itself is checked"}, "forbidden": []},

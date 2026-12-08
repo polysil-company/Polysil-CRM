@@ -37,6 +37,13 @@ _READ = (f"(({_SCOPE} = 'own' AND user_id = {_ME})\n"
          f"  OR ({_SCOPE} = 'global'))")
 _IST_DAY = "(recorded_at AT TIME ZONE 'Asia/Kolkata')::date"
 
+# read by tests/db/migration_grants.py: the policy-drift and grant-table tests
+GRANTS: dict[str, str] = {"tracking_day": "SELECT"}
+HAND_POLICIES: list[tuple[str, str]] = [
+    ("tracking_day", f"CREATE POLICY tracking_day_sel ON tracking_day FOR SELECT USING (\n  {_READ}\n)"),
+    ("tracking_day", f"CREATE POLICY tracking_day_res_perm ON tracking_day AS RESTRICTIVE FOR SELECT USING (\n  {_VIEW}\n)"),
+]
+
 TABLES = [
     """CREATE TABLE tracking_day (
     user_id uuid NOT NULL REFERENCES app_user(id),
@@ -59,9 +66,8 @@ TABLES = [
 )""",
     "ALTER TABLE tracking_day ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE tracking_day_dirty ENABLE ROW LEVEL SECURITY",
-    "GRANT SELECT ON tracking_day TO app_role",
-    f"CREATE POLICY tracking_day_sel ON tracking_day FOR SELECT USING (\n  {_READ}\n)",
-    f"CREATE POLICY tracking_day_res_perm ON tracking_day AS RESTRICTIVE FOR SELECT USING (\n  {_VIEW}\n)",
+    *(f"GRANT {verbs} ON {t} TO app_role" for t, verbs in GRANTS.items()),
+    *(stmt for _t, stmt in HAND_POLICIES),
     consumer_floor.policy_sql("tracking_day"),
     consumer_floor.policy_sql("tracking_day_dirty"),
 ]

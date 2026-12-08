@@ -47,7 +47,7 @@ _MODULE_NAMES = ("005_authorization", "006_leads", "007_administration",
                  "074_import_batch", "077_gst_choice_and_freight",
                  "078_partner_application_deposit", "088_held_districts",
                  "089_document_charges", "093_partner_stock_invoices", "097_website_farmer_sign_in",
-                 "098_website_content", "099_price_list_choice")
+                 "098_website_content", "099_price_list_choice", "104_tracking_day_km")
 
 _NAME = re.compile(r"CREATE POLICY (\w+)")
 

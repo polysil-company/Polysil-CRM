@@ -65,7 +65,11 @@ async def test_a_sent_quotation_cannot_change_its_choice(db: AsyncSession, ids: 
     allow-list)."""
     lead = await _lead(db, ids)
     q = await _quotation(db, ids, lead, status="sent")
-    other = (await db.execute(text("SELECT id FROM price_list LIMIT 1"))).scalar_one()
+    # CI starts empty: a list of its own, in a window nothing else uses
+    other = (await db.execute(text(
+        "INSERT INTO price_list (name, channel_tier, status, effective_from, effective_to, is_provisional) "
+        "VALUES ('t099 ' || gen_random_uuid(), 'farmer', 'draft', DATE '2018-01-01', DATE '2018-02-01', true) "
+        "RETURNING id"))).scalar_one()
     async with db.begin_nested() as sp:
         with pytest.raises(DBAPIError) as err:
             await db.execute(text("UPDATE quotation SET chosen_price_list_id = CAST(:l AS uuid) "

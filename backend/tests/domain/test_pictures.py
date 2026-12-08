@@ -90,3 +90,19 @@ def test_a_cut_off_jpeg_raises() -> None:
     Image.new("RGB", (2000, 1500), (10, 200, 10)).save(out, format="JPEG")
     with pytest.raises(ValueError):
         thumbnail(out.getvalue()[:3000])
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_a_cut_off_picture_raises_even_when_pillow_loads_truncated_files(
+        fmt: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """WeasyPrint sets ImageFile.LOAD_TRUNCATED_IMAGES on import, in the API process
+    too; the check must not depend on it (FS-100 EC-4, found by CI)."""
+    from PIL import ImageFile
+    monkeypatch.setattr(ImageFile, "LOAD_TRUNCATED_IMAGES", True)
+    out = io.BytesIO()
+    Image.effect_noise((800, 600), 64).convert("RGB").save(out, format=fmt)
+    whole = out.getvalue()
+    assert thumbnail(whole), "the whole file still works"
+    with pytest.raises(ValueError):
+        thumbnail(whole[: len(whole) // 2])
+

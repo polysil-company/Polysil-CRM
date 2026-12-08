@@ -70,7 +70,10 @@ async def _live(db: AsyncSession) -> dict[str, str]:
     conn = await db.connection()
     out: dict[str, str] = {}
     for sig, _pairs in m.PATCHES:
-        v = (await conn.exec_driver_sql(f"SELECT pg_get_functiondef('{sig}'::regprocedure)")).scalar_one()
+        # bound, so the name is looked up each time: a literal regprocedure is fixed at
+        # prepare, and a function dropped and recreated since answers NULL from the cache
+        v = (await conn.exec_driver_sql("SELECT pg_get_functiondef(CAST($1 AS text)::regprocedure)", (sig,))).scalar_one()
+        assert v is not None, sig
         out[sig] = (v.decode() if isinstance(v, bytes) else str(v)).replace("\r\n", "\n")
     v = (await conn.exec_driver_sql(TRIGGER_SQL)).scalar_one()
     out["trigger"] = v.decode() if isinstance(v, bytes) else str(v)

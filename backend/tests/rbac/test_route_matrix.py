@@ -197,6 +197,7 @@ REPORT_NEEDS: dict[str, tuple[str, ...]] = {
     "follow-ups": ("tasks",), "dealer-performance": ("sales_orders", "partners"),
     "campaign-performance": ("leads",), "territory-performance": ("leads",),
     "complaints": ("complaints",), "sales-forecast": ("leads",), "insights": ("leads",),
+    "visits-km": ("tracking",),
 }
 
 

@@ -179,7 +179,7 @@ async def test_a_real_pdf_renders_for_a_draft(
     draft = await endpoints._create(client, ho, endpoints._direct(shop))
     r = await _pdf(client, ho, draft["id"])
     assert r.status_code == 200, r.text
-    assert r.json()["data"]["filename"].endswith("-draft.pdf")
+    assert r.json()["data"]["filename"] == f"order-draft-{draft['id'].replace('-', '')[:8]}.pdf"
     body, ctype = next(iter(store.files.values()))
     assert ctype == "application/pdf" and body.startswith(b"%PDF")
 

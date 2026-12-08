@@ -27,12 +27,30 @@ def _eight_bit(frame: Image.Image) -> Image.Image:
     return frame
 
 
+def _complete(data: bytes) -> bool:
+    """Whether the file reaches its own end marker. Pillow's own truncation check
+    is a process-wide switch, and WeasyPrint turns it off when it is imported, so a
+    cut-off JPEG would decode with a grey band in any process that renders PDFs
+    (FS-100 EC-4, found by CI). Read the end ourselves for the three accepted types."""
+    if data[:2] == b"\xff\xd8":                     # JPEG: an EOI after the last scan
+        sos = data.rfind(b"\xff\xda")
+        return sos != -1 and data.rfind(b"\xff\xd9") > sos
+    if data[:8] == b"\x89PNG\r\n\x1a\n":            # PNG: IEND and its CRC
+        end = data.rfind(b"IEND")
+        return end != -1 and end + 8 <= len(data)
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":  # WebP: the RIFF size
+        return int.from_bytes(data[4:8], "little") + 8 <= len(data)
+    return True
+
+
 def thumbnail(data: bytes, side: int = THUMB_SIDE) -> bytes:
     """The picture turned upright (EXIF), its first frame only, fitted within
     `side` x `side` without enlarging, as WebP. Transparency is kept, a PNG's
     tRNS colour included; CMYK, palette and 16-bit pictures become 8-bit RGB or
     RGBA. Raises ValueError for bytes Pillow cannot decode, a cut-off file
     included."""
+    if not _complete(data):
+        raise ValueError("the picture is cut off")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
