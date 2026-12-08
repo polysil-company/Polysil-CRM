@@ -110,11 +110,18 @@ test.describe("[AUTH-001] Mobile sign-in", () => {
 });
 
 test.describe("[APP-001] App shell", () => {
-  test("sends the root URL to the dashboard once signed in", async ({ page }) => {
+  // SITE-001 · `/` is the public website for everyone; staff find their way back from My page.
+  test("opens the website at the root URL, with the way back to the main app", async ({ page }) => {
     await signIn(page);
     await page.goto("/");
 
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/:\d+\/$/);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: "My account" }).click();
+    // Each is a route of its own, which a first visit can take a while to load.
+    await expect(page).toHaveURL(/\/portal$/, { timeout: 15_000 });
+    await page.getByRole("link", { name: "Go to the main app" }).click();
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
   });
 
   test("opens and closes the command menu from the keyboard", async ({ page, isMobile }) => {

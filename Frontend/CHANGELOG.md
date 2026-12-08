@@ -569,6 +569,7 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - `src/app/(app)/public-website/page.tsx` — the admin tab's route.
 - `src/app/robots.ts`, `src/app/sitemap.ts` — search engines.
 - `src/app/page.tsx` — removed: `/` is the front page.
+- `e2e/smoke.spec.ts` — the root URL test follows the website.
 - `src/app/fonts.ts` — Archivo, the website's display face.
 - `src/components/layout/website-shell.tsx` — new: the website's header, menus and footer; replaces `portal-shell.tsx` (removed).
 - `src/components/layout/navigation.ts` — **Public website** under Admin.
@@ -617,6 +618,7 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - `src/features/website/lib/site-links.test.ts`, `member-items.test.ts` — links and ordering.
 - `src/features/session/api/session.schemas.test.ts` — `[SITE-003]`: an empty name.
 - `src/lib/auth/redirects.test.ts` — `[SITE-002]`: `/` is open; member pages sign in on the website, keeping `next`.
+- `e2e/smoke.spec.ts` — `[APP-001]`: a signed-in staff member opening `/` gets the website, then **My account** and **Go to the main app** lead to the dashboard (it used to expect `/` to send them to the dashboard).
 - `src/features/portal/components/portal.test.tsx` — staff on My page see the farmers' view and the way back.
 - Stories: `Website/Blocks` (headings, picture shapes, divider, contact), and the seven new ones above, all rendered in Chromium with the accessibility check (`vitest --project storybook`: 25 passed).
 - **By hand, 8 Dec:** the twelve screens listed under Now, on a 360 px phone and a 1440 px desktop, light and dark, on the mock backend (screenshots linked from `Docs/Tested-Features.md`). No screen scrolls sideways.
