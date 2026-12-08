@@ -225,6 +225,14 @@ const dealerRowSchema = z
     received: decimal.nullable(),
     balance: decimal.nullable(),
     complaints: count.nullable(),
+    /**
+     * RPT-002 · FS-103: the dealer's rating today, as on its card — not windowed, not filtered.
+     * Null when the reader can't see ratings or no order counts yet.
+     */
+    rating: decimal.nullish(),
+    feedback_average: decimal.nullish(),
+    /** `0` is a real 0; null is "not for you". */
+    feedback_count: count.nullish(),
   })
   .transform((wire) => ({
     partner: wire.partner,
@@ -235,6 +243,9 @@ const dealerRowSchema = z
     received: wire.received,
     balance: wire.balance,
     complaints: wire.complaints,
+    rating: wire.rating ?? null,
+    feedbackAverage: wire.feedback_average ?? null,
+    feedbackCount: wire.feedback_count ?? null,
   }));
 
 const dealerTotalsSchema = z

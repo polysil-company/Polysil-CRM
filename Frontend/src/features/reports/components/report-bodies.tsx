@@ -375,6 +375,11 @@ function FollowUpsReport({ params }: { params: ReportParams }): React.JSX.Elemen
 
 // ── dealer performance ──────────────────────────────────────────────────────────
 
+/** A decimal string to a fixed number of places, or blank when the backend sends null. */
+function blankable(value: string | null, decimals: number): string {
+  return value === null ? "" : formatNumber(Number(value), decimals);
+}
+
 function DealerReport({ params }: { params: ReportParams }): React.JSX.Element {
   return (
     <ReportFrame
@@ -442,10 +447,32 @@ function DealerReport({ params }: { params: ReportParams }): React.JSX.Element {
                 cell: (row) => countCell(row.complaints),
                 wide: true,
               },
+              // RPT-002 · FS-103: blank when null — no rating yet, or not for this reader.
+              {
+                id: "rating",
+                header: "Rating (today)",
+                cell: (row) => blankable(row.rating, 1),
+              },
+              {
+                id: "feedback-average",
+                header: "Feedback avg",
+                cell: (row) => blankable(row.feedbackAverage, 2),
+                wide: true,
+              },
+              {
+                id: "feedback-count",
+                header: "Feedback count",
+                cell: (row) => (row.feedbackCount === null ? "" : formatNumber(row.feedbackCount)),
+                wide: true,
+              },
             ]}
           />
           <p className="text-xs text-muted-foreground">
             Received and balance are all time, not just this window.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Rating as of today: commercial and industrial orders in the last 365 days, in all
+            territories.
           </p>
         </div>
       )}

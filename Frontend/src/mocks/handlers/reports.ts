@@ -21,6 +21,7 @@ import { mockTerritoryLineage } from "@/mocks/data/territories";
 import { MOCK_ROLES } from "@/mocks/data/users";
 import { mockDb } from "@/mocks/db";
 
+import { dealerRatingOf } from "./ratings";
 import { applyScenario } from "./scenario";
 import { errorResponse, mockWorkbook } from "./shared";
 import { mockApplications } from "./subsidy-applications";
@@ -449,6 +450,21 @@ function followUps(
   };
 }
 
+/** RPT-002 · The dealer card's rating and feedback, or nulls for a reader without payments. */
+function ratingColumns(partnerId: string): {
+  rating: string | null;
+  feedback_average: string | null;
+  feedback_count: number | null;
+} {
+  if (!seesUnlisted()) return { rating: null, feedback_average: null, feedback_count: null };
+  const card = dealerRatingOf(partnerId);
+  return {
+    rating: card.rating,
+    feedback_average: card.feedback.average,
+    feedback_count: card.feedback.count,
+  };
+}
+
 function dealerPerformance(filters: Filters): ReportWire<"dealer-performance"> {
   const dealers = new Map<string, { name: string; orders: OrderWire[] }>();
   for (const order of sales(filters, false)) {
@@ -486,6 +502,8 @@ function dealerPerformance(filters: Filters): ReportWire<"dealer-performance"> {
         complaints: has("complaints")
           ? mockDb.complaints.filter((complaint) => complaint.partner?.id === id).length
           : null,
+        // RPT-002 · FS-103: the card's figures, for those who may see payments.
+        ...ratingColumns(id),
       };
     })
     .sort((left, right) => Number(right.order_value) - Number(left.order_value));
