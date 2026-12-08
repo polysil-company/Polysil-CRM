@@ -4,8 +4,18 @@
 {$APP_DOMAIN} {
 	encode zstd gzip
 
-	request_body /api/v1/* {
+	# FS-097: website media up to 20 MB. request_body does not end the route, so two
+	# rules on one path both apply and the smaller wins: the general rule leaves the
+	# media path out
+	@api_body {
+		path /api/v1/*
+		not path /api/v1/website/media*
+	}
+	request_body @api_body {
 		max_size 12MB
+	}
+	request_body /api/v1/website/media* {
+		max_size 22MB
 	}
 
 	handle /api/v1/* {

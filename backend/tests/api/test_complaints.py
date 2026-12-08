@@ -415,7 +415,8 @@ class _Counting:
     def put(self, key: str, data: bytes, content_type: str) -> None:
         self.puts += 1
 
-    def presign_get(self, key: str, *, filename: str, disposition: str = "inline") -> tuple[str, dt.datetime]:
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = dt.timedelta(minutes=10)) -> tuple[str, dt.datetime]:
         return f"https://files.test/{key}?{disposition}", dt.datetime.now(tz=dt.UTC)
 
 

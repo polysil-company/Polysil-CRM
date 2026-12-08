@@ -589,6 +589,7 @@ Three rules per report: the aggregate keeps its scope dimensions, `REVOKE` on th
 | targets | V:own | V:org C | V:org C | V:org C | V:global C | V:global C |
 | partner_stock | V:org | V:org | V:org | V:org | V:global | V:global |
 | partner_invoices | V:org | V:org | V:org | V:org | V:global | V:global |
+| website | | | | | V:global CEAD | |
 
 *V = view · C = create · E = edit · A = approve · D = delete*
 
@@ -665,7 +666,7 @@ Scope is `partner_subtree` throughout, served by the partner permissive branch (
 
 `tests/db/test_matrix_005.py` enumerates the cells from this file, through `api/domain/authz.py:parse_matrix()`, the same parser that seeds `role_permission`. Never hand-edited; a cell changed here changes the seed and the assertions together.
 
-**16 roles × 24 modules × 5 actions = 1,920 assertions** (ISS-031: an earlier count of 18 modules and 1,440 missed `campaigns` and `stock`; FS-021 added `tracking`, FS-025 `targets`, FS-092 `partner_stock` and `partner_invoices`), and the negatives matter more than the positives:
+**16 roles × 25 modules × 5 actions = 2,000 assertions** (ISS-031: an earlier count of 18 modules and 1,440 missed `campaigns` and `stock`; FS-021 added `tracking`, FS-025 `targets`, FS-092 `partner_stock` and `partner_invoices`, FS-097 `website`), and the negatives matter more than the positives:
 
 | Class | Assertion |
 |---|---|

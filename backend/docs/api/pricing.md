@@ -367,6 +367,45 @@ list: a product taxed at 12 % shows 12 %, and leaving it there is not a choice.
 
 ---
 
+## `GET /api/v1/pricing/price-list-choices`
+
+**Price List Choices**
+
+The lists a quotation or order may be priced from (FS-098). Fill the "Price
+list" select with "Automatic" first, then these.
+
+Published, switched-on lists in force on `as_of`, for the delivery state or every
+state, and the document's tier or every tier. The document's own sale type comes
+first (`matches_sale_type`), then general lists, then lists of another type,
+which price the document with the warning `price_list_other_sale_type`. A
+subsidised document is offered subsidy and general lists only. An export is
+priced from the seller's state, so pass its `seller_gstin_id`.
+
+**Only staff choose.** A dealer, distributor or farmer gets an empty list: hide
+the select. Reload it when the place of supply, the partner, the date or the type
+changes.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `place_of_supply_territory_id` | query | string | yes | Where the goods go; resolved up to its state. |
+| `partner_id` | query | string \| null |  | The document's partner, which decides the tier. Omit for a direct sale. |
+| `as_of` | query | date \| null |  | The document's price date. Today in India by default. |
+| `sales_type` | query | `commercial` \| `industrial` \| `subsidised` \| `export` \| `sample` \| `marketing` \| `marketing_material` \| `replacement` \| null |  | The quotation's sale type or the order's type. |
+| `seller_gstin_id` | query | string \| null |  | An export only: its registration, whose state prices it. Omit for the default. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_list_PriceListChoice__` | Successful Response |
+| `403` | `ErrorResponse` | No pricing.view. |
+| `404` | `ErrorResponse` | An export: no seller registration in force. |
+| `422` | `ErrorResponse` | A field failed a rule; `fields` names it. |
+
+---
+
 ## `POST /api/v1/pricing/quote-lines`
 
 **Quote Lines**
@@ -428,6 +467,7 @@ name the charge's field: `charge_not_allowed`, `charge_without_lines`,
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `tax_treatment` | `domestic` \| `export_lut` \| `export_igst` |  | An export document's stored treatment, so the preview shows the tax it will store: export_lut prices every line at 0 % IGST, export_igst at its slab, and neither is ever intra-state. Default `domestic`. |
 | `sales_type` | `commercial` \| `industrial` \| `subsidised` \| `export` \| `sample` \| `marketing` \| `marketing_material` \| `replacement` \| null |  | The quotation's sale type or the order's type, so the preview prices from the same lists the save will. commercial, industrial and subsidised use their own lists first; every other value, and null, use general lists only (FS-061). A GST choice and freight need commercial or industrial. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone, as the document will. Null or omitted is the automatic resolution. Pick it from GET /pricing/price-list-choices. A product the list lacks is 422 product_not_priced; a list that does not apply is 422 price_list_not_applicable on this field. |
 | `freight` | FreightIn \| null |  | FS-069: optional freight. |
 | `installation` | FreightIn \| null |  | FS-088: optional installation charges. |
 | `fittings` | FreightIn \| null |  | FS-088: optional fittings material charges. |
@@ -468,6 +508,12 @@ name the charge's field: `charge_not_allowed`, `charge_without_lines`,
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `data` | QuoteLinesResponse | yes |  |
+
+**`Envelope_list_PriceListChoice__`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PriceListChoice[] | yes |  |
 
 **`ErrorBody`**
 
@@ -542,6 +588,21 @@ name the charge's field: `charge_not_allowed`, `charge_without_lines`,
 | `item_count` | integer | yes |  |
 | `unpriced_count` | integer | yes | Active products this list holds no rate for. They fall through to a less specific list, or the line is refused. |
 | `sales_type` | `commercial` \| `industrial` \| `subsidised` \| null |  | The sale type this list prices: commercial, industrial or subsidised. Null is a general list, used for every sale type. A list for the document's sale type outranks every general list (FS-061). |
+
+**`PriceListChoice`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `name` | string | yes |  |
+| `sales_type` | `commercial` \| `industrial` \| `subsidised` \| null | yes | commercial, industrial or subsidised; null is a general list. |
+| `state_territory` | StateRef \| null | yes | Null applies to every state. |
+| `channel_tier` | `distributor` \| `dealer` \| `sub_dealer` \| `farmer` \| null | yes | Null applies to every tier. |
+| `effective_from` | date | yes |  |
+| `effective_to` | date \| null | yes | Exclusive. Null while open-ended. |
+| `item_count` | integer | yes | Products the list prices. |
+| `is_provisional` | boolean | yes |  |
+| `matches_sale_type` | boolean | yes | The list is of the sale type the document resolves to (a commercial list for a sample or a replacement). False for a general list and for a list of another type, which warns price_list_other_sale_type. |
 
 **`PriceListCreate`**
 
@@ -671,6 +732,7 @@ name the charge's field: `charge_not_allowed`, `charge_without_lines`,
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `tax_treatment` | `domestic` \| `export_lut` \| `export_igst` |  | An export document's stored treatment, so the preview shows the tax it will store: export_lut prices every line at 0 % IGST, export_igst at its slab, and neither is ever intra-state. Default `domestic`. |
 | `sales_type` | `commercial` \| `industrial` \| `subsidised` \| `export` \| `sample` \| `marketing` \| `marketing_material` \| `replacement` \| null |  | The quotation's sale type or the order's type, so the preview prices from the same lists the save will. commercial, industrial and subsidised use their own lists first; every other value, and null, use general lists only (FS-061). A GST choice and freight need commercial or industrial. |
+| `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone, as the document will. Null or omitted is the automatic resolution. Pick it from GET /pricing/price-list-choices. A product the list lacks is 422 product_not_priced; a list that does not apply is 422 price_list_not_applicable on this field. |
 | `freight` | FreightIn \| null |  | FS-069: optional freight. |
 | `installation` | FreightIn \| null |  | FS-088: optional installation charges. |
 | `fittings` | FreightIn \| null |  | FS-088: optional fittings material charges. |

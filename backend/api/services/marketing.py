@@ -6,21 +6,38 @@ never commit."""
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 
+import structlog
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.predicate import Caller
-from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
+from api.config import get_settings
+from api.domain import complaints as files
+from api.domain import pictures
+from api.domain import website as picture_rules
+from api.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceUnavailableError,
+    ValidationFailed,
+)
 from api.schemas import marketing as sch
 from api.schemas.leads import PageMeta
 from api.services.clock import today_ist
 from api.services.leads import _covering_org_unit, _decode_cursor, _encode_cursor
 from api.services.orders import _pg_text, _sqlstate
+from api.storage import Storage, get_storage
+
+log = structlog.get_logger()
 
 _LIMIT = 100
 _ACTIONS = ("approve", "reject", "cancel", "dispatch")
@@ -66,18 +83,68 @@ SELECT m.*, m.code::text AS code_text, p.price, p.company_share_pct, coalesce(p.
        AND daterange(p.effective_from, p.effective_to, '[)') @> CAST(:today AS date)"""
 
 
-def _mat(r: Any) -> sch.Material:
+PICTURE_TTL = timedelta(hours=1)
+# FS-100 rule 9: a 40 MP PNG decodes to a few hundred MB, so one at a time per process
+_THUMB_GATE = asyncio.Semaphore(1)
+
+
+class _Links:
+    """FS-100 rule 6: one storage client per read, links signed only for items with
+    a picture. A store that cannot sign gives nulls for the item, never an error,
+    and one warning per read (EC-1)."""
+
+    def __init__(self) -> None:
+        self._storage: Storage | None = None
+        self._ready = False
+        self._warned = False
+
+    def _warn(self, reason: str) -> None:
+        if not self._warned:
+            self._warned = True
+            log.warning("marketing.picture_links_unavailable", reason=reason)
+
+    def __call__(self, r: Any) -> tuple[str | None, str | None, str | None]:
+        if r.image_key is None:
+            return None, None, None
+        if not self._ready:
+            self._ready = True
+            try:
+                s = get_storage(get_settings())
+                self._storage = None if s.name == "unconfigured" else s
+            except Exception as exc:  # a missing client library or a bad setting
+                self._warn(type(exc).__name__)
+        if self._storage is None:
+            self._warn("storage not configured")
+            return None, None, None
+        ext = r.image_key.rsplit(".", 1)[-1]
+        try:
+            # EC-9: the code is ASCII by its CHECK; a name may not be
+            full, a = self._storage.presign_get(r.image_key, filename=f"{r.code_text}.{ext}", ttl=PICTURE_TTL)
+            thumb, b = self._storage.presign_get(r.image_thumb_key, filename=f"{r.code_text}-400.webp",
+                                                 ttl=PICTURE_TTL)
+        except Exception as exc:  # botocore raises its own types
+            self._warn(type(exc).__name__)
+            return None, None, None
+        return full, thumb, min(a, b).isoformat()
+
+
+def _mat(r: Any, links: _Links) -> sch.Material:
+    full, thumb, expires = links(r)
     return sch.Material(id=str(r.id), code=r.code_text, name=r.name, description=r.description, unit=r.unit,
                         price=_m(r.price) if r.price is not None else None,
                         company_share_pct=_pct(r.company_share_pct) if r.company_share_pct is not None else None,
-                        is_active=r.is_active, is_provisional=bool(r.prov))
+                        is_active=r.is_active, is_provisional=bool(r.prov),
+                        image_url=full, image_thumb_url=thumb, image_expires_at=expires,
+                        image_updated_at=(r.image_updated_at.isoformat()
+                                          if full is not None and r.image_updated_at else None))
 
 
 async def list_materials(db: AsyncSession, active: bool | None) -> list[sch.Material]:
     where = "" if active is None else " WHERE m.is_active = :a"
     rows = (await db.execute(text(_MAT_SELECT + where + " ORDER BY m.name"),
                              {"today": today_ist(), "a": active})).all()
-    return [_mat(r) for r in rows]
+    links = _Links()
+    return [_mat(r, links) for r in rows]
 
 
 async def get_material(db: AsyncSession, material_id: str) -> sch.Material:
@@ -85,7 +152,76 @@ async def get_material(db: AsyncSession, material_id: str) -> sch.Material:
                           {"today": today_ist(), "i": material_id})).one_or_none()
     if r is None:
         raise NotFoundError("No such item.")
-    return _mat(r)
+    return _mat(r, _Links())
+
+
+# ── the picture (FS-100) ─────────────────────────────────────────────────────
+
+def _not_a_picture(why: str) -> ValidationFailed:
+    return ValidationFailed(why, code="attachment_type", fields={"file": why})
+
+
+async def _writable(db: AsyncSession, caller: Caller, material_id: str) -> str | None:
+    """The item's current picture hash, or 404. A partner user never changes the
+    catalogue (the UPDATE policy refuses them too; plan review 2)."""
+    if caller.partner_id is not None:
+        raise NotFoundError("No such item.")
+    row = (await db.execute(text("SELECT image_sha256 FROM marketing_material WHERE id = CAST(:i AS uuid)"),
+                            {"i": material_id})).one_or_none()
+    if row is None:
+        raise NotFoundError("No such item.")
+    return row.image_sha256  # type: ignore[no-any-return]
+
+
+async def set_image(db: AsyncSession, caller: Caller, material_id: str, data: bytes,
+                    storage: Storage) -> sch.Material:
+    """FS-100 rule 3: visible, then checked and thumbnailed, then stored, then one
+    UPDATE. Nothing reaches the row unless every step worked."""
+    current = await _writable(db, caller, material_id)
+    sniffed = files.sniff(data[:16])
+    if sniffed is None or sniffed.content_type not in picture_rules.IMAGE_TYPES:
+        raise _not_a_picture("JPEG, PNG or WebP.")
+    pic = picture_rules.picture(data)
+    if pic is None or pic.content_type != sniffed.content_type:
+        raise _not_a_picture("A picture we cannot read, or over 40 megapixels.")
+    sha = hashlib.sha256(data).hexdigest()
+    if sha == current:  # the same file again: nothing to store or change
+        return await get_material(db, material_id)
+    async with _THUMB_GATE:
+        try:
+            thumb = await asyncio.to_thread(pictures.thumbnail, data)
+        except ValueError as exc:  # EC-4: the header read, the body did not
+            raise _not_a_picture("A picture we cannot read; it may be cut off.") from exc
+    key = f"marketing/{sha[:2]}/{sha}.{sniffed.extension}"
+    thumb_key = f"marketing/{sha[:2]}/{sha}-400.{pictures.THUMB_EXTENSION}"
+    try:
+        await asyncio.gather(asyncio.to_thread(storage.put, key, data, sniffed.content_type),
+                             asyncio.to_thread(storage.put, thumb_key, thumb, pictures.THUMB_TYPE))
+    except Exception as exc:  # the unconfigured adapter's RuntimeError and every network error
+        log.warning("marketing.storage_unavailable", error=type(exc).__name__)
+        raise ServiceUnavailableError("Pictures cannot be stored right now; try again later.",
+                                      code="storage_unavailable") from exc
+    done = (await db.execute(text(
+        "UPDATE marketing_material SET image_key = :k, image_thumb_key = :t, image_content_type = :ct, "
+        "image_sha256 = :s, image_updated_at = now(), updated_by = CAST(:me AS uuid) "
+        "WHERE id = CAST(:i AS uuid) RETURNING id"),
+        {"k": key, "t": thumb_key, "ct": sniffed.content_type, "s": sha, "me": caller.user_id,
+         "i": material_id})).scalar_one_or_none()
+    if done is None:
+        raise NotFoundError("No such item.")
+    return await get_material(db, material_id)
+
+
+async def clear_image(db: AsyncSession, caller: Caller, material_id: str) -> None:
+    """FS-100 rule 5: the columns only; the objects stay (GAP-638)."""
+    await _writable(db, caller, material_id)
+    done = (await db.execute(text(
+        "UPDATE marketing_material SET image_key = NULL, image_thumb_key = NULL, image_content_type = NULL, "
+        "image_sha256 = NULL, image_updated_at = NULL, updated_by = CAST(:me AS uuid) "
+        "WHERE id = CAST(:i AS uuid) RETURNING id"),
+        {"me": caller.user_id, "i": material_id})).scalar_one_or_none()
+    if done is None:
+        raise NotFoundError("No such item.")
 
 
 async def create_material(db: AsyncSession, caller: Caller, body: sch.MaterialCreate) -> sch.Material:

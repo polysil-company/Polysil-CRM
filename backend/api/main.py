@@ -28,8 +28,8 @@ from api.errors import (
     validation_error_handler,
 )
 from api.redact import install_access_log_filter, redact_path
-from api.routers import assistant as assistant_routes
 from api.routers import (
+    app_release,
     auth,
     commission,
     complaints,
@@ -63,6 +63,7 @@ from api.routers import (
     tracking,
     users,
 )
+from api.routers import assistant as assistant_routes
 from api.routers import campaigns as campaign_routes
 from api.routers import customers as customer_routes
 from api.routers import dealer_applications as dealer_app_routes
@@ -72,6 +73,7 @@ from api.routers import imports as import_routes
 from api.routers import portal as portal_routes
 from api.routers import settings as settings_routes
 from api.routers import warranty as warranty_routes
+from api.routers import website as website_routes
 from api.upload_limit import BodyTooLarge, UploadLimit, body_too_large_handler
 
 log = structlog.get_logger()
@@ -281,6 +283,7 @@ def create_app() -> FastAPI:
     app.include_router(settings_routes.router, prefix=API_PREFIX)
     app.include_router(holiday_routes.router, prefix=API_PREFIX)
     app.include_router(campaign_routes.router, prefix=API_PREFIX)
+    app.include_router(website_routes.router, prefix=API_PREFIX)
     app.include_router(warranty_routes.terms, prefix=API_PREFIX)
     app.include_router(warranty_routes.orders, prefix=API_PREFIX)
     app.include_router(document_routes.router, prefix=API_PREFIX)
@@ -301,6 +304,8 @@ def create_app() -> FastAPI:
     # out of the schema so the docs show one path.
     app.include_router(public.router, prefix=API_PREFIX)
     app.include_router(public.router, include_in_schema=False)
+    # FS-101: the Android update check, no session
+    app.include_router(app_release.router, prefix=API_PREFIX)
 
     return app
 

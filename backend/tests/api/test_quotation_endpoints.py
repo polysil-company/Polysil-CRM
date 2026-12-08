@@ -666,7 +666,8 @@ async def test_the_public_link_shows_no_party_data_and_records_the_view_on_the_p
 class _StorageDown:
     """R2 unconfigured, as on staging before the bucket exists."""
 
-    def presign_get(self, key: str, *, filename: str) -> tuple[str, dt.datetime]:
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = dt.timedelta(minutes=10)) -> tuple[str, dt.datetime]:
         raise RuntimeError("R2 is not configured (r2_endpoint, r2_bucket, r2_access_key_id, "
                            "r2_secret_access_key); local disk is not allowed")
 

@@ -25,6 +25,11 @@ polysil-test.pranayx.tech {
 		max_size 12MB
 	}
 
+	# FS-097: website pictures and files, up to 20 MB plus framing
+	request_body /api/v1/website/media* {
+		max_size 22MB
+	}
+
 	# FS-009: the same belt on subsidy documents
 	request_body /api/v1/subsidy-applications/* {
 		max_size 12MB

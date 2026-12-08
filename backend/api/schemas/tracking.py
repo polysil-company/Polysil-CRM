@@ -290,8 +290,10 @@ class Route(BaseModel):
 class ViewLogRow(BaseModel):
     viewer: UserRef
     subject: UserRef | None = Field(description="Null for the team map.")
-    what: Literal["route", "visits", "team"]
+    what: Literal["route", "visits", "team", "km_report"] = Field(
+        description="km_report: the visits and km report (FS-106), for viewed_date to viewed_to.")
     viewed_date: str | None
+    viewed_to: str | None = Field(default=None, description="km_report only: the range's last day.")
     viewed_at: str
 
 

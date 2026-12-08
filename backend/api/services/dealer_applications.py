@@ -323,7 +323,11 @@ async def start_from_lead(db: AsyncSession, caller: Caller, *, lead_id: str, fir
                 {"pt": "dealer", "f": firm, "c": firm, "m": mobile_db, "t": territory_id, "l": lead_id,
                  "h": _hash(token), "e": datetime.now(UTC) + timedelta(days=LINK_DAYS)})).scalar_one()
     except DBAPIError as exc:
-        reason = {"DAPMU": "mobile_in_use", "DAPOP": "application_open"}.get(_state(exc) or "")
+        reasons = {"DAPMU": "mobile_in_use", "DAPOP": "application_open"}
+        if caller.partner_id is not None:
+            # a partner won its own dealership lead; staff start the application (FS-105 EC-6)
+            reasons["42501"] = "staff_only"
+        reason = reasons.get(_state(exc) or "")
         if reason is None:
             raise
         return DealerApplicationStarted(id=None, apply_url=None, not_started=reason)

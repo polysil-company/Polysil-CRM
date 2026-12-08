@@ -46,7 +46,17 @@ class Material(BaseModel):
     unit: str
     price: str | None = Field(description="Today's price. Null if none is in force.")
     company_share_pct: str | None
-    image_url: str | None = Field(default=None, description="Not built yet (GAP-329).")
+    image_url: str | None = Field(
+        default=None,
+        description="FS-100: the full picture, a link an <img> loads without sign-in. Valid "
+                    "until image_expires_at. Null when the item has none.")
+    image_thumb_url: str | None = Field(
+        default=None, description="At most 400 px on the long side, WebP. For lists.")
+    image_expires_at: str | None = Field(
+        default=None, description="When both links stop working (1 hour). A hint: re-fetch "
+                                  "the list when an <img> fails to load.")
+    image_updated_at: str | None = Field(
+        default=None, description="When the picture last changed; a cache key.")
     is_active: bool
     is_provisional: bool = Field(description="A stand-in price: show it as indicative.")
 

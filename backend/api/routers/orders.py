@@ -241,7 +241,10 @@ async def order_schemes(order_id: Id, db: DbSession) -> Envelope[OrderSchemePrev
 @router.get("/{order_id}/pdf", response_model=Envelope[PdfLink],
             responses={**_ERRORS, 409: {"model": ErrorResponse, "description":
                                         "`pdf_pending`, `pdf_failed`, `order_cancelled` or "
-                                        "`storage_unavailable`."}},
+                                        "`storage_unavailable`."},
+                       503: {"model": ErrorResponse, "description":
+                             "Draft or pending only: `busy` (two PDFs are being made; try "
+                             "again in a moment) or `pdf_unavailable`."}},
             dependencies=[Depends(require("sales_orders", "view"))])
 async def order_pdf(
     order_id: Id, db: DbSession, caller: CallerDep,
@@ -250,12 +253,18 @@ async def order_pdf(
         "`internal`: staff only, the same order with every approval round, who "
         "decided and their remarks (FS-091). A dealer gets `403`."))] = "customer",
 ) -> Envelope[PdfLink]:
-    """A URL for the approved order's PDF, valid ten minutes. **Open it in a new tab;
-    do not fetch it with the bearer token.** The order's `pdf_state` says when to
-    offer it: `ready` shows "Download PDF" (and, for staff, "Download internal
-    copy"), `pending` shows "Preparing PDF". `404` before approval, `409 pdf_pending`
-    while the worker has not finished, `409 pdf_failed` when it gave up (staff see
-    `pdf_error`), `409 order_cancelled` once the order is cancelled."""
+    """A URL for the order's PDF, valid ten minutes. **Open it in a new tab; do not
+    fetch it with the bearer token.**
+
+    - **Draft or submitted** (FS-095): made now, every page marked "Draft" or
+      "Pending approval". Offer it at these statuses whatever `pdf_state` says
+      (it stays `none` until approval). The internal copy carries the remarks and
+      every approval round so far. `503 busy` when two PDFs are being made already.
+    - **Approved and later**: the stored copy. `pdf_state` says when to offer it:
+      `ready` shows "Download PDF" (and, for staff, "Download internal copy"),
+      `pending` shows "Preparing PDF". `409 pdf_pending` while the worker has not
+      finished, `409 pdf_failed` when it gave up (staff see `pdf_error`).
+    - **Cancelled**: `409 order_cancelled`."""
     return Envelope(data=await service.pdf_link(db, caller, order_id,
                                                 get_storage(get_settings()),
                                                 internal=copy == "internal"))

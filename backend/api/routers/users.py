@@ -26,6 +26,7 @@ from api.schemas.users import (
     OrgChart,
     PasswordSet,
     PasswordSetResult,
+    ReportsToChoice,
     RevokeResult,
     RoleItem,
     SetupReport,
@@ -139,9 +140,11 @@ async def org_chart(
     `view=company` gives the whole company, roots being the people with empty
     `manager_ids`.
 
-    Managers are worked out from office and role: a person reports to the nearest
-    higher line role in their own office or the offices above it. Nothing is stored,
-    so the chart follows any change of office or role straight away.
+    A person with a named manager (`reports_to` on the user, FS-099) shows under
+    that one manager; if the named manager is deactivated, under the next one up
+    their chain. Everyone else is worked out from office and role: a person reports
+    to the nearest higher line role in their own office or the offices above it. The
+    chart follows any change straight away.
     """
     if view is not None and user_id is not None:
         raise ValidationFailed(fields={"view": "Send either view or user_id, not both."})
@@ -167,6 +170,33 @@ async def setup_check(db: DbSession, caller: CallerDep) -> Envelope[SetupReport]
     staff on the System office; partners with no area.
     """
     return Envelope(data=await setup_service.setup_check(db, caller))
+
+
+@router.get("/reports-to-choices", response_model=Envelope[list[ReportsToChoice]], responses={
+    **_ERRORS,
+    403: {"model": ErrorResponse,
+          "description": "`insufficient_permission`: you need `users.create` or `users.edit`, "
+                         "and to be staff."}})
+async def reports_to_choices(
+    db: DbSession, caller: CallerDep,
+    role: Annotated[str, Query(max_length=64, description="The person's role code, as the form "
+                                                          "holds it now.")],
+    org_unit_id: Annotated[str, Query(pattern=UUID_RE, description="The person's office, as "
+                                                                   "the form holds it now.")],
+    user_id: Annotated[str | None, Query(
+        pattern=UUID_RE, description="When editing someone: leaves out them and everyone "
+                                     "below them in the named chain.")] = None,
+) -> Envelope[list[ReportsToChoice]]:
+    """The people who may be picked as "Reports to" in the user form (FS-099).
+
+    Active staff at a higher level than the role, in the office or an office above
+    it; for a line role, line managers only; never someone who already reports to
+    the person. Ordered by level, then name; at most 500. Ask again when the form's
+    role or office changes, and clear a pick that is no longer offered. An empty
+    list for the System office: place the person first.
+    """
+    return Envelope(data=await service.reports_to_choices(
+        db, caller, role=role, org_unit_id=org_unit_id, user_id=user_id))
 
 
 @router.get("/{user_id}", response_model=Envelope[UserDetail],
@@ -219,8 +249,13 @@ async def patch_user(
     """Correct a person. Send only what changes. `territory_ids` replaces the whole
     set. `is_active: false` signs them out everywhere first; `true` reactivates
     into an office that is open or a partner that is active. You cannot change your
-    own role, office, partner, territories or active flag, and the last
+    own role, office, partner, territories, active flag or manager, and the last
     administrator cannot be deactivated or demoted (`422 fields.id`).
+
+    `reports_to_user_id` names the person's manager (FS-099); null clears it. A pick
+    that does not fit answers `422 reports_to_invalid` with the reason. A new role or
+    office that no longer fits someone who reports to this person answers `422
+    reports_to_broken` on `role` or `org_unit_id`, naming them: re-point them first.
     """
     payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
 

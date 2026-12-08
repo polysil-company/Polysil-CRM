@@ -210,6 +210,7 @@ One approval chain.
 | `remark` | string \| null | yes | Null for a dealer, always. |
 | `decided_at` | string \| null | yes |  |
 | `stalled` | boolean |  | True on the step waiting now when nobody of its own role can decide it (none covers the document, or the only one raised it). A higher manager decides it instead and sees it in their inbox. Show "No <role> to decide; with the next manager up" rather than "Waiting on <role>". Always false for a dealer. Default `False`. |
+| `waiting_on_person` | UserRef \| null |  | FS-099: the person the step waiting now waits on, when the document owner's named chain (Reports to) picks one. Show "Waiting on <name>". Null when decided, not yet reached, stalled, or when anyone holding the role may decide. Null for a dealer, always. |
 
 **`Attachment`**
 
@@ -297,6 +298,7 @@ One approval chain.
 | `reopen_reason` | string \| null |  | Why it was last reopened. Staff only. |
 | `response_escalated_at` | string \| null |  | When the missed response target was escalated (FS-028); null otherwise. Staff only. |
 | `resolution_escalated_at` | string \| null |  | When the missed resolution target was escalated (FS-028); null otherwise. Staff only. |
+| `checker` | UserRef \| null |  | FS-099: while submitted, the manager the check waits on when the owner's named chain (Reports to) picks one. Show "Check by <name>". Null otherwise, and for a dealer. |
 | `can` | Can | yes |  |
 | `created_at` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -495,6 +497,7 @@ One approval chain.
 | `lut_arn` | string \| null | yes | The LUT an export_lut order is zero-rated under. Taken at submit; null on a draft. |
 | `sample_pricing` | `free` \| `charged` \| null | yes | On a sample only. free: every line 100 % off, total 0, and the approval runs on the gross. |
 | `price_effective_date` | string | yes |  |
+| `chosen_price_list` | PriceListRef \| null |  | FS-098: the list the user chose; every line prices from it. Null for the automatic resolution, or when the reader cannot see the list. |
 | `tax_date` | string \| null | yes | The date GST was taken at: today on a draft, the submit date after. |
 | `is_provisional` | boolean | yes | A line uses stand-in prices or tax data. |
 | `lines` | OrderLine[] | yes |  |
@@ -517,6 +520,7 @@ One approval chain.
 | `subsidy` | SubsidyBlock \| null |  | A subsidised order's subsidy (FS-054); null on every other type. |
 | `warehouse` | WarehouseRef \| null |  | "Order to" (FS-023); null means the default. Always null for a dealer. |
 | `payments` | OrderPayments \| null |  | Payable, received, balance, instalments and receipts (FS-022). Null for a caller who may not see payments. |
+| `points` | OrderPoints \| null |  | FS-104: reward points, expected then earned. Null for a draft, a cancelled order, a type other than commercial or industrial, or a caller without rewards.view. Expected is an estimate: the rules on the day of dispatch and the quantity sent decide. |
 | `submitted_at` | string \| null | yes |  |
 | `approved_at` | string \| null | yes |  |
 | `fully_dispatched_at` | string \| null |  | When the last line shipped (dispatched, or closed short after a dispatch); null otherwise (FS-026). |
@@ -625,6 +629,14 @@ One approval chain.
 | `schedule` | InstalmentOut[] | yes |  |
 | `receipts` | ReceiptOut[] | yes |  |
 
+**`OrderPoints`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `kind` | `expected` \| `earned` | yes | expected: what today's rules would give, before the order is fully dispatched or closed short. earned: the points credited for it. |
+| `holders` | PointsHolder[] | yes | Only holders you may see points for. May be empty. |
+| `as_of` | string \| null | yes | expected: today in India. earned: the India date of the last dispatch not voided; null when nothing was sent or you cannot see dispatches. |
+
 **`OrderSeller`**
 
 | Field | Type | Required | Notes |
@@ -675,6 +687,14 @@ One approval chain.
 | `territory` | TerritoryRef | yes |  |
 | `state` | string | yes | The state code the tax is worked out against. |
 
+**`PointsHolder`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `holder` | `partner` \| `staff` | yes | partner: the order's dealer or distributor; staff: the order's staff owner. |
+| `name` | string | yes |  |
+| `points` | integer | yes | Whole points, above 0. |
+
 **`PriceListRef`**
 
 | Field | Type | Required | Notes |
@@ -718,6 +738,7 @@ One approval chain.
 | `over_credit_limit` | boolean \| null |  | An order row: over the dealer's credit limit at submit (FS-027); null when unchecked or not an order. |
 | `request_remark` | string \| null |  | Why the approval was asked, as the person asking wrote it. Show it beside the figures. Null when none was given. |
 | `gst_changed_lines` | integer |  | FS-069: lines whose GST slab was picked rather than taken from the HSN. Show "GST changed on n lines" when above 0. Default `0`. |
+| `chosen_price_list` | PriceListRef \| null |  | FS-098: the price list the user chose for the document, so the approver sees it. A cheaper list carries no discount and asks no approval of its own (GAP-627). Null when automatic, on a refund, or when unreadable. |
 
 **`QueuePage`**
 
@@ -737,6 +758,7 @@ One approval chain.
 | `doc_type` | string | yes | sales_order, or quotation for a discount approval (FS-013); the decision returns that document. |
 | `document` | QueueDocument | yes |  |
 | `waiting_since` | string | yes | When the step before it was decided, or the submit time for the first. |
+| `waiting_on_person` | UserRef \| null |  | FS-099: who this step waits on when the named chain picks a person; it may be you, whatever your role. Null when the role decides. `role` stays the step's role code. |
 
 **`Quotation`**
 
@@ -764,6 +786,7 @@ One approval chain.
 | `price_effective_date` | string | yes |  |
 | `price_list` | PriceListRef \| null | yes | Null when the lines drew from more than one list. |
 | `price_list_ids` | string[] | yes |  |
+| `chosen_price_list` | PriceListRef \| null |  | FS-098: the list the user chose; every line prices from it. Null for the automatic resolution, or when the reader cannot see the list. |
 | `lines` | QuotationLine[] | yes |  |
 | `freight` | FreightOut \| null |  | FS-069: the freight, or null. |
 | `installation` | FreightOut \| null |  | FS-088: installation charges, or null. |

@@ -30,6 +30,12 @@ class ApprovalStep(BaseModel):
                     "decides it instead and sees it in their inbox. Show \"No <role> to decide; "
                     "with the next manager up\" rather than \"Waiting on <role>\". "
                     "Always false for a dealer.")
+    waiting_on_person: UserRef | None = Field(
+        default=None,
+        description="FS-099: the person the step waiting now waits on, when the document "
+                    "owner's named chain (Reports to) picks one. Show \"Waiting on <name>\". "
+                    "Null when decided, not yet reached, stalled, or when anyone holding the role "
+                    "may decide. Null for a dealer, always.")
 
 
 class Approval(BaseModel):

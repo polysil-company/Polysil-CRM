@@ -70,6 +70,12 @@ PRE_AUTH = {
     "dealer_apply_document_remove": "p_token_hash text, p_session_hash text, p_doc uuid",
     # FS-072: logout drops the tracking app's device tokens of the session's family
     "tracking_device_token_forget": "p_session uuid",
+    # FS-096: website sign-in for a number new to the CRM
+    "auth_issue_website_otp": "p_mobile text, p_ip inet, p_code text, p_daily_cap integer",
+    "website_consumer_create": "p_mobile text",
+    # FS-097: the website's front page and its pictures, without sign-in
+    "website_public_site": "",
+    "website_media_target": "p_id uuid",
 }
 
 

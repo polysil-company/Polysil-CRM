@@ -146,6 +146,10 @@ async def create(db: AsyncSession, caller: Caller, body: sch.ApplicationCreate) 
         state = _state(exc)
         if state == "SAPNF":
             raise NotFoundError("No such lead.") from exc
+        from api.services.leads import win_error  # FS-105: the lead's request, nested
+        mapped = win_error(exc)
+        if mapped is not None:
+            raise mapped from exc
         if state in _CREATE_ERRORS:
             code, why = _CREATE_ERRORS[state]
             raise ValidationFailed(code=code, fields={"lead_id": why}) from exc

@@ -88,9 +88,10 @@ class CheckIn(BaseModel):
     decision: Literal["approve", "return"]
     remark: _Text = Field(description="Shown to the raiser, a dealer included.")
     severity: Severity | None = Field(default=None, description="With approve only.")
-    owner_user_id: _Id | None = Field(default=None, description="With approve only, when the "
-                                                                "complaint has no owner. From "
-                                                                "GET /complaints/{id}/assignees.")
+    owner_user_id: _Id | None = Field(
+        default=None,
+        description="When the complaint has no owner (a website complaint), on approve or "
+                    "return. From GET /complaints/{id}/assignees.")
     internal_note: Annotated[str | None, Field(default=None, max_length=domain.TEXT_MAX,
                                                description="Staff only; never shown to a "
                                                            "dealer.")]
@@ -316,6 +317,11 @@ class Complaint(BaseModel):
     resolution_escalated_at: str | None = Field(
         default=None, description="When the missed resolution target was escalated (FS-028); null "
                                   "otherwise. Staff only.")
+    checker: UserRef | None = Field(
+        default=None,
+        description="FS-099: while submitted, the manager the check waits on when the owner's "
+                    "named chain (Reports to) picks one. Show \"Check by <name>\". Null "
+                    "otherwise, and for a dealer.")
     can: Can
     created_at: str
     updated_at: str

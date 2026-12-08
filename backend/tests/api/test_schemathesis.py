@@ -37,7 +37,9 @@ from api.main import app
 pytestmark = pytest.mark.db
 
 PASSWORD = "schemathesis horse battery staple"
-ANSWERS_503 = frozenset({"pdf_unavailable", "busy", "storage_unavailable", "service_unavailable"})
+# releases_unavailable: the Android update check with no GitHub release configured (FS-101)
+ANSWERS_503 = frozenset({"pdf_unavailable", "busy", "storage_unavailable", "service_unavailable",
+                         "releases_unavailable"})
 # Schemathesis 4 adds its own coverage and examples phases on top of Hypothesis's
 # examples: about a minute a route against the remote dev database. The fuzzing
 # phase alone, at SCHEMATHESIS_EXAMPLES per route, keeps the whole sweep in CI time.

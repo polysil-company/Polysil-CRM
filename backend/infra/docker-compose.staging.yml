@@ -129,6 +129,11 @@ services:
       # without it), the share template once the BSP approves it, and R2 for the
       # PDFs. Empty means unset.
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-}
+      # FS-101: the Android update check. The API and the worker must agree on the
+      # host, or the API reads a key the worker never writes (code review F-2).
+      ANDROID_RELEASE_REPO: ${ANDROID_RELEASE_REPO:-polysil-company/Polysil-CRM}
+      ANDROID_RELEASE_HOST: ${ANDROID_RELEASE_HOST:-}
+      ANDROID_RELEASE_GITHUB_TOKEN: ${ANDROID_RELEASE_GITHUB_TOKEN:-}
       # FS-053: GSTIN details for dealer applications; none until a key is set
       GST_PROVIDER: ${GST_PROVIDER:-none}
       GSTINAPI_KEY: ${GSTINAPI_KEY:-}
@@ -208,6 +213,11 @@ services:
       # without it), the share template once the BSP approves it, and R2 for the
       # PDFs. Empty means unset.
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-}
+      # FS-101: the Android update check. The API and the worker must agree on the
+      # host, or the API reads a key the worker never writes (code review F-2).
+      ANDROID_RELEASE_REPO: ${ANDROID_RELEASE_REPO:-polysil-company/Polysil-CRM}
+      ANDROID_RELEASE_HOST: ${ANDROID_RELEASE_HOST:-}
+      ANDROID_RELEASE_GITHUB_TOKEN: ${ANDROID_RELEASE_GITHUB_TOKEN:-}
       WHATSAPP_TEMPLATE_QUOTATION_SHARE: ${WHATSAPP_TEMPLATE_QUOTATION_SHARE:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_BUCKET: ${R2_BUCKET:-}

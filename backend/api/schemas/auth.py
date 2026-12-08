@@ -114,6 +114,12 @@ class OtpRequestBody(BaseModel):
         description="E.164 without the leading plus, e.g. 919876543210.",
         examples=["919876543210"],
     )]
+    purpose: Literal["website"] | None = Field(default=None, description=(
+        "`website` (FS-096): from the public website. A number new to the CRM (an "
+        "Indian mobile with no account) gets a code too, and verifying it makes a "
+        "farmer account. Staff numbers get no website code: staff sign in with email. "
+        "Leave it out everywhere else; nothing changes then. Send the same value to "
+        "/otp/verify."))
 
     @field_validator("mobile")
     @classmethod
@@ -161,6 +167,12 @@ class OtpVerifyBody(BaseModel):
         description="The six digits from the message.",
         examples=["482913"],
     )]
+    purpose: Literal["website"] | None = Field(default=None, description=(
+        "`website` (FS-096): from the public website. A number new to the CRM (an "
+        "Indian mobile with no account) gets a code too, and verifying it makes a "
+        "farmer account. Staff numbers get no website code: staff sign in with email. "
+        "Leave it out everywhere else; nothing changes then. Send the same value to "
+        "/otp/verify."))
 
     @field_validator("mobile")
     @classmethod

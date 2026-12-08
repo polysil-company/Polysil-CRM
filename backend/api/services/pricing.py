@@ -42,7 +42,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import locks
 from api.domain.money import round2
-from api.domain.pricing.resolve import applicable, mixed_list_warning, pick
+from api.domain.pricing.resolve import (
+    applicable,
+    chosen_list_problems,
+    mixed_list_warning,
+    other_sale_type,
+    other_sale_type_warning,
+    pick,
+)
 from api.domain.pricing.tax import (
     CHARGE_KINDS as CHARGE_KINDS,
 )
@@ -69,7 +76,7 @@ from api.domain.pricing.types import (
     Tier,
     price_sales_type,
 )
-from api.errors import ConflictError, NotFoundError, ValidationFailed
+from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import products as sch
 from api.services.clock import today_ist
 from api.services.users import _pg_text, _sqlstate
@@ -234,10 +241,21 @@ async def load_products(db: AsyncSession, product_ids: Sequence[str],
 
 async def load_rates(db: AsyncSession, product_ids: Sequence[str], *, as_of: dt.date,
                      state_territory_id: str, tier: str,
-                     sales_type: str | None) -> dict[str, list[Rate]]:
+                     sales_type: str | None,
+                     only: PriceList | None = None) -> dict[str, list[Rate]]:
     """Every rate every applicable published list holds for these products, in one
     statement, so the whole document reads one snapshot. `sales_type` is already
-    mapped by `price_sales_type`: `None` reads general lists only (FS-061)."""
+    mapped by `price_sales_type`: `None` reads general lists only (FS-061).
+
+    `only` is a list chosen for the document (FS-098), already checked by
+    `chosen_list_problems`: its rates alone, whatever its sale type (EC-9)."""
+    if only is not None:
+        got = (await db.execute(text(
+            "SELECT product_id::text, id::text, rate FROM price_list_item "
+            "WHERE price_list_id = CAST(:l AS uuid) AND product_id = ANY(CAST(:ids AS uuid[]))"),
+            {"l": only.id, "ids": list(product_ids)})).all()
+        return {r[0]: [Rate(price_list_item_id=r[1], price_list=only, rate=_dec(r[2]))]
+                for r in got}
     rows = (await db.execute(text(
         "SELECT i.product_id::text, i.id::text, i.rate, "
         "       l.id::text, l.name, l.state_territory_id::text, l.channel_tier::text, "
@@ -269,6 +287,135 @@ async def load_rates(db: AsyncSession, product_ids: Sequence[str], *, as_of: dt.
                                               state_territory_id=state_territory_id, tier=tier,
                                               sales_type=sales_type)}
         rates[:] = [r for r in rates if r.price_list.id in allowed]
+    return out
+
+
+# ── a list chosen for the document (FS-098) ─────────────────────────────────
+
+CHOSEN_FIELD = "chosen_price_list_id"
+NOT_APPLICABLE = "price_list_not_applicable"
+
+
+async def _successor(db: AsyncSession, pl: PriceList, day: dt.date) -> str | None:
+    """EC-5: a published list of the same state, tier and sale type covering the
+    date, named in the refusal so the user can pick it (GAP-626)."""
+    found = (await db.execute(text(
+        "SELECT name FROM price_list WHERE status = 'published' AND deleted_at IS NULL "
+        "AND id <> CAST(:id AS uuid) "
+        "AND state_territory_id IS NOT DISTINCT FROM CAST(:s AS uuid) "
+        "AND channel_tier IS NOT DISTINCT FROM CAST(:t AS channel_tier) "
+        "AND sales_type IS NOT DISTINCT FROM CAST(:st AS text) AND is_active "
+        "AND daterange(effective_from, effective_to, '[)') @> CAST(:d AS date) "
+        "ORDER BY effective_from DESC LIMIT 1"),
+        {"id": pl.id, "s": pl.state_territory_id, "t": pl.channel_tier, "st": pl.sales_type,
+         "d": day})).scalar_one_or_none()
+    return str(found) if found is not None else None
+
+
+async def chosen_list(db: AsyncSession, list_id: str, *, day: dt.date, state_territory_id: str,
+                      tier: str, document_type: str | None, new: bool) -> PriceList:
+    """The chosen list's header, read under RLS and checked before any item loads
+    (rule 4d). `new` applies rule 2c (switched off) to a choice the request makes."""
+    r = (await db.execute(text(
+        "SELECT id::text, name, state_territory_id::text, channel_tier::text, effective_from, "
+        "effective_to, is_provisional, sales_type, status::text, is_active "
+        "FROM price_list WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL"),
+        {"id": list_id})).one_or_none()
+    if r is None:
+        raise ValidationFailed("No such price list.", code=NOT_APPLICABLE,
+                               fields={CHOSEN_FIELD: "No such price list."})
+    pl = PriceList(id=r[0], name=r[1], state_territory_id=r[2],
+                   channel_tier=Tier(r[3]) if r[3] else None, effective_from=r[4],
+                   effective_to=r[5], is_provisional=r[6], sales_type=r[7])
+    problem = chosen_list_problems(pl, status=r[8], is_active=r[9], day=day,
+                                   state_territory_id=state_territory_id, tier=tier,
+                                   document_type=document_type, new=new)
+    if problem is not None:
+        ended = r[8] == "published" and not (
+            pl.effective_from <= day and (pl.effective_to is None or day < pl.effective_to))
+        successor = await _successor(db, pl, day) if ended else None
+        if successor is not None:
+            problem += f" {successor!r} covers that date."
+        raise ValidationFailed(problem, code=NOT_APPLICABLE, fields={CHOSEN_FIELD: problem})
+    return pl
+
+
+def choice_for(user_type: str, *, given: bool, value: str | None,
+               current: str | None) -> tuple[str | None, bool]:
+    """The choice a write prices with, and whether the request makes it (rule 2c).
+
+    `given` is whether the request sent the field; omitted keeps `current`. Only
+    staff change a choice (rule 2b, owner 6 Dec): a partner or consumer sending the
+    current value is an echo and passes (plan review B-2), anything else is 403."""
+    if not given or same_id(value, current):
+        return (str(current).lower() if current else None), False
+    if user_type != "staff":
+        raise ForbiddenError("Only Polysil staff choose a price list.",
+                             code="price_list_staff_only",
+                             fields={CHOSEN_FIELD: "staff only"})
+    return (str(value).lower() if value else None), True
+
+
+def same_id(a: object | None, b: object | None) -> bool:
+    """Two ids compared as ids: the body may spell one in upper case (code review F-6)."""
+    return (str(a).lower() if a else None) == (str(b).lower() if b else None)
+
+
+def scope_moved(exc: ValidationFailed, changed: Sequence[str], *,
+                new_choice: bool) -> ValidationFailed:
+    """EC-3: a PATCH that takes the document out of its stored list's scope names
+    the field it changed beside `chosen_price_list_id`. A refusal of a choice the
+    request makes is about that choice alone (code review F-7)."""
+    if new_choice:
+        return exc
+    if getattr(exc, "code", None) == NOT_APPLICABLE and exc.fields and CHOSEN_FIELD in exc.fields:
+        for f in changed:
+            exc.fields.setdefault(f, exc.fields[CHOSEN_FIELD])
+    return exc
+
+
+async def price_list_choices(db: AsyncSession, *, staff: bool, place_of_supply_territory_id: str,
+                             partner_id: str | None, as_of: dt.date | None,
+                             sales_type: str | None,
+                             seller_gstin_id: str | None) -> list[sch.PriceListChoice]:
+    """What the picker offers (FS-098): published, switched-on lists in force on the
+    date, for the pricing state or every state, the document's tier or every tier.
+    Only staff choose (rule 2b), so anyone else gets an empty list. An export prices
+    from the seller's state, as its save does (EC-8). `item_count` only: the
+    per-list unpriced count scans the catalogue (plan review C-5)."""
+    if not staff:
+        return []
+    day = as_of or today_ist()
+    pos = place_of_supply_territory_id
+    if sales_type == "export":
+        _, pos, _ = await seller_state(db, gstin_id=seller_gstin_id, as_of=day)
+    _, tier, state = await resolve_scope(db, partner_id=partner_id,
+                                         place_of_supply_territory_id=pos)
+    rows = (await db.execute(text(
+        "SELECT l.id::text AS id, l.name, l.sales_type, l.channel_tier::text AS channel_tier, "
+        "       l.effective_from, l.effective_to, l.is_provisional, "
+        "       t.id::text AS state_id, t.name AS state_name, t.code::text AS state_code, "
+        "       (SELECT count(*) FROM price_list_item i WHERE i.price_list_id = l.id) "
+        "       AS item_count "
+        "FROM price_list l LEFT JOIN territory t ON t.id = l.state_territory_id "
+        "WHERE l.status = 'published' AND l.deleted_at IS NULL AND l.is_active "
+        "AND daterange(l.effective_from, l.effective_to, '[)') @> CAST(:d AS date) "
+        "AND (l.state_territory_id IS NULL OR l.state_territory_id = CAST(:s AS uuid)) "
+        "AND (l.channel_tier IS NULL OR l.channel_tier = CAST(:t AS channel_tier)) "
+        "AND (CAST(:doc AS text) IS DISTINCT FROM 'subsidised' "
+        "     OR l.sales_type IS NULL OR l.sales_type = 'subsidised')"),
+        {"d": day, "s": state, "t": tier, "doc": sales_type})).all()
+    own = price_sales_type(sales_type)
+    out = [sch.PriceListChoice(
+        id=r.id, name=r.name, sales_type=r.sales_type,
+        state_territory=(sch.StateRef(id=r.state_id, name=r.state_name, code=r.state_code)
+                         if r.state_id else None),
+        channel_tier=r.channel_tier, effective_from=r.effective_from,
+        effective_to=r.effective_to, item_count=int(r.item_count),
+        is_provisional=r.is_provisional,
+        matches_sale_type=r.sales_type is not None and r.sales_type == own) for r in rows]
+    out.sort(key=lambda c: (0 if c.matches_sale_type else 1 if c.sales_type is None else 2,
+                            c.state_territory is None, c.name.lower()))
     return out
 
 
@@ -341,12 +488,15 @@ class PricedContext:
     intra_state: bool
     tier: str
     partner_id: str | None
+    chosen: PriceList | None = None
 
 
 async def price_document(db: AsyncSession, *, partner_id: str | None,
                          place_of_supply_territory_id: str, seller_gstin_id: str | None,
                          as_of: dt.date | None, lines: Sequence[LineSpec],
                          sales_type: str | None,
+                         chosen_price_list_id: str | None,
+                         new_choice: bool = False,
                          existing: bool = False,
                          tax_as_of: dt.date | None = None,
                          tax_treatment: str = "domestic",
@@ -391,6 +541,12 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     `slab_choices`) is checked on input only: a caller re-pricing what a document
     already holds passes None, so a stored choice survives a change to the list
     (rule 3).
+
+    `chosen_price_list_id` is the list the user picked (FS-098), or None for the
+    automatic resolution. Required, with no default, so no caller re-prices a
+    document and drops its choice by forgetting it (rule 4c). `new_choice` is true
+    when the request makes the choice, not a stored document: only then is a
+    switched-off list refused (rule 2c).
     """
     if tax_treatment not in TAX_TREATMENTS:
         raise ValidationFailed(fields={"tax_treatment": f"One of {', '.join(TAX_TREATMENTS)}."})
@@ -421,10 +577,13 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
         text("SELECT code::text FROM territory WHERE id = CAST(:t AS uuid)"),
         {"t": pos_state})).scalar_one_or_none() or ""
 
+    chosen = (await chosen_list(db, chosen_price_list_id, day=day, state_territory_id=pos_state,
+                                tier=tier, document_type=sales_type, new=new_choice)
+              if chosen_price_list_id else None)
     ids = [ln.product_id for ln in lines]
     products = await load_products(db, ids, tax_day)
     rates = await load_rates(db, ids, as_of=day, state_territory_id=pos_state, tier=tier,
-                             sales_type=price_sales_type(sales_type))
+                             sales_type=price_sales_type(sales_type), only=chosen)
 
     missing = {f"lines[{i}].product_id": "No such product."
                for i, ln in enumerate(lines) if ln.product_id not in products}
@@ -437,7 +596,7 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     inactive: dict[str, str] = {}
     untaxed: dict[str, str] = {}
     unpriced: dict[str, str] = {}
-    chosen: dict[str, Rate] = {}
+    picked_rates: dict[str, Rate] = {}
     discontinued = 0
     for i, ln in enumerate(lines):
         product, tax = products[ln.product_id]
@@ -450,13 +609,17 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
             untaxed[f"lines[{i}].product_id"] = (
                 f"{product.description} has no tax rate in force on {tax_day}.")
         winner = pick(rates.get(ln.product_id, []))
-        if winner is None:
+        if winner is None and chosen is not None:
+            unpriced[f"lines[{i}].product_id"] = (
+                f"{product.description} is not in the chosen price list {chosen.name!r}. "
+                f"Remove the line or choose another list.")
+        elif winner is None:
             remedy = (" Revise the document at a date a list covers, or remove the line."
                       if existing else "")
             unpriced[f"lines[{i}].product_id"] = (
                 f"{product.description} has no price in force on {day}.{remedy}")
         else:
-            chosen[str(i)] = winner
+            picked_rates[str(i)] = winner
     if inactive:
         raise ValidationFailed(code="product_inactive", fields=inactive)
     if untaxed:
@@ -488,7 +651,7 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
         product, tax = products[ln.product_id]
         if not existing:
             _check_quantity(product, ln.qty, i)
-        rate = chosen[str(i)]
+        rate = picked_rates[str(i)]
         tiers = tuple(ln.discounts) or (ZERO,)
         own = picked[i]
         slab = own if own is not None else tax.slab
@@ -525,9 +688,11 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     if day > today_ist():
         warnings.append(f"future_price_date: {day} is ahead of today, so these are the rates "
                         f"that will be in force then, not today's.")
-    mixed = mixed_list_warning(chosen)
+    mixed = mixed_list_warning(picked_rates)
     if mixed:
         warnings.append(mixed)
+    if chosen is not None and chosen.sales_type is not None and other_sale_type(chosen, sales_type):
+        warnings.append(other_sale_type_warning(chosen.name, chosen.sales_type, sales_type))
     provisional = sum(1 for p in priced if p.provisional_fields)
     if provisional:
         warnings.append(f"provisional_pricing: {provisional} of {len(priced)} lines use a "
@@ -545,7 +710,7 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     return PricedContext(document=document, as_of=day, seller_gstin_id=gstin_id,
                          seller_state_id=seller, seller_code=seller_code,
                          place_of_supply_state_id=pos_state, place_of_supply_code=pos_code,
-                         intra_state=intra_state, tier=tier, partner_id=target)
+                         intra_state=intra_state, tier=tier, partner_id=target, chosen=chosen)
 
 
 async def product_categories(db: AsyncSession) -> list[sch.ProductCategoryItem]:
@@ -650,6 +815,8 @@ async def quote_lines(db: AsyncSession, body: sch.QuoteLinesRequest) -> sch.Quot
         lines=[line_spec(ln.product_id, ln.qty, ln.discounts, ln.gst_slab, typed=True)
                for ln in body.lines],
         sales_type=body.sales_type, tax_treatment=body.tax_treatment,
+        # rule 2c is the save's: the preview cannot tell a stored choice from a new one
+        chosen_price_list_id=body.chosen_price_list_id, new_choice=False,
         charges=request_charges(body), offered=await slab_choices(db))
     return _quote_response(ctx.document, as_of=ctx.as_of, gstin_id=ctx.seller_gstin_id,
                            seller_code=ctx.seller_code, pos_code=ctx.place_of_supply_code)

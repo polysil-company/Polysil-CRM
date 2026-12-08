@@ -804,3 +804,23 @@ async def test_the_chain_is_a_setting_and_refuses_a_role_that_cannot_approve(
         await s.commit()
         await s.close()
         await _chain(client, shop, sessions, ["state_manager", "regional_manager", "md_ceo"])
+
+
+async def test_a_replacement_prices_from_the_commercial_list(
+        client: httpx.AsyncClient, remedies: Shop, sessions: Sessions) -> None:
+    """ISS-245 (FS-098): replacement reads the commercial lists before the general
+    ones. Prod keeps no general list in force, so replacements could not be priced."""
+    shop = remedies
+    s = sessions()
+    commercial = str((await s.execute(text(
+        "INSERT INTO price_list (name, state_territory_id, channel_tier, sales_type, status, published_at, "
+        "effective_from) VALUES (:n, CAST(:s AS uuid), 'farmer', 'commercial', 'published', now(), DATE '2021-01-01') RETURNING id"),
+        {"n": f"remedy commercial {uuid.uuid4().hex[:8]}", "s": shop.state})).scalar_one())
+    await s.execute(text("INSERT INTO price_list_item (price_list_id, product_id, rate) VALUES (CAST(:l AS uuid), CAST(:p AS uuid), 77)"),
+                    {"l": commercial, "p": shop.product})
+    await s.commit()
+    await s.close()
+    _c, order = await _replacement(client, shop, managers=False)
+    line = order["lines"][0]
+    assert line["rate"] == "77.00", f"{commercial} wins over the general list at 120: {line}"
+    assert order["totals"]["total"] == "0.00"

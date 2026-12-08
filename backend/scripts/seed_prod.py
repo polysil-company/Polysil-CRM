@@ -39,7 +39,7 @@ from scripts.generate_permission_seed import load_grants  # noqa: E402
 RELEASED = ("leads", "quotations", "sales_orders", "dispatch", "tasks", "users", "masters",
             "partners", "products", "pricing", "chat", "tracking", "reports",
             "subsidy", "complaints", "targets", "payments", "stock", "schemes", "rewards",
-            "marketing_material", "campaigns", "partner_stock", "partner_invoices")
+            "marketing_material", "campaigns", "partner_stock", "partner_invoices", "website")
 
 # seed_demo's sixteen roles, verbatim: the matrix names them
 ROLES: list[tuple[str, str, int, bool, bool]] = [
@@ -147,7 +147,10 @@ def main(argv: list[str] | None = None) -> int:
                           # FS-089 (GAP-593); migration 090 inserts the same where roles exist
                           ("industrial_order", [("state_manager", "500000"),
                                                 ("regional_manager", "2500000"),
-                                                ("md_ceo", None)])):
+                                                ("md_ceo", None)]),
+                          # 026's refund limits; 099 inserts the same where roles exist (ISS-245)
+                          ("complaint", [("district_manager", "25000"), ("state_manager", "100000"),
+                                         ("regional_manager", None)])):
             for role, amount in rows:
                 cur.execute(
                     "INSERT INTO approval_threshold (doc_type, role_id, territory_id, max_amount) "

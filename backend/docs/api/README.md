@@ -7,6 +7,7 @@ any endpoint change, so it is always current rather than a snapshot.
 
 | Module | Endpoints | Doc |
 |---|---|---|
+| App | 1 | [`app.md`](app.md) |
 | Approvals | 5 | [`approvals.md`](approvals.md) |
 | Assistant | 2 | [`assistant.md`](assistant.md) |
 | Auth | 8 | [`auth.md`](auth.md) |
@@ -20,9 +21,9 @@ any endpoint change, so it is always current rather than a snapshot.
 | Documents | 6 | [`documents.md`](documents.md) |
 | Holidays | 4 | [`holidays.md`](holidays.md) |
 | Imports | 6 | [`imports.md`](imports.md) |
-| Leads | 21 | [`leads.md`](leads.md) |
+| Leads | 23 | [`leads.md`](leads.md) |
 | Lookups | 25 | [`lookups.md`](lookups.md) |
-| Marketing Material | 11 | [`marketing-material.md`](marketing-material.md) |
+| Marketing Material | 13 | [`marketing-material.md`](marketing-material.md) |
 | Messages | 12 | [`messages.md`](messages.md) |
 | Notifications | 2 | [`notifications.md`](notifications.md) |
 | Orders | 18 | [`orders.md`](orders.md) |
@@ -30,13 +31,13 @@ any endpoint change, so it is always current rather than a snapshot.
 | Partner Stock | 9 | [`partner-stock.md`](partner-stock.md) |
 | Partners | 7 | [`partners.md`](partners.md) |
 | Payments | 9 | [`payments.md`](payments.md) |
-| Portal | 8 | [`portal.md`](portal.md) |
-| Pricing | 11 | [`pricing.md`](pricing.md) |
+| Portal | 14 | [`portal.md`](portal.md) |
+| Pricing | 12 | [`pricing.md`](pricing.md) |
 | Products | 10 | [`products.md`](products.md) |
-| Public | 6 | [`public.md`](public.md) |
+| Public | 8 | [`public.md`](public.md) |
 | Quotations | 16 | [`quotations.md`](quotations.md) |
 | Ratings | 5 | [`ratings.md`](ratings.md) |
-| Reports | 11 | [`reports.md`](reports.md) |
+| Reports | 12 | [`reports.md`](reports.md) |
 | Rewards | 23 | [`rewards.md`](rewards.md) |
 | Schemes | 8 | [`schemes.md`](schemes.md) |
 | Seller Gstins | 4 | [`seller-gstins.md`](seller-gstins.md) |
@@ -51,8 +52,9 @@ any endpoint change, so it is always current rather than a snapshot.
 | Tasks | 14 | [`tasks.md`](tasks.md) |
 | Territories | 5 | [`territories.md`](territories.md) |
 | Tracking | 17 | [`tracking.md`](tracking.md) |
-| Users | 12 | [`users.md`](users.md) |
+| Users | 13 | [`users.md`](users.md) |
 | Warranty | 4 | [`warranty.md`](warranty.md) |
+| Website | 7 | [`website.md`](website.md) |
 
 ---
 

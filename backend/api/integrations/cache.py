@@ -44,15 +44,21 @@ def _otp_key(mobile: str) -> str:
     return f"otp:{mobile}"
 
 
-async def store_otp(mobile: str, code_hash: str, ttl: timedelta) -> None:
+async def store_otp(mobile: str, code_hash: str, ttl: timedelta,
+                    purpose: str | None = None) -> None:
     """One challenge per number. A second request replaces the first rather than
-    adding to it, so the attempt counter cannot be reset by asking again."""
+    adding to it, so the attempt counter cannot be reset by asking again.
+    `purpose` "website" marks a code issued to a new number (FS-096): only such a
+    code makes an account on verify."""
     r = get_redis()
     key = _otp_key(mobile)
     await clear_guesses(mobile)
+    mapping: dict[str, str | int] = {"hash": code_hash, "attempts": 0}
+    if purpose:
+        mapping["purpose"] = purpose
     async with r.pipeline(transaction=True) as pipe:
         pipe.delete(key)
-        pipe.hset(key, mapping={"hash": code_hash, "attempts": 0})
+        pipe.hset(key, mapping=mapping)
         pipe.expire(key, int(ttl.total_seconds()))
         await pipe.execute()
 

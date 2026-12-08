@@ -7,14 +7,17 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, File, Path, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from api.config import get_settings
 from api.deps import CallerDep, Claims, DbSession, IdemKey, require
+from api.domain.complaints import MAX_UPLOAD_BYTES
 from api.idempotency import payload_digest, run_idempotent
 from api.routers.exporting import EXPORT_RESPONSE, ExportFormat, export, filters_of
 from api.schemas.auth import Envelope, ErrorResponse
@@ -31,6 +34,8 @@ from api.schemas.marketing import (
 )
 from api.services import exports
 from api.services import marketing as service
+from api.storage import get_storage
+from api.upload_limit import _UPLOAD_MESSAGE, BodyTooLarge
 
 materials = APIRouter(prefix="/marketing-materials", tags=["marketing material"])
 router = APIRouter(prefix="/marketing-orders", tags=["marketing material"])
@@ -49,10 +54,22 @@ _ERRORS: dict[int | str, dict[str, object]] = {
 
 
 async def _idem(db: Any, claims: Any, idem: str, route: str, body: BaseModel | None,
-                work: Callable[[], Awaitable[tuple[int, dict[str, Any]]]]) -> Response:
-    digest = payload_digest(body.model_dump(mode="json", exclude_unset=True) if body else {})
+                work: Callable[[], Awaitable[tuple[int, dict[str, Any]]]], *,
+                digest: dict[str, Any] | None = None, material: str | None = None) -> Response:
+    """`material`: a catalogue write whose replay answers the item as it is now, with
+    fresh picture links (FS-100 rule 8). The path's id, or "created" for the stored
+    body's. A stored 4xx is replayed as stored; a rebuild that finds no item is a
+    404 that is not stored."""
+    payload = digest if digest is not None else (
+        body.model_dump(mode="json", exclude_unset=True) if body else {})
     outcome = await run_idempotent(db, key=idem, user_id=claims.sub, route=route,
-                                   payload_hash=digest, work=work)
+                                   payload_hash=payload_digest(payload), work=work)
+    if outcome.status_code == 204:
+        return Response(status_code=204)
+    if material is not None and outcome.replayed and 200 <= outcome.status_code < 300:
+        mid = outcome.body["data"]["id"] if material == "created" else material
+        fresh = await service.get_material(db, mid)
+        return JSONResponse({"data": fresh.model_dump(mode="json")}, status_code=outcome.status_code)
     return JSONResponse(outcome.body, status_code=outcome.status_code)
 
 
@@ -71,7 +88,7 @@ async def create_material(body: MaterialCreate, db: DbSession, caller: CallerDep
     """Add a catalogue item with its price from today."""
     async def work() -> tuple[int, dict[str, Any]]:
         return 201, {"data": (await service.create_material(db, caller, body)).model_dump(mode="json")}
-    return await _idem(db, claims, idem, "POST /api/v1/marketing-materials", body, work)
+    return await _idem(db, claims, idem, "POST /api/v1/marketing-materials", body, work, material="created")
 
 
 @materials.patch("/{material_id}", response_model=Envelope[Material], responses=_ERRORS,
@@ -82,7 +99,52 @@ async def patch_material(material_id: Id, body: MaterialPatch, db: DbSession, ca
     already placed keep their own figures. Once a day: `409 price_changed_today`."""
     async def work() -> tuple[int, dict[str, Any]]:
         return 200, {"data": (await service.patch_material(db, caller, material_id, body)).model_dump(mode="json")}
-    return await _idem(db, claims, idem, f"PATCH /api/v1/marketing-materials/{material_id}", body, work)
+    return await _idem(db, claims, idem, f"PATCH /api/v1/marketing-materials/{material_id}", body, work,
+                       material=material_id)
+
+
+_PICTURE_ERRORS: dict[int | str, dict[str, object]] = {
+    **_ERRORS,
+    404: {"model": ErrorResponse, "description": "No such item in your scope, or not one you may change."},
+    409: {"model": ErrorResponse, "description": "`idempotency_conflict`: the same key with a different file."},
+    413: {"model": ErrorResponse, "description": "`attachment_too_large`: over 10 MB."},
+    422: {"model": ErrorResponse, "description": "`attachment_type`: not a JPEG, PNG or WebP by its content "
+                                                 "(an iPhone HEIC included), a broken or cut-off file, or over "
+                                                 "40 megapixels. Show the `message`."},
+    503: {"model": ErrorResponse, "description": "`storage_unavailable`: nothing changed; try again."},
+}
+
+
+@materials.put("/{material_id}/image", response_model=Envelope[Material], responses=_PICTURE_ERRORS,
+               dependencies=[Depends(require("marketing_material", "edit"))])
+async def put_image(material_id: Id, db: DbSession, caller: CallerDep, claims: Claims, idem: IdemKey,
+                    file: Annotated[UploadFile, File()]) -> Response:
+    """Give an item its picture, or replace it. One multipart field, `file`: a JPEG,
+    PNG or WebP up to 10 MB. The answer is the item with `image_url` (the full
+    picture), `image_thumb_url` (400 px, for lists) and `image_expires_at`. Use a new
+    `Idempotency-Key` for each picked file: the same key with another file is 409."""
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise BodyTooLarge(_UPLOAD_MESSAGE)
+    storage = get_storage(get_settings(), bounded=True)
+
+    async def work() -> tuple[int, dict[str, Any]]:
+        item = await service.set_image(db, caller, material_id, data, storage)
+        return 200, {"data": item.model_dump(mode="json")}
+    return await _idem(db, claims, idem, f"PUT /api/v1/marketing-materials/{material_id}/image", None, work,
+                       digest={"sha256": hashlib.sha256(data).hexdigest()}, material=material_id)
+
+
+@materials.delete("/{material_id}/image", status_code=204, responses=_PICTURE_ERRORS,
+                  dependencies=[Depends(require("marketing_material", "edit"))])
+async def delete_image(material_id: Id, db: DbSession, caller: CallerDep, claims: Claims,
+                       idem: IdemKey) -> Response:
+    """Remove an item's picture. 204 whether or not it had one. Links already handed
+    out keep working for up to an hour."""
+    async def work() -> tuple[int, dict[str, Any]]:
+        await service.clear_image(db, caller, material_id)
+        return 204, {}
+    return await _idem(db, claims, idem, f"DELETE /api/v1/marketing-materials/{material_id}/image", None, work)
 
 
 @router.post("", status_code=201, response_model=Envelope[MarketingOrder], responses=_ERRORS,
