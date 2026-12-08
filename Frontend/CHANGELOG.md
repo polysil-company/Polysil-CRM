@@ -11,7 +11,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
-| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` |
+| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
 | 2026-12-03 | [Dashboard charts coloured by meaning, a Schemes and Rewards nudge, and downloads and updates in the Android app](changelog/entries/2026-12-03--feature--RPT-001--dashboard-charts-coloured-by-meaning-a-schemes-and-rewards.md) | `feature` | `RPT-001` `APP-014` `APP-015` `APP-016` `SUBS-002` `CMPL-008` `APP-017` |
 | 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
@@ -159,7 +159,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ### Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
 
-`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
+`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
 
 #### Before
 
@@ -170,6 +170,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **The Dealer Performance report** had no rating. The backend's FS-103 (#280) adds each dealer's rating and feedback to its rows.
 - **Marketing items** had no pictures. The backend's FS-100 (#280) stores one per item.
 - **A staff member's manager** was always worked out from their office and role. The backend's FS-099 (#280) lets an admin name one ("Reports to"). Approvals and complaint checks then go to that person and up their chain.
+- **A quotation or order** always priced from the lists that applied; staff couldn't pick one. The backend's FS-098 (#280) lets staff choose one list for every line.
 - **A new partner's deposit** was one amount for dealers and one for distributors, wherever they were. The backend's FS-102 (#280) adds an amount per state.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
@@ -265,6 +266,32 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - stores the pick and works out `reports_to_active`;
   - refuses yourself or a pick that doesn't fit (`reports_to_invalid`), and a role change that leaves someone who reports to them at or above them (`reports_to_broken`).
 
+**Price list choice (QUOT-018, FS-098):**
+
+- **A Price list select** sits on the quotation builder (under Sales type) and the order builder (above Party). **Automatic** comes first, then what `GET /pricing/price-list-choices` offers for the place, partner, price date and type, the document's own sale type first. A general list says "all sale types", and a list of another type says so.
+  - The select is asked again whenever any of those change. Under it: the chosen list's scope, dates, item count and "indicative rates" when provisional.
+  - **Only staff choose:** an empty list (or a 403) hides it, unless the document already has a choice.
+  - A choice no longer offered stays listed as "· not offered here", with a hint to choose another.
+  - On an order made from quotations it shows their list, fixed.
+- **Sent as `chosen_price_list_id`:**
+  - on every preview, so the figures are the save's;
+  - on create when picked;
+  - on a quotation's or order's header edit only when it changed (`null` is Automatic), which sends the lines again.
+  - `price_list` from a response is never written back.
+- **Revise** offers "Keep <list>" or "Automatic" when the quotation has a choice. Keeping it is checked again at today's date.
+- **Pages:** quotation and order pages show "Price list: <name>". The approvals inbox row and the decision dialog show it too, for the approver.
+- **Refusals:**
+  - `product_not_priced` lands on its line;
+  - `price_list_not_applicable` lands on the select (from the preview or a save);
+  - `price_list_staff_only` shows above the form.
+  - On send, submit and revise, where the request names no list, `price_list_not_applicable` and `product_not_priced` now say the backend's reason. `quotations_disagree` on the list names each quotation's list.
+  - The `price_list_other_sale_type` warning shows with the other pricing notes.
+- **The mock:**
+  - seeds "Gujarat commercial, December" (commercial, Gujarat, 3 products at 92 %);
+  - offers lists as the backend does (published, in force, state and tier, subsidised gets subsidy and general only, partners none);
+  - prices every line from the chosen list, and refuses what doesn't apply;
+  - stores the choice on quotations and orders, revises with it, and an order from quotations takes theirs.
+
 **Deposit per state (ADMN-011, FS-102):**
 
 - **Under Dealer and distributor applications**, Company settings has **A new dealer's deposit, by state** and the same for a distributor. Each is a table: a state, its amount in whole rupees, and **Remove**, with an **Add state** button.
@@ -319,6 +346,12 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - `checker` in `complaints.schemas.ts` and `complaint-detail.tsx`;
   - `src/mocks/handlers/users.ts`.
 - **Deposit per state:** `src/features/settings/api/settings.schemas.ts`, `components/company-settings.tsx`, `src/features/masters/components/territory-dialog.tsx` and `territories-panel.tsx`, and `src/mocks/handlers/settings.ts`, `dealer-applications.ts` and `territories.ts`.
+- **Price list choice:**
+  - `src/features/quotations/api/` (schemas, `listPriceListChoices`, `priceListChoicesQueryOptions`), `lib/builder-lines.ts`, `hooks/use-priced-lines.ts`;
+  - `components/price-list-picker.tsx` (new), `quotation-builder.tsx`, `quotation-detail.tsx`, `quotation-action-dialog.tsx`, `lib/quotation-lifecycle.ts`;
+  - `src/features/orders/` (`orders.schemas.ts`, `order-builder.tsx`, `order-detail.tsx`, `lib/order-lifecycle.ts`);
+  - `src/features/approvals/` (schemas, `approvals-inbox.tsx`, `approval-decision-dialog.tsx`);
+  - `src/mocks/handlers/price-list-choice.ts` (new), `quotations.ts`, `orders.ts`, `approvals.ts`, `index.ts`, and `src/mocks/data/products.ts` and `quotations.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 #### Tests
@@ -363,6 +396,15 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - `company-settings.test.tsx`: the map is checked (an unknown code, a state twice, a negative amount), codes are stored upper-case and `{}` clears it; a state is added and the whole map saved; the backend's message shows under the table, and removing the last row says none is listed;
   - `dealer-applications.test.tsx`: a new dealer in Gujarat takes Gujarat's amount, and a distributor with no Gujarat row takes the amount for any other state;
   - `territories-ui.test.tsx`: a listed state's code is locked and refused with the backend's reason, and is free again once the state is removed.
+- **Price list choice:** `price-list-choice.test.tsx` (new):
+  - staff get the lists in force, the sale type's own first;
+  - a subsidised document gets general lists only, and a dealer none;
+  - a chosen list prices the lines and refuses a product it lacks, and another type's list warns;
+  - the choice is stored and Automatic clears it;
+  - quotations from different lists can't make one order;
+  - a refused send or submit says why;
+  - the builder saves the picked list;
+  - the select is hidden from a dealer, and fixed on an order from quotations.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.
 
