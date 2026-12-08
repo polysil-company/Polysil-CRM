@@ -123,3 +123,19 @@ describe("[CMPL-013] Download PDF on the complaint", () => {
     expect(screen.queryByRole("button", { name: "Download PDF" })).not.toBeInTheDocument();
   });
 });
+
+describe("[ADMN-010] Who checks a submitted complaint (Reports to)", () => {
+  afterEach(reset);
+
+  it("says Check by <name> while it is submitted", async () => {
+    signInAs("admin");
+    const id = seeded("submitted");
+    const complaint = mockDb.complaints.find((item) => item.id === id);
+    if (complaint === undefined) throw new Error("No submitted complaint");
+    complaint.checker = { id: "usr-0xx", full_name: "Meera Shah" };
+    show(id);
+
+    expect(await screen.findByText("Check by")).toBeInTheDocument();
+    expect(screen.getByText("Meera Shah")).toBeInTheDocument();
+  });
+});

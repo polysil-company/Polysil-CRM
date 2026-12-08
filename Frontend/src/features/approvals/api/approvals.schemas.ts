@@ -35,6 +35,11 @@ const queueRowWireSchema = z.object({
   role: z.string().min(1),
   /** Nobody of the step's own role covers it; a higher manager may decide it. */
   stalled: z.boolean(),
+  /**
+   * ADMN-010 · FS-099: the person the step waits on, when the owner's named chain picks one.
+   * The inbox holds a step that waits on you even when it is another role's.
+   */
+  waiting_on_person: z.object({ id: z.string().min(1), full_name: z.string() }).nullish(),
   doc_type: z.enum(APPROVAL_DOC_TYPES),
   document: z.object({
     id: z.string().min(1),
@@ -62,6 +67,10 @@ const queueRowSchema = queueRowWireSchema.transform((wire) => ({
   seq: wire.seq,
   role: wire.role,
   stalled: wire.stalled,
+  waitingOnPerson:
+    wire.waiting_on_person == null
+      ? null
+      : { id: wire.waiting_on_person.id, name: wire.waiting_on_person.full_name.trim() },
   docType: wire.doc_type,
   document: {
     id: wire.document.id,

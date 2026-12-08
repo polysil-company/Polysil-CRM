@@ -58,6 +58,7 @@ export function ApprovalsInbox(): React.JSX.Element {
   const canApprove = useCanApprove();
   const session = useSession();
   const myRole = approvingRole(session.data?.role?.code ?? null);
+  const myId = session.data?.user.id ?? null;
   const [pending, setPending] = useState<PendingDecision | null>(null);
   const total = query.data?.pages[0]?.total ?? null;
   const capped = query.data?.pages[0]?.totalCapped ?? false;
@@ -114,7 +115,12 @@ export function ApprovalsInbox(): React.JSX.Element {
                   <ApprovalRow
                     key={row.stepId}
                     row={row}
-                    mine={row.role === myRole}
+                    // ADMN-010 · FS-099: a step named for you is yours, whatever its role.
+                    mine={
+                      row.waitingOnPerson === null
+                        ? row.role === myRole
+                        : row.waitingOnPerson.id === myId
+                    }
                     canDecide={canApprove}
                     onDecide={(decision) => {
                       setPending({ row, decision });
@@ -196,7 +202,11 @@ function ApprovalRow({
               <Badge variant="warning">No {roleLabel(row.role)} to decide</Badge>
             ) : null}
             {!mine && !row.stalled ? (
-              <Badge variant="outline">{stepOwnerLabel(row.role)}</Badge>
+              <Badge variant="outline">
+                {row.waitingOnPerson === null
+                  ? stepOwnerLabel(row.role)
+                  : `Waiting on ${row.waitingOnPerson.name}`}
+              </Badge>
             ) : null}
           </div>
           <p className="truncate text-base font-medium text-foreground">{document.partyName}</p>

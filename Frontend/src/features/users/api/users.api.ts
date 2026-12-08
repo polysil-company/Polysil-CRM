@@ -5,6 +5,7 @@ import type { ApiPath } from "@/lib/api/url";
 import { createLogger } from "@/lib/logger";
 
 import {
+  reportsToChoicesSchema,
   handoverResultSchema,
   officePageSchema,
   passwordSetResultSchema,
@@ -19,6 +20,8 @@ import {
   type HandoverResult,
   type OfficeChoice,
   type PatchUserRequest,
+  type ReportsToChoice,
+  type ReportsToChoicesParams,
   type RoleItem,
   type UserDetail,
   type UserListParams,
@@ -260,6 +263,26 @@ export function listRoles(signal?: AbortSignal): Promise<RoleItem[]> {
     fn: "listRoles",
     path: "/lookups/roles",
     schema: roleListSchema,
+    signal,
+  });
+}
+
+/**
+ * ADMN-010 · GET /users/reports-to-choices — who may be the person's named manager, for the
+ * form's current role and office (FS-099). Empty is normal: the System office, or the top.
+ * 403 without users.create or users.edit.
+ */
+export function listReportsToChoices(
+  { role, officeId, userId }: ReportsToChoicesParams,
+  signal?: AbortSignal,
+): Promise<ReportsToChoice[]> {
+  return apiRequest({
+    dataId: "ADMN-010",
+    logger: log,
+    fn: "listReportsToChoices",
+    path: "/users/reports-to-choices",
+    query: { role, org_unit_id: officeId, user_id: userId },
+    schema: reportsToChoicesSchema,
     signal,
   });
 }

@@ -1,7 +1,14 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { getSetupCheck, getUser, listRoles, listUsers, searchOpenOffices } from "./users.api";
-import type { UserListParams } from "./users.schemas";
+import {
+  getSetupCheck,
+  getUser,
+  listReportsToChoices,
+  listRoles,
+  listUsers,
+  searchOpenOffices,
+} from "./users.api";
+import type { ReportsToChoicesParams, UserListParams } from "./users.schemas";
 
 /**
  * Query keys for people. A change to one person moves them in the list too, so mutations
@@ -14,6 +21,8 @@ export const userKeys = {
   roles: () => [...userKeys.all, "roles"] as const,
   offices: (q: string) => [...userKeys.all, "offices", q] as const,
   setupCheck: () => [...userKeys.all, "setup-check"] as const,
+  reportsToChoices: (params: ReportsToChoicesParams) =>
+    [...userKeys.all, "reports-to-choices", params] as const,
 };
 
 const FIRST_PAGE: string | null = null;
@@ -65,5 +74,15 @@ export function setupCheckQueryOptions() {
     queryFn: ({ signal }) => getSetupCheck(signal),
     staleTime: 60_000,
     meta: { dataId: "ADMN-009" },
+  });
+}
+
+/** ADMN-010 · Who may be picked as "Reports to", for the form's current role and office. */
+export function reportsToChoicesQueryOptions(params: ReportsToChoicesParams) {
+  return queryOptions({
+    queryKey: userKeys.reportsToChoices(params),
+    queryFn: ({ signal }) => listReportsToChoices(params, signal),
+    staleTime: 60_000,
+    meta: { dataId: "ADMN-010" },
   });
 }

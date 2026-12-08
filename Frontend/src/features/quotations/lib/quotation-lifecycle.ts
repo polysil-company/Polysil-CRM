@@ -395,7 +395,8 @@ export function draftSendNotice(
         title:
           waiting?.stalled === true
             ? stalledApproverText(roleLabel(waiting.role))
-            : `Waiting for ${approver} to approve the ${effective} discount`,
+            : // ADMN-010 · FS-099: a named manager, when the owner's chain picks one.
+              `Waiting for ${waiting?.waitingOnPerson?.name ?? approver} to approve the ${effective} discount`,
         detail:
           "Editing or deleting the draft withdraws the request, so the approval is always for the figures on screen.",
       };

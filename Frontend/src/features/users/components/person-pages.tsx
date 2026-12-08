@@ -297,6 +297,7 @@ function EditPersonForm({ user }: { user: UserDetail }): React.JSX.Element {
         draft={draft}
         errors={errors}
         isSelf={isSelf}
+        user={user}
         onChange={(next) => {
           setDraft(next);
           setServerErrors({});

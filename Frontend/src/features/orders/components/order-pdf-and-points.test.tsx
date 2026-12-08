@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type * as NextNavigation from "next/navigation";
@@ -149,9 +149,7 @@ describe("[RWD-005] Reward points on a sales order", () => {
 
   it("shows the points an order in progress is expected to earn, for each holder", async () => {
     signInAs("state_manager");
-    const order = seeded(
-      (item) => item.status === "approved" && item.order_type === "commercial",
-    );
+    const order = seeded((item) => item.status === "approved" && item.order_type === "commercial");
     server.use(
       http.get(buildApiUrl("/orders/:orderId"), () =>
         HttpResponse.json({
@@ -201,5 +199,44 @@ describe("[RWD-005] Reward points on a sales order", () => {
     await screen.findByRole("button", { name: "Download draft PDF" });
     expect(screen.queryByRole("heading", { name: "Expected points" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Points earned" })).not.toBeInTheDocument();
+  });
+});
+
+describe("[ADMN-010] The order's step waiting on a named manager", () => {
+  afterEach(reset);
+
+  it("says Waiting on <name> instead of the role's place in the chain", async () => {
+    signInAs("state_manager");
+    const order = seeded((item) => item.status === "submitted" && item.approval !== null);
+    const waiting = order.approval?.steps.find((step) => step.decision == null);
+    if (waiting === undefined) throw new Error("No waiting step");
+    server.use(
+      http.get(buildApiUrl("/orders/:orderId"), () =>
+        HttpResponse.json({
+          data: {
+            ...order,
+            approval:
+              order.approval === null || order.approval === undefined
+                ? null
+                : {
+                    ...order.approval,
+                    steps: order.approval.steps.map((step) =>
+                      step.id === waiting.id
+                        ? {
+                            ...step,
+                            stalled: false,
+                            waiting_on_person: { id: "usr-0xx", full_name: "Meera Shah" },
+                          }
+                        : step,
+                    ),
+                  },
+          },
+        }),
+      ),
+    );
+    showOrder(order.id);
+
+    const steps = await screen.findByRole("list", { name: "Approval steps, in order" });
+    expect(await within(steps).findByText("Waiting on Meera Shah")).toBeInTheDocument();
   });
 });

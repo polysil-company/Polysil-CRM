@@ -253,4 +253,67 @@ describe("[ADMN-004] EditPerson", () => {
     expect(await screen.findByText("Dilip K. Parmar saved")).toBeInTheDocument();
     server.events.removeAllListeners();
   });
+
+  it("[ADMN-010] names who they report to, and sends only that", async () => {
+    signInAs("admin");
+    const bodies: unknown[] = [];
+    server.events.on("request:start", ({ request }) => {
+      if (request.method === "PATCH")
+        void request
+          .clone()
+          .json()
+          .then((body: unknown) => bodies.push(body));
+    });
+    const id = idOf("Ravi Joshi");
+    const user = show(<EditPerson userId={id} />);
+    const picker = await screen.findByRole("combobox", { name: "Reports to" });
+    await waitFor(() => {
+      expect(picker).toBeEnabled();
+    });
+    expect(picker).toHaveTextContent("Worked out from office");
+    await user.click(picker);
+    const named = (await screen.findAllByRole("option", { name: / · / }))[0];
+    if (named === undefined) throw new Error("No manager offered");
+    const managerName = (named.textContent ?? "").split(" · ")[0] ?? "";
+    await user.click(named);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(`/users/${id}`);
+    });
+    const saved = mockDb.users.find((item) => item.id === id);
+    expect(saved?.reports_to?.full_name).toBe(managerName);
+    expect(bodies).toEqual([{ reports_to_user_id: saved?.reports_to?.id }]);
+    server.events.removeAllListeners();
+  });
+
+  it("[ADMN-010] hides Reports to on your own row", async () => {
+    signInAs("admin");
+    show(<EditPerson userId="usr-001" />);
+    await screen.findByText(/This is you:/);
+    expect(screen.queryByRole("combobox", { name: "Reports to" })).not.toBeInTheDocument();
+  });
+});
+
+describe("[ADMN-010] Reports to on a person's page", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it("says when the named manager is inactive and requests go up", async () => {
+    signInAs("admin");
+    const id = idOf("Ravi Joshi");
+    const person = mockDb.users.find((item) => item.id === id);
+    const manager = mockDb.users.find(
+      (item) => item.user_type === "staff" && item.id !== id && item.role?.code === "state_manager",
+    );
+    if (person === undefined || manager === undefined) throw new Error("No people in the mock");
+    person.reports_to = { id: manager.id, full_name: manager.full_name };
+    manager.is_active = false;
+    show(<PersonDetail userId={id} />);
+
+    expect(
+      await screen.findByText(
+        `${manager.full_name} (inactive): requests go to the next manager up`,
+      ),
+    ).toBeInTheDocument();
+  });
 });

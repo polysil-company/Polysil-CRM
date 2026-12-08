@@ -1847,6 +1847,16 @@ export const DATA_IDS = {
     notes:
       "FS-082. users.edit at global scope, else 403. Also the user form's 422 office_has_no_area (ADMN-002, ADMN-003).",
   },
+  "ADMN-010": {
+    domain: "ADMN",
+    title:
+      "Reports to — a staff member's named manager on the user form, and who an approval step or a complaint check waits on",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /users/reports-to-choices", "POST /users", "PATCH /users/{id}"],
+    notes:
+      "FS-099. reports_to_user_id on create and edit (null clears); reports_to and reports_to_active on the user; waiting_on_person on approval steps and inbox rows; checker on a complaint. 422 reports_to_invalid, reports_to_broken.",
+  },
   "SITE-001": {
     domain: "SITE",
     title: "Public website — information, Product Master, phone-number entry",

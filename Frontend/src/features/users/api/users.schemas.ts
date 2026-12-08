@@ -36,6 +36,13 @@ const userRowWireSchema = z.object({
   must_change_password: z.boolean(),
   last_login_at: isoDateTime.nullable(),
   open_leads: z.number().int().nonnegative().nullable(),
+  /**
+   * ADMN-010 · FS-099: the manager named by hand ("Reports to"), even when inactive. Null means
+   * worked out from the office and role.
+   */
+  reports_to: userRefSchema.nullish(),
+  /** False when the named manager is inactive: requests go to the next manager up. */
+  reports_to_active: z.boolean().nullish(),
 });
 
 export type UserRowWire = z.input<typeof userRowWireSchema>;
@@ -55,6 +62,12 @@ export interface UserRow {
   readonly lastLoginAt: string | null;
   /** Staff only; null for a partner user, who owns no leads. */
   readonly openLeads: number | null;
+  /** ADMN-010 · The named manager, and whether they are still active; null when worked out. */
+  readonly reportsTo: {
+    readonly id: string;
+    readonly name: string;
+    readonly active: boolean;
+  } | null;
 }
 
 function toRow(wire: z.output<typeof userRowWireSchema>): UserRow {
@@ -72,6 +85,14 @@ function toRow(wire: z.output<typeof userRowWireSchema>): UserRow {
     mustChangePassword: wire.must_change_password,
     lastLoginAt: wire.last_login_at,
     openLeads: wire.open_leads,
+    reportsTo:
+      wire.reports_to == null
+        ? null
+        : {
+            id: wire.reports_to.id,
+            name: wire.reports_to.full_name,
+            active: wire.reports_to_active !== false,
+          },
   };
 }
 
@@ -134,6 +155,8 @@ export type CreateUserRequest =
       readonly territory_ids: readonly string[];
       /** A temporary password of at least 12 characters, told to the person out of band. */
       readonly password: string;
+      /** ADMN-010 · The named manager; left out to work it out from the office. */
+      readonly reports_to_user_id?: string;
     }
   | {
       readonly user_type: "partner_user";
@@ -152,6 +175,38 @@ export interface PatchUserRequest {
   readonly partner_id?: string;
   readonly territory_ids?: readonly string[];
   readonly is_active?: boolean;
+  /** ADMN-010 · The named manager; null clears it. Never your own row. */
+  readonly reports_to_user_id?: string | null;
+}
+
+/** ADMN-010 · Who may be picked as "Reports to", lowest level first (FS-099). */
+const reportsToChoiceWireSchema = z.object({
+  id,
+  full_name: z.string(),
+  role: roleRefSchema,
+  level: z.number().int(),
+  org_unit: orgUnitRefSchema,
+});
+export type ReportsToChoiceWire = z.input<typeof reportsToChoiceWireSchema>;
+
+export const reportsToChoicesSchema = z
+  .object({ data: z.array(reportsToChoiceWireSchema) })
+  .transform(({ data }) =>
+    data.map((choice) => ({
+      id: choice.id,
+      name: choice.full_name,
+      role: choice.role,
+      level: choice.level,
+      office: choice.org_unit,
+    })),
+  );
+export type ReportsToChoice = z.output<typeof reportsToChoicesSchema>[number];
+
+/** The form's role and office, and the person when editing, as the choices are asked for. */
+export interface ReportsToChoicesParams {
+  readonly role: string;
+  readonly officeId: string;
+  readonly userId: string | null;
 }
 
 export const passwordSetResultSchema = z

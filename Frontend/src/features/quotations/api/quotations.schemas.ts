@@ -380,6 +380,8 @@ const approvalWireSchema = z.object({
       decided_at: isoDateTime.nullish(),
       /** Nobody of the step's role can decide it; a higher manager does (walk F-11). */
       stalled: z.boolean().nullish(),
+      /** ADMN-010 · FS-099: the named person the waiting step waits on; null otherwise. */
+      waiting_on_person: userRef.nullish(),
     }),
   ),
   request_remark: z.string().nullish(),
@@ -582,6 +584,7 @@ export const quotationSchema = quotationWireSchema.transform((wire) => ({
             remark: step.remark ?? null,
             decidedAt: step.decided_at ?? null,
             stalled: step.stalled === true,
+            waitingOnPerson: toUser(step.waiting_on_person ?? null),
           })),
         },
   createdAt: wire.created_at,

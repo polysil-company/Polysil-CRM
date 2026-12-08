@@ -12,6 +12,7 @@ dataIds:
   - RWD-005
   - RPT-002
   - MKT-007
+  - ADMN-010
 author: Claude
 breaking: false
 ---
@@ -24,6 +25,7 @@ breaking: false
 - **An order's reward points** were not shown on the order. The backend's FS-104 (#280) adds `points`: expected, then earned.
 - **The Dealer Performance report** had no rating. The backend's FS-103 (#280) adds each dealer's rating and feedback to its rows.
 - **Marketing items** had no pictures. The backend's FS-100 (#280) stores one per item.
+- **A staff member's manager** was always worked out from their office and role. The backend's FS-099 (#280) lets an admin name one ("Reports to"). Approvals and complaint checks then go to that person and up their chain.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -99,6 +101,25 @@ breaking: false
 - **The backend's question about `img-src`:** the web app sets no Content-Security-Policy yet. The note for OBS-002 in `next.config.ts` now says the R2 host must be allowed when one comes.
 - **The mock** keeps the picture inside a `data:` link and seeds one on the cap.
 
+**Reports to (ADMN-010, FS-099):**
+
+- **On the user form**, staff get a **Reports to** select beside Office. It is filled from `GET /users/reports-to-choices` for the form's current role and office (and the person, when editing), and asked again when either changes. Each choice shows the person, their role and office.
+  - The empty choice is **Worked out from office**, as before.
+  - A pick no longer offered is cleared, unless it is the one already saved, so editing a name never quietly changes someone's manager.
+  - It is not on your own row.
+- **It is sent** as `reports_to_user_id`: on create when picked, and on edit only when it changed (`null` clears it). `reports_to_invalid` lands on the field and `reports_to_broken` on Role or Office, each with the backend's message.
+- **A person's page** says "Reports to: <name>", or "Worked out from office". When the named manager is inactive it says "<name> (inactive): requests go to the next manager up".
+- **Approval steps** on orders, quotations and refunds read `waiting_on_person`:
+  - the step waiting now says "Waiting on <name>";
+  - a quotation's discount banner says "Waiting for <name> to approve the …";
+  - in the inbox, a step named for you counts as yours whatever its role, and another's says "Waiting on <name>" instead of "<role>'s step";
+  - the orders list's `waiting_on` stays a role code, as the handover says.
+- **A submitted complaint** shows "Check by <name>" from `checker`.
+- **The mock:**
+  - offers active staff at a higher level, in the office or above, lowest first, never the person nor anyone below them in a named chain;
+  - stores the pick and works out `reports_to_active`;
+  - refuses yourself or a pick that doesn't fit (`reports_to_invalid`), and a role change that leaves someone who reports to them at or above them (`reports_to_broken`).
+
 ## Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -133,6 +154,12 @@ breaking: false
   - `components/material-picture.tsx` and `material-picture-field.tsx` (new), `catalogue-admin.tsx` and `order-material.tsx`;
   - `src/mocks/handlers/marketing.ts` and `src/mocks/data/marketing.ts`;
   - `next.config.ts` (the CSP note).
+- **Reports to:**
+  - `src/features/users/api/` (schemas, `listReportsToChoices`, `reportsToChoicesQueryOptions`);
+  - `components/reports-to-picker.tsx` (new), `person-form.tsx`, `person-pages.tsx` and `person-detail.tsx`;
+  - `waiting_on_person` in `orders.schemas.ts`, `quotations.schemas.ts`, `approvals.schemas.ts`, `order-approval.tsx`, `quotation-lifecycle.ts` and `approvals-inbox.tsx`;
+  - `checker` in `complaints.schemas.ts` and `complaint-detail.tsx`;
+  - `src/mocks/handlers/users.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -166,5 +193,12 @@ breaking: false
   - too big, HEIC and a dealer are refused;
   - the order card shows the cap's picture and placeholders;
   - the team uploads from the item's dialog, and a HEIC file is caught before sending.
+- **Reports to:**
+  - `users.test.ts`: the choices are higher levels, lowest first, and the pick saves, reads inactive once the manager leaves, and clears; yourself and a peer are refused;
+  - `users-ui.test.tsx`: the edit form names a manager and sends only `reports_to_user_id`; it is hidden on your own row; a person's page says when the manager is inactive;
+  - `approvals-inbox.test.tsx`: another's named step says "Waiting on <name>", and one named for you is yours;
+  - `order-pdf-and-points.test.tsx`: the order's waiting step names the person;
+  - `quotation-lifecycle.test.ts`: the discount banner names the person;
+  - `complaint-pdf.test.tsx`: "Check by <name>" on a submitted complaint.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

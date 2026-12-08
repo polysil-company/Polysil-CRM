@@ -142,7 +142,12 @@ function Step({ step, state }: { step: OrderApprovalStep; state: StepState }): R
           {step.seq}. {stepRoleLabel(step.role)}
         </p>
         <p className="text-xs text-muted-foreground">
-          {state === "current" && step.stalled ? stalledStepText(step.role) : STATE_TEXT[state]}
+          {state === "current" && step.stalled
+            ? stalledStepText(step.role)
+            : state === "current" && step.waitingOnPerson !== null
+              ? // ADMN-010 · FS-099: the owner's named manager, not just the role.
+                `Waiting on ${step.waitingOnPerson.name}`
+              : STATE_TEXT[state]}
           {step.by === null ? null : <> · {step.by.name}</>}
           {step.decidedRole === null ? null : (
             <>

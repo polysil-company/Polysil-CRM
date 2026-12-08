@@ -363,11 +363,17 @@ const approvalStepSchema = z
      * decides it instead (walk F-11). Always false for a partner user.
      */
     stalled: z.boolean().nullish(),
+    /**
+     * ADMN-010 · FS-099: the person the step waiting now waits on, when the owner's named chain
+     * (Reports to) picks one. Null otherwise, and always for a partner user.
+     */
+    waiting_on_person: userRef.nullish(),
   })
   .transform((wire) => ({
     id: wire.id,
     seq: wire.seq,
     role: wire.role,
+    waitingOnPerson: wire.waiting_on_person ?? null,
     decidedRole: wire.decided_role ?? null,
     decision: wire.decision ?? null,
     by: wire.by ?? null,

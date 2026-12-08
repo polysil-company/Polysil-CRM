@@ -140,6 +140,7 @@ describe("[QUOT-007] draftSendNotice", () => {
       remark: null,
       decidedAt: null,
       stalled: false,
+      waitingOnPerson: null,
     };
     expect(
       draftSendNotice(quotation({ status: "draft", discount: discount("required") })),
@@ -163,6 +164,20 @@ describe("[QUOT-007] draftSendNotice", () => {
         }),
       )?.title,
     ).toBe("No State Manager to decide. With the next manager up.");
+    // ADMN-010 · FS-099: the owner's named manager, by name.
+    expect(
+      draftSendNotice(
+        quotation({
+          status: "draft",
+          discount: discount("pending"),
+          approval: {
+            status: "pending",
+            requestRemark: null,
+            steps: [{ ...step, waitingOnPerson: { id: "u-9", name: "Meera Shah" } }],
+          },
+        }),
+      )?.title,
+    ).toBe("Waiting for Meera Shah to approve the 11.8% discount");
     expect(
       draftSendNotice(
         quotation({
