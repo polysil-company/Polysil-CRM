@@ -5,7 +5,12 @@ import type * as React from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
-import { getAchievement, getPersonTargets, setTargets } from "@/features/targets/api/targets.api";
+import {
+  getAchievement,
+  getPersonTargets,
+  getTeamAchievement,
+  setTargets,
+} from "@/features/targets/api/targets.api";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
 import { writeMockRole } from "@/lib/dev/mock-settings";
@@ -21,6 +26,7 @@ import { TargetsView } from "./targets-view";
 const THIS_MONTH = todayInIndia().slice(0, 7);
 const NEXT_MONTH = shiftMonth(THIS_MONTH, 1);
 const LAST_MONTH = shiftMonth(THIS_MONTH, -1);
+const ALL_THIS_MONTH = { month: THIS_MONTH, teamOf: null, roles: [] };
 
 function signInAs(role: Role): void {
   writeMockRole(role);
@@ -55,19 +61,19 @@ describe("[TGT-001] Achievement, through the API", () => {
 
   it("lists a field officer alone, and a manager with the team below", async () => {
     signInAs("employee");
-    const own = await getAchievement(THIS_MONTH);
+    const own = await getAchievement(ALL_THIS_MONTH);
     expect(own.rows).toHaveLength(1);
     expect(own.rows[0]?.metrics.visits.achieved).toBeNull();
 
     signInAs("state_manager");
-    const team = await getAchievement(THIS_MONTH);
+    const team = await getAchievement(ALL_THIS_MONTH);
     expect(team.rows).toHaveLength(MOCK_TEAM.length + 1);
     expect(team.saleCountedAt).toBe("approval");
     const seeded = team.rows.find((row) => row.user.id === teammate(0).id);
     expect(seeded?.metrics.orders.target).toBe(4);
 
     signInAs("dealer");
-    await expect(getAchievement(THIS_MONTH)).rejects.toMatchObject({ status: 403 });
+    await expect(getAchievement(ALL_THIS_MONTH)).rejects.toMatchObject({ status: 403 });
   });
 });
 
@@ -205,5 +211,107 @@ describe("[TGT-002] Set targets", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Only an administrator changes a past month's targets.",
     );
+  });
+});
+
+describe("[TGT-003] Team targets, through the API", () => {
+  afterEach(reset);
+
+  it("splits by team, narrows to a team or roles, and refuses what the backend refuses", async () => {
+    signInAs("state_manager");
+    const [asha, ravi, bharat, kajal, nirav] = [0, 1, 2, 3, 4].map(teammate);
+
+    const byTeam = await getTeamAchievement(ALL_THIS_MONTH);
+    expect(byTeam.rows.map((row) => [row.kind, row.lead?.name ?? null, row.people])).toEqual([
+      ["self", mockMeFor("state_manager").data.full_name, 1],
+      ["team", asha?.full_name, 3],
+      ["team", nirav?.full_name, 2],
+      ["others", null, 1],
+    ]);
+    // Kajal reports to Asha and Nirav: in both teams, once in the total.
+    expect(byTeam.totals.people).toBe(MOCK_TEAM.length + 1);
+
+    const ashas = await getAchievement({ ...ALL_THIS_MONTH, teamOf: asha?.id ?? null });
+    expect(ashas.rows.map((row) => row.user.id).sort()).toEqual(
+      [asha?.id, bharat?.id, kajal?.id].sort(),
+    );
+    const officers = await getAchievement({ ...ALL_THIS_MONTH, roles: ["field_officer"] });
+    expect(officers.rows.map((row) => row.user.id)).toContain(ravi?.id);
+    expect(officers.rows.map((row) => row.user.id)).not.toContain(asha?.id);
+
+    await expect(getAchievement({ ...ALL_THIS_MONTH, teamOf: "usr-nobody" })).rejects.toMatchObject(
+      { status: 404, code: "not_in_your_line" },
+    );
+  });
+});
+
+describe("[TGT-003] TargetsView by team", () => {
+  afterEach(reset);
+
+  it("shows a manager the teams, then opens one by person", async () => {
+    signInAs("state_manager");
+    const asha = teammate(0);
+    const ravi = teammate(1);
+    const user = show(<TargetsView />, "?by=team");
+
+    const teams = await screen.findByRole("list", { name: "Targets by team" });
+    expect(within(teams).getByRole("heading", { name: "Others" })).toBeInTheDocument();
+    expect(screen.getByText(/counts in both teams, and once in the total/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "By team" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(
+      within(teams).getByRole("button", { name: `Open ${asha.full_name}'s team by person` }),
+    );
+    expect(
+      await screen.findByRole("button", { name: `Set targets for ${teammate(2).full_name}` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: `Set targets for ${ravi.full_name}` }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "By person" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("gives a field officer no team controls", async () => {
+    signInAs("employee");
+    show(<TargetsView />, "?by=team");
+    expect(await screen.findByRole("heading", { name: "Your month" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "By team" })).not.toBeInTheDocument();
+  });
+});
+
+describe("[TGT-003] Team targets, the wire", () => {
+  afterEach(reset);
+
+  it("reads a team row whose measures are empty, as the handover's example sends them", async () => {
+    signInAs("state_manager");
+    server.use(
+      http.get(buildApiUrl("/targets/achievement"), () =>
+        HttpResponse.json({
+          data: {
+            month: THIS_MONTH,
+            group_by: "team",
+            truncated: true,
+            subject: { id: "u-1", full_name: "Asha Rao" },
+            rows: [
+              {
+                kind: "team",
+                lead: { id: "u-2", full_name: "Ravi Patel" },
+                people: 6,
+                metrics: { orders: {} },
+              },
+            ],
+            totals: { people: 9, metrics: {} },
+          },
+        }),
+      ),
+    );
+    const team = await getTeamAchievement(ALL_THIS_MONTH);
+    expect(team.truncated).toBe(true);
+    expect(team.rows[0]?.metrics.orders).toEqual({ target: null, achieved: null, pct: null });
+    expect(team.rows[0]?.lead?.role).toBeNull();
+    expect(team.totals.metrics.visits.target).toBeNull();
   });
 });

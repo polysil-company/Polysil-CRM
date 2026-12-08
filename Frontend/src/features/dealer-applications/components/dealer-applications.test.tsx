@@ -12,6 +12,7 @@ import {
   patchDealerApplication,
   submitDealerApplication,
 } from "@/features/dealer-applications/api/dealer-applications.api";
+import { patchSettings } from "@/features/settings/api/settings.api";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
 import { writeMockRole } from "@/lib/dev/mock-settings";
@@ -279,5 +280,45 @@ describe("[CHNL-007] DealerApplicationDetail", () => {
 
     expect(await screen.findByText("Application withdrawn")).toBeInTheDocument();
     expect(await screen.findByText("Not interested now")).toBeInTheDocument();
+  });
+});
+
+describe("[ADMN-011] A new application's deposit, by its state (FS-102)", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it("takes its state's amount from the map, else the amount for any other state", async () => {
+    signInAs("admin");
+    await patchSettings({
+      values: {
+        dealer_deposit_amount: 20000,
+        dealer_deposit_by_state: { GJ: 50000 },
+        distributor_deposit_amount: 75000,
+      },
+    });
+    const dealer = await createDealerApplication({
+      body: {
+        firm_name: "Jay Ambe Agro",
+        contact_name: "Rakesh Dabhi",
+        mobile: "+919812300011",
+        territory_id: district(),
+      },
+      idempotencyKey: key(),
+    });
+    // The district is in Gujarat.
+    expect(dealer.deposit?.amountSet).toBe("50000.00");
+
+    const distributor = await createDealerApplication({
+      body: {
+        firm_name: "Shree Krishna Traders",
+        contact_name: "Mahesh Patel",
+        mobile: "+919812300012",
+        territory_id: district(),
+        partner_type: "distributor",
+      },
+      idempotencyKey: key(),
+    });
+    // No row for Gujarat in the distributor map.
+    expect(distributor.deposit?.amountSet).toBe("75000.00");
   });
 });

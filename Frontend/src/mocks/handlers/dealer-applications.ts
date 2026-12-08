@@ -23,12 +23,16 @@ import type { MockDocument } from "@/mocks/data/documents";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, MOCK_STAFF, mockUuid } from "@/mocks/data/reference";
 import { mockMeFor } from "@/mocks/data/sessions";
-import { findMockTerritory, MOCK_TERRITORIES } from "@/mocks/data/territories";
+import {
+  findMockTerritory,
+  MOCK_TERRITORIES,
+  mockTerritoryLineage,
+} from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
 import { addMockPartner, gstinLookup } from "./partners";
 import { applyScenario } from "./scenario";
-import { mockSettings } from "./settings";
+import { mockDepositFor, mockSettings } from "./settings";
 import { errorResponse, readMultipart } from "./shared";
 
 /**
@@ -180,10 +184,13 @@ function decidersOf(application: MockDealerApplication): readonly string[] {
 
 type MockDeposit = NonNullable<MockDealerApplication["deposit"]>;
 
-/** FS-071 · The type's deposit, from its company setting, in rupees with two decimals. */
-function depositFor(type: PartnerType): string {
-  const value = mockSettings().find((setting) => setting.key === `${type}_deposit_amount`)?.value;
-  return (typeof value === "number" ? value : 0).toFixed(2);
+/**
+ * FS-071, FS-102 · The type's deposit, in rupees with two decimals: the territory's state in
+ * the by-state map first, else the any-other-state setting.
+ */
+function depositFor(type: PartnerType, territoryId: string): string {
+  const state = mockTerritoryLineage(territoryId).find((territory) => territory.level === "state");
+  return mockDepositFor(type, state?.code ?? null).toFixed(2);
 }
 
 function newDeposit(amount: string): MockDeposit {
@@ -278,7 +285,7 @@ function blankApplication(input: {
     token: newToken(),
     status: "draft",
     partner_type: input.partnerType ?? "dealer",
-    deposit: newDeposit(depositFor(input.partnerType ?? "dealer")),
+    deposit: newDeposit(depositFor(input.partnerType ?? "dealer", input.territory.id)),
     firm_name: input.firm,
     contact_name: input.contact,
     mobile: input.mobile,
@@ -865,7 +872,7 @@ export const dealerApplicationHandlers = [
         );
       }
       application.partner_type = partnerType;
-      application.deposit = newDeposit(depositFor(partnerType));
+      application.deposit = newDeposit(depositFor(partnerType, application.territory.id));
     }
     const problems = applyFields(application, fieldsOnly);
     if (problems !== null) return invalid(problems);

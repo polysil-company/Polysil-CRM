@@ -151,7 +151,7 @@ describe("[SO-002] OrderDetail", () => {
     expect(within(steps).getByText(/Dispatch$/)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Sent" })).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Dispatches, newest first" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open PDF" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Record dispatch" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Void…" })).not.toBeInTheDocument();
   });
@@ -438,7 +438,7 @@ describe("[SO-007] Amend an approved order", () => {
     showOrder(id);
 
     // An approved order offers its PDF to anyone who can see it: the page has loaded.
-    await screen.findByRole("button", { name: "Open PDF" });
+    await screen.findByRole("button", { name: "Download PDF" });
     // A dealer has nothing in the "more" menu of an approved order, so it isn't drawn at all.
     expect(screen.queryByRole("button", { name: "More actions" })).not.toBeInTheDocument();
   });

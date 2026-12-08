@@ -154,6 +154,13 @@ function toRow(user: MockUserRecord): UserRowWire {
     must_change_password: user.must_change_password,
     last_login_at: user.last_login_at,
     open_leads: user.user_type === "staff" ? openLeadsOf(user.id) : null,
+    reports_to: user.reports_to ?? null,
+    reports_to_active:
+      user.reports_to == null
+        ? null
+        : mockDb.users.some(
+            (item) => item.id === user.reports_to?.id && item.is_active && item.deleted_at === null,
+          ),
   };
 }
 
@@ -267,6 +274,63 @@ function takenBy(field: "email" | "mobile", value: string, except: string | null
   return live().some((user) => user.id !== except && user[field] === value);
 }
 
+/** ADMN-010 · A role's level, as the mock's roles give it. */
+function levelOf(code: string | undefined): number {
+  return MOCK_ROLES.find((role) => role.code === code)?.level ?? 0;
+}
+
+/**
+ * ADMN-010 · FS-099: who may be the manager of someone with this role and office — active
+ * staff at a higher level, in that office or one above it, never the person nor anyone who
+ * reports to them. Lowest level first, then by name.
+ */
+function reportsToChoicesFor(
+  role: string,
+  officeId: string,
+  userId: string | null,
+): MockUserRecord[] {
+  const level = levelOf(role);
+  const below = new Set<string>(userId === null ? [] : [userId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const user of mockDb.users) {
+      if (user.reports_to != null && below.has(user.reports_to.id) && !below.has(user.id)) {
+        below.add(user.id);
+        grew = true;
+      }
+    }
+  }
+  return live()
+    .filter(
+      (user) =>
+        user.user_type === "staff" &&
+        user.is_active &&
+        !below.has(user.id) &&
+        levelOf(user.role?.code) > level &&
+        user.org_unit !== null &&
+        (user.org_unit.id === officeId || isBelow(officeId, user.org_unit.id)),
+    )
+    .sort(
+      (left, right) =>
+        levelOf(left.role?.code) - levelOf(right.role?.code) ||
+        left.full_name.localeCompare(right.full_name),
+    );
+}
+
+/** ADMN-010 · `reports_to_invalid` when the pick isn't among the choices. */
+function reportsToProblem(
+  pick: string,
+  role: string,
+  officeId: string,
+  userId: string | null,
+): string | null {
+  if (pick === userId) return "You can't report to yourself.";
+  return reportsToChoicesFor(role, officeId, userId).some((user) => user.id === pick)
+    ? null
+    : "Choose someone at a higher level, in their office or one above it.";
+}
+
 const createSchema = z.discriminatedUnion("user_type", [
   z.object({
     user_type: z.literal("staff"),
@@ -277,6 +341,7 @@ const createSchema = z.discriminatedUnion("user_type", [
     org_unit_id: z.string().min(1, "Field required"),
     territory_ids: z.array(z.string()).default([]),
     password: z.string(),
+    reports_to_user_id: z.string().nullish(),
   }),
   z.object({
     user_type: z.literal("partner_user"),
@@ -295,6 +360,7 @@ const patchSchema = z.object({
   partner_id: z.string().optional(),
   territory_ids: z.array(z.string()).optional(),
   is_active: z.boolean().optional(),
+  reports_to_user_id: z.string().nullish(),
 });
 
 function fieldsOf(error: z.ZodError): Record<string, string> {
@@ -321,6 +387,32 @@ export const userHandlers = [
    * ADMN-009 · GET /users/setup-check (FS-082). The mock runs the five checks on its seeds:
    * Junagadh and Amreli have no District Manager, so their field officers skip a level.
    */
+  // ADMN-010 · FS-099: who may be picked as "Reports to" for the form's role and office.
+  http.get(buildApiUrl("/users/reports-to-choices"), async ({ request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!allowed("create") && !allowed("edit")) return forbidden();
+    const params = new URL(request.url).searchParams;
+    const role = params.get("role");
+    const officeId = params.get("org_unit_id");
+    if (role === null || officeId === null) {
+      return invalid({
+        ...(role === null ? { role: "Field required" } : {}),
+        ...(officeId === null ? { org_unit_id: "Field required" } : {}),
+      });
+    }
+    const choices = reportsToChoicesFor(role, officeId, params.get("user_id"));
+    return HttpResponse.json({
+      data: choices.map((user) => ({
+        id: user.id,
+        full_name: user.full_name,
+        role: user.role ?? { code: "", name: "" },
+        level: levelOf(user.role?.code),
+        org_unit: user.org_unit ?? { id: "", name: "" },
+      })),
+    });
+  }),
+
   http.get(buildApiUrl("/users/setup-check"), async () => {
     const { failure } = await applyScenario();
     if (failure) return failure;
@@ -619,7 +711,16 @@ export const userHandlers = [
       }
       const noArea = officeHasNoArea(role.code, office.id, "org_unit_id");
       if (noArea !== null) return noArea;
+      const pick = body.reports_to_user_id ?? null;
+      const pickProblem = pick === null ? null : reportsToProblem(pick, role.code, office.id, null);
+      if (pickProblem !== null) {
+        return errorResponse(422, "reports_to_invalid", pickProblem, {
+          reports_to_user_id: pickProblem,
+        });
+      }
+      const manager = pick === null ? undefined : find(pick);
       person = {
+        reports_to: manager === undefined ? null : { id: manager.id, full_name: manager.full_name },
         id: newUserId(),
         user_type: "staff",
         full_name: body.full_name,
@@ -696,6 +797,7 @@ export const userHandlers = [
       "partner_id",
       "territory_ids",
       "is_active",
+      "reports_to_user_id",
     ] as const) {
       if (own && body[field] !== undefined) fields[field] = "not on your own row";
     }
@@ -761,6 +863,31 @@ export const userHandlers = [
       fields.is_active = "their office is closed: choose an open one";
     }
     if (Object.keys(fields).length > 0) return invalid(fields);
+    // ADMN-010 · FS-099: the named manager must fit the role and office the person ends with.
+    const pick = body.reports_to_user_id;
+    if (staff && typeof pick === "string") {
+      const problem = reportsToProblem(
+        pick,
+        (role ?? user.role)?.code ?? "",
+        (office ?? user.org_unit)?.id ?? "",
+        user.id,
+      );
+      if (problem !== null) {
+        return errorResponse(422, "reports_to_invalid", problem, {
+          reports_to_user_id: problem,
+        });
+      }
+    }
+    // ADMN-010 · A new role that no longer sits above someone who reports to this person.
+    if (staff && role !== null) {
+      const reporting = live().find(
+        (item) => item.reports_to?.id === user.id && levelOf(item.role?.code) >= levelOf(role.code),
+      );
+      if (reporting !== undefined) {
+        const message = `${reporting.full_name} reports to this person and would no longer be below them. Re-point them first.`;
+        return errorResponse(422, "reports_to_broken", message, { role: message });
+      }
+    }
     // On a change of role or office only, as the backend: fixing a misplaced person's name works.
     if (staff && (role !== null || office !== null)) {
       const noArea = officeHasNoArea(
@@ -783,6 +910,11 @@ export const userHandlers = [
         partnerRole === null ? user.role : { code: partnerRole.code, name: partnerRole.name };
     }
     if (territories !== null) user.territories = territories;
+    if (staff && pick !== undefined) {
+      const manager = pick === null ? undefined : find(pick);
+      user.reports_to =
+        manager === undefined ? null : { id: manager.id, full_name: manager.full_name };
+    }
     if (body.is_active !== undefined) {
       user.is_active = body.is_active;
       if (!body.is_active) user.active_sessions = 0;

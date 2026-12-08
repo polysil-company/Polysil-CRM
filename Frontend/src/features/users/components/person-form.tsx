@@ -35,6 +35,7 @@ import { USER_TYPE_LABELS } from "@/features/users/lib/user-labels";
 import { normalizeIndianMobile } from "@/lib/format";
 
 import { OfficePicker, type OfficeValue } from "./office-picker";
+import { ReportsToPicker, type ReportsToValue } from "./reports-to-picker";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PASSWORD_MIN = 12;
@@ -50,6 +51,8 @@ export interface PersonDraft {
   readonly territories: readonly TerritoryChoice[];
   readonly partner: DealerChoice | null;
   readonly password: string;
+  /** ADMN-010 · The named manager; null to work it out from the office. */
+  readonly reportsTo: ReportsToValue | null;
 }
 
 export function emptyDraft(): PersonDraft {
@@ -63,6 +66,7 @@ export function emptyDraft(): PersonDraft {
     territories: [],
     partner: null,
     password: generateTemporaryPassword(),
+    reportsTo: null,
   };
 }
 
@@ -80,6 +84,8 @@ export function draftOf(user: UserDetail): PersonDraft {
         ? null
         : { id: user.partner.id, name: user.partner.name ?? "A partner" },
     password: "",
+    reportsTo:
+      user.reportsTo === null ? null : { id: user.reportsTo.id, name: user.reportsTo.name },
   };
 }
 
@@ -94,6 +100,7 @@ export type PersonField =
   | "territories"
   | "partner"
   | "password"
+  | "reportsTo"
   | "form";
 
 const WIRE_FIELDS: Readonly<Record<string, PersonField>> = {
@@ -106,6 +113,7 @@ const WIRE_FIELDS: Readonly<Record<string, PersonField>> = {
   territory_ids: "territories",
   partner_id: "partner",
   password: "password",
+  reports_to_user_id: "reportsTo",
 };
 
 /** A 422's `fields` as the form's: unknown keys (the last administrator's `id`) go on top. */
@@ -171,6 +179,7 @@ export function createRequestOf(draft: PersonDraft): CreateUserRequest {
     org_unit_id: draft.office?.id ?? "",
     territory_ids: draft.territories.map((territory) => territory.id),
     password: draft.password,
+    ...(draft.reportsTo === null ? {} : { reports_to_user_id: draft.reportsTo.id }),
   };
 }
 
@@ -207,6 +216,10 @@ export function patchRequestOf(
           ...(user.userType === "staff" && !sameTerritories
             ? { territory_ids: draft.territories.map((territory) => territory.id) }
             : {}),
+          ...(user.userType === "staff" &&
+          (draft.reportsTo?.id ?? null) !== (before.reportsTo?.id ?? null)
+            ? { reports_to_user_id: draft.reportsTo?.id ?? null }
+            : {}),
           ...(user.userType === "partner_user" &&
           draft.partner !== null &&
           draft.partner.id !== before.partner?.id
@@ -228,12 +241,15 @@ export function PersonFields({
   onChange,
   errors,
   isSelf = false,
+  user = null,
 }: {
   mode: "create" | "edit";
   draft: PersonDraft;
   onChange: (next: PersonDraft) => void;
   errors: Partial<Record<PersonField, string>>;
   isSelf?: boolean;
+  /** The person as saved, when editing: their id and stored manager pick the choices. */
+  user?: UserDetail | null;
 }): React.JSX.Element {
   const roles = useQuery(roleListQueryOptions());
   const staffRoles = (roles.data ?? []).filter((role) => !role.portal);
@@ -394,6 +410,33 @@ export function PersonFields({
                 )}
                 <FieldError id="person-office-error">{errors.office}</FieldError>
               </Field>
+
+              {/* ADMN-010 · FS-099: not on your own row — you can't pick your own manager. */}
+              {isSelf ? null : (
+                <Field data-invalid={invalid("reportsTo")} className="sm:col-start-2">
+                  <FieldLabel htmlFor="person-reports-to">Reports to</FieldLabel>
+                  <ReportsToPicker
+                    id="person-reports-to"
+                    role={draft.role}
+                    officeId={draft.office?.id ?? null}
+                    userId={user?.id ?? null}
+                    saved={user?.reportsTo ?? null}
+                    value={draft.reportsTo}
+                    onValueChange={(reportsTo) => {
+                      set({ reportsTo });
+                    }}
+                    invalid={errors.reportsTo !== undefined}
+                    describedBy={describe("reportsTo", "person-reports-to-help")}
+                  />
+                  {errors.reportsTo === undefined ? (
+                    <FieldDescription id="person-reports-to-help">
+                      Their approvals and complaint checks go to this person, and up their chain.
+                      Leave it to work the manager out from the office.
+                    </FieldDescription>
+                  ) : null}
+                  <FieldError id="person-reportsTo-error">{errors.reportsTo}</FieldError>
+                </Field>
+              )}
 
               <Field data-invalid={invalid("territories")} className="sm:col-span-2">
                 <FieldLabel htmlFor="person-territory">Territories</FieldLabel>

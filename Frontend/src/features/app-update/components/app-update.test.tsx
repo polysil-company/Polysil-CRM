@@ -95,6 +95,42 @@ describe("[APP-017] AppUpdateOnLaunch", () => {
     expect(screen.queryByRole("region", { name: "App update" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["no release for this site", () => HttpResponse.json({ data: null })],
+    [
+      "503 releases_unavailable",
+      () =>
+        HttpResponse.json(
+          { error: { code: "releases_unavailable", message: "Try later." } },
+          { status: 503, headers: { "Retry-After": "60" } },
+        ),
+    ],
+    [
+      "429 rate_limited",
+      () =>
+        HttpResponse.json(
+          { error: { code: "rate_limited", message: "Slow down." } },
+          { status: 429 },
+        ),
+    ],
+  ])("carries on with %s, asking once (FS-101)", async (_case, answer) => {
+    let asked = 0;
+    server.use(
+      http.get(buildApiUrl("/app/android/latest"), () => {
+        asked += 1;
+        return answer();
+      }),
+    );
+    renderWithProviders(<AppUpdateOnLaunch />);
+    await waitFor(() => {
+      expect(asked).toBe(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(1);
+    expect(screen.queryByRole("region", { name: "App update" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Update to continue")).not.toBeInTheDocument();
+  });
+
   it("installs only when tapped, with the release's checksum, then waits on Android", async () => {
     const user = userEvent.setup();
     phone.install.mockImplementation(() => {

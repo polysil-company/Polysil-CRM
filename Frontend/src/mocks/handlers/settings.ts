@@ -8,6 +8,7 @@ import { can } from "@/lib/auth/permissions";
 import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
+import { MOCK_TERRITORIES } from "@/mocks/data/territories";
 import { MOCK_ROLES } from "@/mocks/data/users";
 import { mockDb } from "@/mocks/db";
 
@@ -93,6 +94,20 @@ function set(key: string, allowed: string[], description: string): SettingWire {
     allowed,
     min: null,
     max: null,
+    description,
+    updated_at: SEEDED_AT,
+  };
+}
+
+/** FS-102 · A rupee amount per state code; `{}` at first. */
+function stateAmounts(key: string, description: string): SettingWire {
+  return {
+    key,
+    kind: "state_amounts",
+    value: {},
+    allowed: null,
+    min: 0,
+    max: 10000000,
     description,
     updated_at: SEEDED_AT,
   };
@@ -260,6 +275,15 @@ export function mockSettings(): SettingWire[] {
       10000000,
       "The deposit, in rupees, a new distributor pays before approval. 0: no deposit.",
     ),
+    // FS-102 (migration 101)
+    stateAmounts(
+      "dealer_deposit_by_state",
+      "A new dealer's deposit, in rupees, for each state. A state not listed uses dealer_deposit_amount.",
+    ),
+    stateAmounts(
+      "distributor_deposit_by_state",
+      "A new distributor's deposit, in rupees, for each state. A state not listed uses distributor_deposit_amount.",
+    ),
     staffRoles(
       "deposit_relaxation_roles",
       ["regional_manager", "md_ceo"],
@@ -292,7 +316,13 @@ export function mockSettings(): SettingWire[] {
 const patchSchema = z.object({
   values: z.record(
     z.string(),
-    z.union([z.string(), z.number(), z.array(z.string()), z.array(z.number())]),
+    z.union([
+      z.string(),
+      z.number(),
+      z.array(z.string()),
+      z.array(z.number()),
+      z.record(z.string(), z.unknown()),
+    ]),
   ),
 });
 
@@ -353,9 +383,63 @@ function problemOf(setting: SettingWire, value: unknown): string | null {
         new Set(value).size === value.length
         ? null
         : "at least one staff role, none twice";
+    case "state_amounts":
+      return stateAmountsProblem(setting, value);
     default:
       return "this setting can't be changed";
   }
+}
+
+/** FS-102 · The codes of the states a deposit map may list. */
+function stateCodes(): string[] {
+  return MOCK_TERRITORIES.flatMap((territory) =>
+    territory.level === "state" && typeof territory.code === "string"
+      ? [territory.code.toUpperCase()]
+      : [],
+  );
+}
+
+/** FS-102 · The backend's messages: an unknown code, a code twice, or an amount out of range. */
+function stateAmountsProblem(setting: SettingWire, value: unknown): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return "a map of state code to whole rupees";
+  }
+  const max = setting.max ?? 10000000;
+  const seen = new Set<string>();
+  for (const [code, amount] of Object.entries(value)) {
+    const upper = code.toUpperCase();
+    if (!stateCodes().includes(upper)) return `no state ${code}`;
+    if (seen.has(upper)) return "a state is listed twice";
+    seen.add(upper);
+    if (typeof amount !== "number" || !Number.isInteger(amount) || amount < 0 || amount > max) {
+      return `${upper} must be whole rupees, 0 to ${String(max)}`;
+    }
+  }
+  return null;
+}
+
+/** FS-102 · A map's codes are stored upper-case; any other value as sent. */
+function storedValue(setting: SettingWire, value: unknown): unknown {
+  if (setting.kind !== "state_amounts" || typeof value !== "object" || value === null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([code, amount]) => [code.toUpperCase(), amount]),
+  );
+}
+
+/** FS-102 · The deposit for a state code: its row in the map, else the any-other-state amount. */
+export function mockDepositFor(type: "dealer" | "distributor", stateCode: string | null): number {
+  const settings = mockSettings();
+  const byState = settings.find((setting) => setting.key === `${type}_deposit_by_state`)?.value;
+  if (stateCode !== null && typeof byState === "object" && byState !== null) {
+    const amount: unknown = Object.entries(byState).find(
+      ([code]) => code === stateCode.toUpperCase(),
+    )?.[1];
+    if (typeof amount === "number") return amount;
+  }
+  const value = settings.find((setting) => setting.key === `${type}_deposit_amount`)?.value;
+  return typeof value === "number" ? value : 0;
 }
 
 export const settingsHandlers = [
@@ -400,7 +484,7 @@ export const settingsHandlers = [
     for (const [key, value] of Object.entries(parsed.data.values)) {
       const setting = mockSettings().find((item) => item.key === key);
       if (setting !== undefined) {
-        setting.value = value;
+        setting.value = storedValue(setting, value);
         setting.updated_at = now;
       }
     }

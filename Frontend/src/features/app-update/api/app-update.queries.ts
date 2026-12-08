@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { getInstalledApp } from "@/features/app-update/native/updater-bridge";
+import { isApiError } from "@/lib/api/errors";
 
 import { getLatestRelease } from "./app-update.api";
 
@@ -24,7 +25,9 @@ export function installedAppQueryOptions() {
 
 /**
  * APP-017 · The latest release, checked once per launch (the client's choice, 3 Dec 2026): never
- * refetched on focus or on a timer. Updates are rare.
+ * refetched on focus or on a timer. Updates are rare. FS-101: the app carries on whatever goes
+ * wrong; a dropped connection is tried once more, but `503 releases_unavailable` (Retry-After 60)
+ * and `429` are not, as the backend asks.
  */
 export function latestReleaseQueryOptions(versionCode: number | null) {
   return queryOptions({
@@ -34,7 +37,8 @@ export function latestReleaseQueryOptions(versionCode: number | null) {
     gcTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-    retry: 1,
+    retry: (failures, error) =>
+      failures < 1 && isApiError(error) && (error.kind === "network" || error.kind === "timeout"),
     meta: { dataId: "APP-017" },
   });
 }

@@ -24,6 +24,7 @@ import {
   type CreateLeadRequest,
   type ReopenLeadRequest,
   type TransitionLeadRequest,
+  type WinConfirmationRequest,
   type Lead,
   type LeadArea,
   type LeadAreasParams,
@@ -63,6 +64,8 @@ export async function listLeads(params: LeadListParams, signal?: AbortSignal): P
       campaign_id: params.campaign,
       // LEAD-019 · Left out unless asked for, as the backend's default is "not deleted".
       deleted: params.deleted === true ? true : undefined,
+      // LEAD-021 · Left out unless asked for: the leads waiting for the partner (FS-105).
+      win_pending: params.winPending === true ? true : undefined,
     },
     schema: leadPageSchema,
     signal,
@@ -104,6 +107,8 @@ export function exportLeads(
       territory_id: params.areas.join(","),
       campaign_id: params.campaign,
       deleted: params.deleted === true ? true : undefined,
+      // LEAD-021 · Left out unless asked for: the leads waiting for the partner (FS-105).
+      win_pending: params.winPending === true ? true : undefined,
     },
   });
 }
@@ -220,6 +225,50 @@ export function restoreLead({
     path: `/leads/${encodeURIComponent(leadId)}/restore`,
     idempotencyKey,
     schema: leadResponseSchema,
+  });
+}
+
+/**
+ * LEAD-021 · POST /leads/{id}/win-confirmation — the partner confirms a win staff asked for,
+ * or says it is not won, with a reason (FS-105). Dealer and distributor users only.
+ */
+export function answerWinRequest({
+  leadId,
+  body,
+  idempotencyKey,
+}: {
+  leadId: string;
+  body: WinConfirmationRequest;
+  idempotencyKey: string;
+}): Promise<Lead> {
+  return apiRequest({
+    dataId: "LEAD-021",
+    logger: log,
+    fn: "answerWinRequest",
+    method: "POST",
+    path: `/leads/${encodeURIComponent(leadId)}/win-confirmation`,
+    body,
+    idempotencyKey,
+    schema: leadResponseSchema,
+  });
+}
+
+/** LEAD-021 · DELETE /leads/{id}/win-request — staff take back a win still waiting; 204. */
+export async function withdrawWinRequest({
+  leadId,
+  idempotencyKey,
+}: {
+  leadId: string;
+  idempotencyKey: string;
+}): Promise<void> {
+  await apiRequest({
+    dataId: "LEAD-021",
+    logger: log,
+    fn: "withdrawWinRequest",
+    method: "DELETE",
+    path: `/leads/${encodeURIComponent(leadId)}/win-request`,
+    idempotencyKey,
+    schema: z.undefined(),
   });
 }
 

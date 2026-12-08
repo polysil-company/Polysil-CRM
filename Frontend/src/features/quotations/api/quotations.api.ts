@@ -12,6 +12,9 @@ import { createLogger } from "@/lib/logger";
 
 import {
   gstSlabChoicesSchema,
+  priceListChoicesSchema,
+  type PriceListChoice,
+  type PriceListChoicesParams,
   noContentSchema,
   productPageSchema,
   quotationVersionsResponseSchema,
@@ -179,6 +182,32 @@ export function getGstSlabChoices(signal?: AbortSignal): Promise<string[]> {
     method: "GET",
     path: "/pricing/gst-slabs",
     schema: gstSlabChoicesSchema,
+    signal,
+  });
+}
+
+/**
+ * QUOT-018 · GET /pricing/price-list-choices — the lists a document may be priced from
+ * (FS-098). Asked again whenever the place, partner, date or type changes.
+ */
+export function listPriceListChoices(
+  params: PriceListChoicesParams,
+  signal?: AbortSignal,
+): Promise<PriceListChoice[]> {
+  return apiRequest({
+    dataId: "QUOT-018",
+    logger: log,
+    fn: "listPriceListChoices",
+    method: "GET",
+    path: "/pricing/price-list-choices",
+    query: {
+      place_of_supply_territory_id: params.placeOfSupplyTerritoryId,
+      partner_id: params.partnerId,
+      as_of: params.asOf,
+      sales_type: params.salesType,
+      seller_gstin_id: params.sellerGstinId,
+    },
+    schema: priceListChoicesSchema,
     signal,
   });
 }

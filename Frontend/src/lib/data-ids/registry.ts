@@ -455,6 +455,20 @@ export const DATA_IDS = {
     notes:
       "BE-033, FS-073. On Deleted leads, for people who may delete and edit leads. The owner is kept; the duplicate check runs again.",
   },
+  "LEAD-021": {
+    domain: "LEAD",
+    title:
+      "A partner confirms a won lead — staff ask, the dealer or distributor confirms or says not won",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /leads/{id}/win-confirmation",
+      "DELETE /leads/{id}/win-request",
+      "GET /leads?win_pending=true",
+    ],
+    notes:
+      "FS-105. A partner's lead marked won by staff (stage change, accepted quotation or subsidy application) waits for the partner. Lost, delete and merge wait too.",
+  },
   "RPT-001": {
     domain: "RPT",
     title: "Dashboard overview — KPIs, pipeline, follow-ups, area by system, targets",
@@ -615,6 +629,23 @@ export const DATA_IDS = {
     notes:
       "line_total_too_large on the row, document_total_too_large above the totals. The ceiling itself is BE-044.",
   },
+  "QUOT-018": {
+    domain: "QUOT",
+    title: "A price list chosen on a quotation or an order — every line prices from it",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /pricing/price-list-choices",
+      "POST /pricing/quote-lines",
+      "POST /quotations",
+      "PATCH /quotations/{id}",
+      "POST /quotations/{id}/revise",
+      "POST /orders",
+      "PATCH /orders/{id}",
+    ],
+    notes:
+      "FS-098. chosen_price_list_id on the preview and saves (null: Automatic); chosen_price_list {id, name} on reads and the approvals inbox. Empty choices for partners: hide the select. 422 product_not_priced, price_list_not_applicable, quotations_disagree; 403 price_list_staff_only; warning price_list_other_sale_type.",
+  },
   "SO-001": {
     domain: "SO",
     title: "Sales orders list",
@@ -729,6 +760,16 @@ export const DATA_IDS = {
     endpoints: ["GET /lookups/partners", "POST /orders"],
     notes:
       "The farmer stays the party; only the rates follow the partner. Who can be found is BE-043.",
+  },
+  "SO-014": {
+    domain: "SO",
+    title:
+      "An order's PDF at every stage — draft and pending approval made on the click — and staff's internal copy with the approval trail (`GET /orders/{id}/pdf?copy=internal`)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /orders/{id}/pdf"],
+    notes:
+      "FS-095 and FS-091. Draft and submitted key on status (pdf_state stays none until approval); the internal copy follows pdf_internal_state, null for a dealer (403). 503 busy and pdf_unavailable on a draft or pending PDF.",
   },
   "APPR-001": {
     domain: "APPR",
@@ -1089,6 +1130,16 @@ export const DATA_IDS = {
     owner: "shared",
     status: "in-progress",
   },
+  "MKT-007": {
+    domain: "MKT",
+    title:
+      "A marketing item's picture — upload, replace and remove it in the catalogue; the thumbnail in the list and the order dialog",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["PUT /marketing-materials/{id}/image", "DELETE /marketing-materials/{id}/image"],
+    notes:
+      "FS-100. JPEG, PNG or WebP up to 10 MB; a new Idempotency-Key per file. Links signed for an hour: an <img> that fails refetches the catalogue once. 413 attachment_too_large, 422 attachment_type, 503 storage_unavailable.",
+  },
   "SCHM-001": {
     domain: "SCHM",
     title: "Schemes — the list and a scheme, for staff and the dealers they're aimed at",
@@ -1184,6 +1235,15 @@ export const DATA_IDS = {
     endpoints: ["POST /orders/{id}/reward-redemption", "DELETE /orders/{id}/reward-redemption"],
     notes:
       "The dealer's own user, on its draft. At most max_redeem_pct of the order total; whole points only; points not needed go back. 422 insufficient_points, over_redeem_limit; 409 points_on_order.",
+  },
+  "RWD-005": {
+    domain: "RWD",
+    title: "Reward points on a sales order — expected before it is fully dispatched, earned after",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /orders/{id}"],
+    notes:
+      "FS-104: order.points, commercial and industrial only; only the holders the reader may see. Null on a draft, a cancelled order, other types and without rewards.view.",
   },
   "MSTR-001": {
     domain: "MSTR",
@@ -1378,6 +1438,21 @@ export const DATA_IDS = {
     owner: "shared",
     status: "in-progress",
   },
+  "MSTR-020": {
+    domain: "MSTR",
+    title:
+      "Stock import — a warehouse's stock from Excel: add what came in, or set it to a count (`POST /imports` kind=stock)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /imports",
+      "POST /imports/{id}/check",
+      "POST /imports/{id}/commit",
+      "GET /imports/template",
+    ],
+    notes:
+      "FS-093 (stock-import.md); the MSTR-007 import with warehouse, mode, reference and count date.",
+  },
 
   "MSTR-002": {
     domain: "MSTR",
@@ -1409,6 +1484,15 @@ export const DATA_IDS = {
     endpoints: ["GET /targets", "PUT /targets"],
     notes:
       "Only for people below you in office and rank (admin and MD: anyone). 0 clears a target. A past month is closed except to global scope.",
+  },
+  "TGT-003": {
+    domain: "TGT",
+    title: "Team targets — achievement narrowed to a team or roles, and grouped by team",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /targets/achievement?team_of=&roles=&group_by=team"],
+    notes:
+      "FS-107. Staff only. Team rows can overlap; the totals count each person once. A team row opens by person with team_of set to its lead.",
   },
   "RPT-002": {
     domain: "RPT",
@@ -1461,6 +1545,15 @@ export const DATA_IDS = {
     endpoints: ["GET /reports/{name}"],
     notes:
       "FS-082. team_of is a person and everyone below them; 404 not_in_your_line outside the caller's line. Not with owner_id.",
+  },
+  "RPT-007": {
+    domain: "RPT",
+    title: "Visits and km — per field person: days on duty, duty hours, visits and GPS km",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /reports/visits-km", "GET /tracking/view-log"],
+    notes:
+      "FS-106. Staff who may track; a field officer sees themself. Opening it is written to the tracking view log (`what: km_report`), so the reports home does not ask for it.",
   },
   "SUBS-001": {
     domain: "SUBS",
@@ -1802,6 +1895,25 @@ export const DATA_IDS = {
     endpoints: ["GET /users/setup-check"],
     notes:
       "FS-082. users.edit at global scope, else 403. Also the user form's 422 office_has_no_area (ADMN-002, ADMN-003).",
+  },
+  "ADMN-010": {
+    domain: "ADMN",
+    title:
+      "Reports to — a staff member's named manager on the user form, and who an approval step or a complaint check waits on",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /users/reports-to-choices", "POST /users", "PATCH /users/{id}"],
+    notes:
+      "FS-099. reports_to_user_id on create and edit (null clears); reports_to and reports_to_active on the user; waiting_on_person on approval steps and inbox rows; checker on a complaint. 422 reports_to_invalid, reports_to_broken.",
+  },
+  "ADMN-011": {
+    domain: "ADMN",
+    title: "Deposit per state — a new dealer's and distributor's deposit for each state",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /settings", "PATCH /settings"],
+    notes:
+      "FS-102. Settings of kind state_amounts: dealer_deposit_by_state and distributor_deposit_by_state, a map of state code to whole rupees, sent whole. A state not listed takes the any-other-state amount. 422 fields under values.<key>.",
   },
   "SITE-001": {
     domain: "SITE",

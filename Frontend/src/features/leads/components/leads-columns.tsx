@@ -9,6 +9,7 @@ import {
   createSelectionColumn,
 } from "@/components/patterns/data-table";
 import { TagList, toneForLabel } from "@/components/patterns/tag";
+import { Badge } from "@/components/ui/badge";
 import type { Lead } from "@/features/leads/api/leads.schemas";
 import { LEAD_COLUMN_META } from "@/features/leads/lib/lead-table-layout";
 import { LookupName } from "@/features/lookups/components/lookup-name";
@@ -77,7 +78,18 @@ const detailColumns = columnHelper.columns([
   columnHelper.accessor("stage", {
     header: "Stage",
     enableSorting: false,
-    cell: ({ getValue }) => <LeadStageBadge stage={getValue()} />,
+    // LEAD-021 · A win waiting for the partner to confirm is marked under the stage (FS-105).
+    cell: ({ getValue, row }) =>
+      row.original.winPending ? (
+        <span className="flex flex-col items-start gap-1">
+          <LeadStageBadge stage={getValue()} />
+          <Badge variant="info" size="sm">
+            Awaiting the partner
+          </Badge>
+        </span>
+      ) : (
+        <LeadStageBadge stage={getValue()} />
+      ),
     meta: LEAD_COLUMN_META.stage,
   }),
   columnHelper.accessor("source", {

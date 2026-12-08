@@ -21,6 +21,13 @@ interface ReportEntry {
   readonly groups: readonly GroupOption[];
   /** Its figures follow the company's setting for when an order counts as a sale. */
   readonly sales: boolean;
+  /** FS-106 · Offers a month picker beside the from–to window. */
+  readonly month?: boolean;
+  /**
+   * FS-106 · Opening it is written to the tracking view log, so the home page draws its card
+   * without asking for its figures.
+   */
+  readonly logged?: boolean;
 }
 
 /**
@@ -148,6 +155,20 @@ export const REPORTS: Readonly<Record<ReportName, ReportEntry>> = {
     team: true,
     groups: [],
     sales: false,
+  },
+  // RPT-007 · FS-106. Staff who may track; a field officer sees themself.
+  "visits-km": {
+    title: "Visits and km",
+    description:
+      "Per field person: days on duty, duty hours, visits and km travelled from the phone's GPS.",
+    dates: true,
+    territory: false,
+    owner: true,
+    team: true,
+    groups: [],
+    sales: false,
+    month: true,
+    logged: true,
   },
 };
 

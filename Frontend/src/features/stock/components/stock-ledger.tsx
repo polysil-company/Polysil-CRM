@@ -2,7 +2,7 @@
 
 import { Book02Icon } from "@hugeicons/core-free-icons";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { parseAsString, useQueryState } from "nuqs";
 import type * as React from "react";
 
 import { DownloadExcelButton } from "@/components/patterns/download-excel-button";
@@ -33,10 +33,11 @@ const log = createLogger({
 
 /**
  * MSTR-014 · The stock ledger, newest first: every receipt, correction and dispatch, with the
- * dispatch and order behind it and who recorded it.
+ * dispatch and order behind it and who recorded it. The warehouse filter is in the URL.
  */
 export function StockLedger(): React.JSX.Element {
-  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  // In the URL, so an import can open the ledger on its warehouse (MSTR-020).
+  const [warehouseId, setWarehouseId] = useQueryState("warehouse", parseAsString);
   const query = useInfiniteQuery(movementsQueryOptions({ warehouseId, productId: null }));
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -49,7 +50,9 @@ export function StockLedger(): React.JSX.Element {
             id="ledger-warehouse"
             value={warehouseId}
             anyLabel="Every warehouse"
-            onValueChange={setWarehouseId}
+            onValueChange={(next) => {
+              void setWarehouseId(next);
+            }}
           />
         </Field>
         <DownloadExcelButton

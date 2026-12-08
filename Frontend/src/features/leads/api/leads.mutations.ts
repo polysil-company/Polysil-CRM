@@ -11,6 +11,7 @@ import { quotationKeys } from "@/features/quotations/api/quotations.queries";
 
 import {
   addLeadNote,
+  answerWinRequest,
   assignLead,
   createLead,
   deleteLead,
@@ -20,6 +21,7 @@ import {
   reopenLead,
   restoreLead,
   transitionLead,
+  withdrawWinRequest,
   type AddLeadNoteInput,
   type AssignLeadInput,
   type CreateLeadInput,
@@ -222,6 +224,50 @@ export function useMergeLead(): UseMutationResult<Lead, Error, Parameters<typeof
       applyLeadChange(queryClient, survivor);
       void queryClient.invalidateQueries({ queryKey: leadKeys.detail(leadId) });
       void queryClient.invalidateQueries({ queryKey: leadKeys.duplicates() });
+    },
+  });
+}
+
+/**
+ * LEAD-021 · The partner's answer to a win request: confirmed, the lead comes back won;
+ * declined, it comes back at its stage with nothing waiting. On a refusal the lead refetches:
+ * a 409 means the request on screen is out of date.
+ */
+export function useAnswerWinRequest(): UseMutationResult<
+  Lead,
+  Error,
+  Parameters<typeof answerWinRequest>[0]
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: [...leadKeys.all, "answer-win"],
+    mutationFn: answerWinRequest,
+    meta: { dataId: "LEAD-021" },
+    onSuccess: (lead) => {
+      applyLeadChange(queryClient, lead);
+    },
+    onError: (_error, { leadId }) => {
+      void queryClient.invalidateQueries({ queryKey: leadKeys.detail(leadId) });
+    },
+  });
+}
+
+/** LEAD-021 · Staff take back a win request; the 204 has no body, so the lead refetches. */
+export function useWithdrawWinRequest(): UseMutationResult<
+  void,
+  Error,
+  Parameters<typeof withdrawWinRequest>[0]
+> {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: [...leadKeys.all, "withdraw-win"],
+    mutationFn: withdrawWinRequest,
+    meta: { dataId: "LEAD-021" },
+    onSettled: (_result, _error, { leadId }) => {
+      void queryClient.invalidateQueries({ queryKey: leadKeys.detail(leadId) });
+      void queryClient.invalidateQueries({ queryKey: leadKeys.timeline(leadId) });
+      void queryClient.invalidateQueries({ queryKey: leadKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: leadKeys.stats() });
     },
   });
 }

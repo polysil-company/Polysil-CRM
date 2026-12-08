@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { LeadAreaFilter } from "@/features/leads/components/lead-area-filter";
-import { downloadReport } from "@/features/reports/api/reports.api";
+import { downloadReport, reportDataId } from "@/features/reports/api/reports.api";
 import {
   REPORT_MAX_DAYS,
   REPORT_MAX_ROLES,
@@ -130,7 +130,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
               fallbackName={`report-${name}.xlsx`}
               what={`the ${entry.title.toLowerCase()} report`}
               logger={log}
-              dataId="RPT-002"
+              dataId={reportDataId(name)}
             />
           ) : null}
         </div>
@@ -141,6 +141,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
           <DayRange
             from={values.from}
             to={values.to}
+            month={entry.month === true}
             onChange={(range) => {
               void setValues(range);
             }}
@@ -219,17 +220,54 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
   );
 }
 
+/** "2026-11" → the month's first and last day, as the backend takes a month (FS-106). */
+function monthWindow(month: string): { from: string; to: string } | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(month);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const index = Number(match[2]);
+  if (index < 1 || index > 12) return null;
+  // Day 0 of the next month is this month's last day; UTC keeps it off the device's zone.
+  const last = new Date(Date.UTC(year, index, 0)).getUTCDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+}
+
+/** The month a window covers exactly, for the picker to show; empty for any other window. */
+function monthOf(from: string | null, to: string | null): string {
+  if (from === null || to === null) return "";
+  const month = from.slice(0, 7);
+  const window = monthWindow(month);
+  return window !== null && window.from === from && window.to === to ? month : "";
+}
+
 function DayRange({
   from,
   to,
+  month,
   onChange,
 }: {
   from: string | null;
   to: string | null;
+  /** FS-106 · Offer a month picker that sets the window to that month's first and last day. */
+  month: boolean;
   onChange: (range: { from?: string | null; to?: string | null }) => void;
 }): React.JSX.Element {
   return (
     <div role="group" aria-label="Window" className="flex flex-wrap items-center gap-2">
+      {month ? (
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          Month
+          <Input
+            type="month"
+            value={monthOf(from, to)}
+            className="h-control-sm w-auto"
+            onChange={(event) => {
+              const window = monthWindow(event.target.value);
+              onChange(window ?? { from: null, to: null });
+            }}
+          />
+        </label>
+      ) : null}
       <label className="flex items-center gap-2 text-sm text-muted-foreground">
         From
         <Input

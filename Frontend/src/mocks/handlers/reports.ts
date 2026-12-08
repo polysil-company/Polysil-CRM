@@ -17,10 +17,14 @@ import { readMockRole } from "@/lib/dev/mock-settings";
 import { calendarDayOf, shiftCalendarDay, todayInIndia } from "@/lib/format";
 import { mockLookupRows } from "@/mocks/data/lookups";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
+import { mockMeFor } from "@/mocks/data/sessions";
 import { mockTerritoryLineage } from "@/mocks/data/territories";
+import { MOCK_TRACKED } from "@/mocks/data/tracking";
 import { MOCK_ROLES } from "@/mocks/data/users";
 import { mockDb } from "@/mocks/db";
 
+import { logView } from "./policy";
+import { dealerRatingOf } from "./ratings";
 import { applyScenario } from "./scenario";
 import { errorResponse, mockWorkbook } from "./shared";
 import { mockApplications } from "./subsidy-applications";
@@ -51,6 +55,7 @@ const STAFF_ONLY: ReadonlySet<ReportName> = new Set([
   "follow-ups",
   "territory-performance",
   "campaign-performance",
+  "visits-km",
 ]);
 const FUNNEL = ["new", "contacted", "qualified", "quoted", "negotiation", "won"] as const;
 const DROP_OFF = ["contacted", "qualified", "quoted"] as const;
@@ -449,6 +454,21 @@ function followUps(
   };
 }
 
+/** RPT-002 · The dealer card's rating and feedback, or nulls for a reader without payments. */
+function ratingColumns(partnerId: string): {
+  rating: string | null;
+  feedback_average: string | null;
+  feedback_count: number | null;
+} {
+  if (!seesUnlisted()) return { rating: null, feedback_average: null, feedback_count: null };
+  const card = dealerRatingOf(partnerId);
+  return {
+    rating: card.rating,
+    feedback_average: card.feedback.average,
+    feedback_count: card.feedback.count,
+  };
+}
+
 function dealerPerformance(filters: Filters): ReportWire<"dealer-performance"> {
   const dealers = new Map<string, { name: string; orders: OrderWire[] }>();
   for (const order of sales(filters, false)) {
@@ -486,6 +506,8 @@ function dealerPerformance(filters: Filters): ReportWire<"dealer-performance"> {
         complaints: has("complaints")
           ? mockDb.complaints.filter((complaint) => complaint.partner?.id === id).length
           : null,
+        // RPT-002 · FS-103: the card's figures, for those who may see payments.
+        ...ratingColumns(id),
       };
     })
     .sort((left, right) => Number(right.order_value) - Number(left.order_value));
@@ -915,6 +937,82 @@ const GROUPS: Partial<Readonly<Record<ReportName, readonly string[]>>> = {
   "sales-forecast": ["owner", "territory", "source"],
 };
 
+// ── visits and km (RPT-007, FS-106) ─────────────────────────────────────────────
+
+const ROLE_NAMES: Readonly<Record<string, string>> = {
+  field_officer: "Field Officer",
+  district_manager: "District Manager",
+};
+
+/**
+ * The tracked people, each with figures that follow from their id and the window: a field
+ * officer sees only themself. One reports a fake location; the last is deactivated, and still
+ * listed for the days they worked. Opening it is written to the view log, as the backend does.
+ * The mock's field officer is the `employee` role.
+ */
+function visitsKm(filters: Filters): ReportWire<"visits-km"> {
+  const me = mockMeFor(readMockRole()).data;
+  const days =
+    (Date.parse(`${filters.to}T00:00:00Z`) - Date.parse(`${filters.from}T00:00:00Z`)) / DAY_MS + 1;
+  const live = filters.to === todayInIndia();
+  const people = MOCK_TRACKED.filter(
+    (person) =>
+      (readMockRole() !== "employee" || person.id === me.id) && ownerMatches(filters, person.id),
+  );
+  const rows = people.map((person, index) => {
+    const seed = hash(`${person.id}${filters.from}${filters.to}`);
+    const onDuty = Math.max(0, Math.round((days * 5) / 7) - (seed % 3));
+    const visits = onDuty * (2 + (seed % 3));
+    const visitsLead = Math.round(visits * 0.7);
+    const visitsPartner = Math.round(visits * 0.2);
+    const withoutKm = onDuty === 0 ? 0 : seed % 2;
+    const km = onDuty === 0 ? 0 : (onDuty - withoutKm) * (40 + (seed % 30)) + (seed % 10) / 10;
+    return {
+      user: {
+        id: person.id,
+        full_name: person.name,
+        is_active: index === MOCK_TRACKED.length - 1 ? false : true,
+      },
+      role: { code: person.role, name: ROLE_NAMES[person.role] ?? person.role },
+      office: { id: "office-rajkot", name: "Rajkot" },
+      days_on_duty: onDuty,
+      duty_hours: (onDuty * 8.2).toFixed(1),
+      visits,
+      visits_lead: visitsLead,
+      visits_partner: visitsPartner,
+      visits_other: visits - visitsLead - visitsPartner,
+      visits_auto_closed: seed % 3,
+      km: km.toFixed(1),
+      km_per_duty_day: onDuty === 0 ? null : (km / onDuty).toFixed(1),
+      days_without_km: withoutKm,
+      days_with_mock: person.isMock ? 1 : 0,
+      km_today_live: live && person.state === "on_duty",
+    };
+  });
+  const sum = (pick: (row: (typeof rows)[number]) => number): number =>
+    rows.reduce((total, row) => total + pick(row), 0);
+  const km = sum((row) => Number(row.km));
+  const onDuty = sum((row) => row.days_on_duty);
+  logView("km_report", null, filters.from, filters.to);
+  return {
+    ...capped(rows),
+    totals: {
+      days_on_duty: onDuty,
+      duty_hours: sum((row) => Number(row.duty_hours)).toFixed(1),
+      visits: sum((row) => row.visits),
+      visits_lead: sum((row) => row.visits_lead),
+      visits_partner: sum((row) => row.visits_partner),
+      visits_other: sum((row) => row.visits_other),
+      visits_auto_closed: sum((row) => row.visits_auto_closed),
+      km: km.toFixed(1),
+      km_per_duty_day: onDuty === 0 ? null : (km / onDuty).toFixed(1),
+      days_without_km: sum((row) => row.days_without_km),
+      days_with_mock: sum((row) => row.days_with_mock),
+    },
+    filters: filtersOut(filters),
+  };
+}
+
 /** The report's data, a refusal, or a 422. */
 function run(name: ReportName, params: URLSearchParams): Response | { rows: readonly object[] } {
   const groups = GROUPS[name];
@@ -949,6 +1047,8 @@ function run(name: ReportName, params: URLSearchParams): Response | { rows: read
       return refusal(name, "leads") ?? salesForecast(params, groupBy, filters);
     case "insights":
       return refusal(name, "leads") ?? insights(filters);
+    case "visits-km":
+      return refusal(name, "tracking") ?? visitsKm(filters);
   }
 }
 

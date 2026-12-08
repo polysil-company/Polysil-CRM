@@ -122,6 +122,14 @@ function disagreementLabel(field: string): string {
   return DISAGREEMENT_LABELS[field] ?? `the ${field.replace(/_/g, " ")}`;
 }
 
+/** "no rate for X in Y" → "No rate for X in Y."; null when there is nothing to say. */
+function sentenceOf(text: string | undefined): string | null {
+  const trimmed = text?.trim() ?? "";
+  if (trimmed === "") return null;
+  const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
 /** Why the backend refused a save, a submit, a cancel, a dispatch, a void or a close. */
 export function orderRefusal(error: unknown): OrderRefusal {
   if (!isApiError(error)) {
@@ -248,6 +256,14 @@ export function orderRefusal(error: unknown): OrderRefusal {
         stale: true,
       };
     case "quotations_disagree": {
+      // QUOT-018 · FS-098: quotations priced from different lists; the message names each one.
+      if (fields.chosen_price_list_id !== undefined) {
+        return {
+          title: "The quotations use different price lists",
+          message: sentenceOf(fields.chosen_price_list_id) ?? error.message,
+          stale: false,
+        };
+      }
       // SO-011 · the backend names the field the quotations differ on
       const differs = Object.keys(fields).map(disagreementLabel);
       return {
@@ -328,6 +344,22 @@ export function orderRefusal(error: unknown): OrderRefusal {
         message: "Export, sample and subsidised orders are made by Polysil staff.",
         stale: false,
       };
+    // QUOT-018 · FS-098: a stored choice that stopped applying is refused at submit too, though
+    // the request names no list; its message says why, and names a list that covers the date.
+    case "price_list_not_applicable":
+      return {
+        title: "The chosen price list doesn't apply",
+        message: `${sentenceOf(fields.chosen_price_list_id) ?? error.message} Edit the draft to choose another list, or Automatic.`,
+        stale: false,
+      };
+    case "product_not_priced":
+      return {
+        title: "An item isn't on the chosen price list",
+        message: `${error.message} Remove the item, or choose another list.`,
+        stale: false,
+      };
+    case "price_list_staff_only":
+      return { title: "Only staff choose a price list", message: error.message, stale: false };
     default: {
       const view = toUserFacingError(error);
       return { title: view.title, message: view.description, stale: false };

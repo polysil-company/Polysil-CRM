@@ -35,6 +35,11 @@ const queueRowWireSchema = z.object({
   role: z.string().min(1),
   /** Nobody of the step's own role covers it; a higher manager may decide it. */
   stalled: z.boolean(),
+  /**
+   * ADMN-010 · FS-099: the person the step waits on, when the owner's named chain picks one.
+   * The inbox holds a step that waits on you even when it is another role's.
+   */
+  waiting_on_person: z.object({ id: z.string().min(1), full_name: z.string() }).nullish(),
   doc_type: z.enum(APPROVAL_DOC_TYPES),
   document: z.object({
     id: z.string().min(1),
@@ -51,6 +56,11 @@ const queueRowWireSchema = z.object({
     request_remark: z.string().nullish(),
     /** QUOT-015 · Lines whose GST slab was picked rather than taken from the HSN. */
     gst_changed_lines: z.number().int().nonnegative().default(0),
+    /**
+     * QUOT-018 · The price list the user chose, for the approver (FS-098). A cheaper list asks no
+     * approval of its own. Null when automatic, on a refund, or unreadable.
+     */
+    chosen_price_list: z.object({ id: z.string().min(1), name: z.string() }).nullish(),
   }),
   waiting_since: isoDateTime,
 });
@@ -62,6 +72,10 @@ const queueRowSchema = queueRowWireSchema.transform((wire) => ({
   seq: wire.seq,
   role: wire.role,
   stalled: wire.stalled,
+  waitingOnPerson:
+    wire.waiting_on_person == null
+      ? null
+      : { id: wire.waiting_on_person.id, name: wire.waiting_on_person.full_name.trim() },
   docType: wire.doc_type,
   document: {
     id: wire.document.id,
@@ -77,6 +91,7 @@ const queueRowSchema = queueRowWireSchema.transform((wire) => ({
     discountPct: wire.document.discount_pct ?? null,
     requestRemark: wire.document.request_remark?.trim() || null,
     gstChangedLines: wire.document.gst_changed_lines,
+    chosenPriceList: wire.document.chosen_price_list ?? null,
   },
   waitingSince: wire.waiting_since,
 }));
@@ -141,8 +156,13 @@ export type DecisionForm = { remark: string };
 
 // ── approval limits (APPR-002) ────────────────────────────────────────────────────
 
-/** An order's limits are for the three managers; a quotation's discount for five roles. */
+/** A refund's limits are for the order's three managers; a quotation's discount for five roles. */
 export const ORDER_LIMIT_ROLES = ["district_manager", "state_manager", "regional_manager"] as const;
+/**
+ * APPR-002 · A sales order's ladder (FS-094): the three managers, then the MD / CEO, who joins
+ * only above the Regional Manager's limit. Accounts approves first and Dispatch last.
+ */
+export const SALES_ORDER_LIMIT_ROLES = [...ORDER_LIMIT_ROLES, "md_ceo"] as const;
 export const DISCOUNT_LIMIT_ROLES = [
   "field_officer",
   "district_manager",

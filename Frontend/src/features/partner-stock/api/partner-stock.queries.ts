@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
+import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import { listPartnerInvoices, listPartnerMovements, listPartnerStock } from "./partner-stock.api";
 import type {
@@ -16,6 +16,7 @@ export const partnerStockKeys = {
   all: ["partner-stock"] as const,
   stock: ["partner-stock", "stock"] as const,
   list: (params: PartnerStockParams) => [...partnerStockKeys.stock, "list", params] as const,
+  onHand: (productId: string) => [...partnerStockKeys.stock, "on-hand", productId] as const,
   movements: (params: PartnerMovementParams) =>
     [...partnerStockKeys.stock, "movements", params] as const,
   invoices: ["partner-stock", "invoices"] as const,
@@ -34,6 +35,24 @@ export function partnerStockQueryOptions(params: PartnerStockParams) {
     getNextPageParam: (page) => page.nextCursor,
     placeholderData: keepPreviousData,
     meta: { dataId: "CHNL-009" },
+  });
+}
+
+/**
+ * CHNL-010 · What the signed-in partner holds of one product now, or null when it has never
+ * held it: shown beside each line of a record, so an opening balance types only the difference.
+ */
+export function partnerOnHandQueryOptions(productId: string) {
+  return queryOptions({
+    queryKey: partnerStockKeys.onHand(productId),
+    queryFn: async ({ signal }) => {
+      const page = await listPartnerStock(
+        { partnerId: null, productId, cursor: FIRST_PAGE },
+        signal,
+      );
+      return page.items[0] ?? null;
+    },
+    meta: { dataId: "CHNL-010" },
   });
 }
 

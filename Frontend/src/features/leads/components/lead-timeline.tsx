@@ -3,6 +3,7 @@
 import {
   Activity01Icon,
   ArrowRight02Icon,
+  CancelCircleIcon,
   CheckmarkBadge01Icon,
   Clock01Icon,
   Copy01Icon,
@@ -38,7 +39,9 @@ import {
   type LeadRef,
   type TimelineDocument,
   type TimelineEntry,
+  type WinWithdrawnReason,
 } from "@/features/leads/lib/timeline-entries";
+import { WIN_REQUEST_VIA_LABELS } from "@/features/leads/lib/win-request";
 import { lookupListQueryOptions } from "@/features/lookups/api/lookups.queries";
 import { LookupName } from "@/features/lookups/components/lookup-name";
 import { findLookupNameById } from "@/features/lookups/lib/lookup-labels";
@@ -208,6 +211,12 @@ function appearanceOf(entry: TimelineEntry): { icon: IconGlyph; tone: Tone } {
       return { icon: Note01Icon, tone: "primary" };
     case "stage":
       return { icon: ArrowRight02Icon, tone: stageTone(entry.to) };
+    case "win-requested":
+      return { icon: Clock01Icon, tone: "info" };
+    case "win-declined":
+      return { icon: CancelCircleIcon, tone: "warning" };
+    case "win-withdrawn":
+      return { icon: Undo02Icon, tone: "neutral" };
     case "reopened":
       return { icon: RotateLeft01Icon, tone: "warning" };
     case "assigned":
@@ -315,6 +324,14 @@ function DuplicatesFound({ matches }: { matches: readonly LeadRef[] }): React.JS
   );
 }
 
+/** LEAD-021 · How a win request ended without the partner's answer. */
+const WIN_WITHDRAWN_SENTENCES: Readonly<Record<WinWithdrawnReason, string>> = {
+  withdrawn: "withdrew the win request",
+  partner_changed: "· The win request ended: the lead's partner changed",
+  won_by_partner: "· The win request ended: the partner won the lead",
+  basis_cancelled: "· The win request ended: what it rested on was cancelled",
+};
+
 function stageName(stage: LeadStage | null): string {
   return stage === null ? "another stage" : LEAD_STAGE_LABELS[stage];
 }
@@ -337,6 +354,9 @@ function EntrySentence({ entry }: { entry: TimelineEntry }): React.JSX.Element {
     case "note":
       return <>added a note</>;
     case "stage":
+      if (entry.confirmedByPartner) {
+        return <>confirmed the win</>;
+      }
       return entry.from === null ? (
         <>moved the lead to {stageName(entry.to)}</>
       ) : (
@@ -346,6 +366,17 @@ function EntrySentence({ entry }: { entry: TimelineEntry }): React.JSX.Element {
       );
     case "reopened":
       return <>reopened the lead{entry.to === null ? null : <> at {stageName(entry.to)}</>}</>;
+    case "win-requested":
+      return (
+        <>
+          asked the partner to confirm the win
+          {entry.via === null ? null : <> ({WIN_REQUEST_VIA_LABELS[entry.via]})</>}
+        </>
+      );
+    case "win-declined":
+      return <>said the lead is not won</>;
+    case "win-withdrawn":
+      return <>{WIN_WITHDRAWN_SENTENCES[entry.reason ?? "withdrawn"]}</>;
     case "assigned":
       return <>{assignmentSentence(entry)}</>;
     case "updated":
@@ -428,6 +459,9 @@ function EntryDetail({ entry }: { entry: TimelineEntry }): React.JSX.Element | n
   }
   if (entry.type === "reopened" && entry.note !== null) {
     return <Quote>{entry.note}</Quote>;
+  }
+  if (entry.type === "win-declined" && entry.remark !== null) {
+    return <Quote>{entry.remark}</Quote>;
   }
   if (entry.type === "stage" && entry.to === "lost") {
     return <LostDetail reasonId={entry.lostReasonId} note={entry.lostNote} />;

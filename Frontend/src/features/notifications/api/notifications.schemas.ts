@@ -37,6 +37,9 @@ export const NOTIFICATION_KINDS = [
   "subsidy_closed",
   "subsidy_cancelled",
   "subsidy_reopened",
+  // LEAD-021 · A partner's lead waits for its confirmation, or the partner said it is not won
+  "lead_win_requested",
+  "lead_win_declined",
 ] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 

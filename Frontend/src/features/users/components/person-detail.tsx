@@ -318,6 +318,16 @@ function PersonView({ user }: { user: UserDetail }): React.JSX.Element {
             <dl className="grid gap-4 sm:grid-cols-2">
               <Item label="Role">{role}</Item>
               <Item label={staff ? "Office" : "Partner"}>{anchorOf(user)}</Item>
+              {/* ADMN-010 · FS-099: the named manager, or worked out from the office. */}
+              {staff ? (
+                <Item label="Reports to">
+                  {user.reportsTo === null
+                    ? "Worked out from office"
+                    : user.reportsTo.active
+                      ? user.reportsTo.name
+                      : `${user.reportsTo.name} (inactive): requests go to the next manager up`}
+                </Item>
+              ) : null}
               {staff ? (
                 <Item label="Territories" className="sm:col-span-2">
                   {user.territories.length === 0 ? (

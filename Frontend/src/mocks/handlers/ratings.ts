@@ -120,7 +120,7 @@ function valueScore(value: number, bands: readonly number[]): number {
 }
 
 /** RATE-004 · As `dealer_rating()`: worked out on every read from the orders and payments. */
-function dealerRatingOf(partnerId: string): DealerRatingWire {
+export function dealerRatingOf(partnerId: string): DealerRatingWire {
   const days = windowDays();
   const since = Date.now() - days * DAY_MS;
   const orders = mockDb.orders.filter(

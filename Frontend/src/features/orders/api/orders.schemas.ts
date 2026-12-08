@@ -57,6 +57,23 @@ export type OrderPdfState = (typeof ORDER_PDF_STATES)[number];
 
 const isoDateTime = z.iso.datetime({ offset: true });
 const isoDate = z.iso.date();
+
+/** RWD-005 · `expected` before the order is fully dispatched or closed short; `earned` after. */
+export const ORDER_POINTS_KINDS = ["expected", "earned"] as const;
+
+/** RWD-005 · FS-104: only the holders this reader may see points for. */
+const orderPointsWireSchema = z.object({
+  kind: z.enum(ORDER_POINTS_KINDS),
+  holders: z.array(
+    z.object({
+      holder: z.enum(["partner", "staff"]),
+      name: z.string(),
+      points: z.number().int().positive(),
+    }),
+  ),
+  /** expected: today in India. earned: the last dispatch's date; null when nothing was sent. */
+  as_of: isoDate.nullable(),
+});
 const decimal = z.string().regex(/^-?\d+(\.\d+)?$/);
 /** A name the backend does not guarantee non-empty prints "—" rather than failing the order. */
 const displayText = z.string().transform((value) => (value.trim() === "" ? EMPTY_VALUE : value));
@@ -345,11 +362,17 @@ const approvalStepSchema = z
      * decides it instead (walk F-11). Always false for a partner user.
      */
     stalled: z.boolean().nullish(),
+    /**
+     * ADMN-010 · FS-099: the person the step waiting now waits on, when the owner's named chain
+     * (Reports to) picks one. Null otherwise, and always for a partner user.
+     */
+    waiting_on_person: userRef.nullish(),
   })
   .transform((wire) => ({
     id: wire.id,
     seq: wire.seq,
     role: wire.role,
+    waitingOnPerson: wire.waiting_on_person ?? null,
     decidedRole: wire.decided_role ?? null,
     decision: wire.decision ?? null,
     by: wire.by ?? null,
@@ -503,6 +526,11 @@ export const orderWireSchema = z.object({
   price_effective_date: isoDate,
   tax_date: isoDate.nullable(),
   is_provisional: z.boolean(),
+  /**
+   * QUOT-018 · The list the user chose; every line prices from it (FS-098). Null: Automatic, or a
+   * list the reader can't see.
+   */
+  chosen_price_list: z.object({ id: z.string().min(1), name: z.string() }).nullish(),
   lines: z.array(orderLineSchema),
   /** QUOT-015 · The freight, or null. */
   freight: freightWireSchema.nullish(),
@@ -532,6 +560,10 @@ export const orderWireSchema = z.object({
   remarks: z.string().nullable(),
   pdf_state: z.enum(ORDER_PDF_STATES),
   pdf_error: z.string().nullish(),
+  /** SO-014 · The internal copy (FS-091); null for a dealer, so its presence marks staff. */
+  pdf_internal_state: z.enum(ORDER_PDF_STATES).nullish(),
+  /** RWD-005 · Reward points, expected then earned (FS-104); null where none apply. */
+  points: orderPointsWireSchema.nullish(),
   confirmation: z.enum(["queued", "no_mobile", "disabled"]).nullish(),
   submitted_at: isoDateTime.nullable(),
   approved_at: isoDateTime.nullable(),
@@ -592,6 +624,7 @@ export const orderSchema = orderWireSchema.transform((wire) => ({
   priceEffectiveDate: wire.price_effective_date,
   taxDate: wire.tax_date,
   isProvisional: wire.is_provisional,
+  chosenPriceList: wire.chosen_price_list ?? null,
   lines: wire.lines,
   freight: wire.freight ?? null,
   installation: wire.installation ?? null,
@@ -620,6 +653,15 @@ export const orderSchema = orderWireSchema.transform((wire) => ({
   remarks: wire.remarks,
   pdfState: wire.pdf_state,
   pdfError: wire.pdf_error ?? null,
+  pdfInternalState: wire.pdf_internal_state ?? null,
+  points:
+    wire.points == null
+      ? null
+      : {
+          kind: wire.points.kind,
+          holders: wire.points.holders,
+          asOf: wire.points.as_of,
+        },
   confirmation: wire.confirmation ?? null,
   submittedAt: wire.submitted_at,
   approvedAt: wire.approved_at,
@@ -702,6 +744,8 @@ export interface CreateDirectOrder {
   readonly fittings?: FreightRequest;
   /** DISP-003 · "Order to"; null or left out means the default. Staff only (a dealer gets 422). */
   readonly warehouse_id?: string | null;
+  /** QUOT-018 · Staff only; omitted or null: Automatic (FS-098). */
+  readonly chosen_price_list_id?: string | null;
 }
 
 /** SO-005 · PUT /orders/{id}/lines — every line of a draft, priced as new. */
@@ -726,6 +770,8 @@ export interface PatchOrderRequest {
   readonly remarks?: string | null;
   /** DISP-003 · "Order to"; null means the default. Staff only. */
   readonly warehouse_id?: string | null;
+  /** QUOT-018 · Omit to keep; null for Automatic; an id to choose. Fixed on an order from quotations. */
+  readonly chosen_price_list_id?: string | null;
   readonly expected_status: "draft";
 }
 

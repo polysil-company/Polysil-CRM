@@ -11,7 +11,7 @@ import { buildApiUrl } from "@/lib/api/url";
 import { can, type ModuleCode, type PermissionAction } from "@/lib/auth/permissions";
 import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
-import { normalizeIndianMobile } from "@/lib/format";
+import { normalizeIndianMobile, todayInIndia } from "@/lib/format";
 import {
   MOCK_IMPORT_FIELDS,
   MOCK_SAMPLE_WORKBOOKS,
@@ -22,10 +22,13 @@ import {
   suggestMapping,
   type MockImportBatch,
   type MockSheet,
+  type MockStockImportOptions,
 } from "@/mocks/data/imports";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { withCounts, type MockProductRecord } from "@/mocks/data/products";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
+import { mockMeFor } from "@/mocks/data/sessions";
+import { mockStockId } from "@/mocks/data/stock";
 import { MOCK_TERRITORIES } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
@@ -35,7 +38,8 @@ import { errorResponse, readMultipart } from "./shared";
 
 /**
  * MSTR-007 · The Excel import (backend `docs/api/imports.md`): upload, check against a mapping,
- * commit, discard. Each kind needs its permission; partner and price imports are staff only.
+ * commit, discard. Each kind needs its permission; partner, price and stock imports are staff
+ * only. A stock import (MSTR-020, handover `stock-import.md`) also takes its options at check.
  * The mock reads a `.csv` itself and answers any `.xlsx` with its kind's sample workbook.
  */
 
@@ -54,9 +58,10 @@ const PERMISSIONS: Readonly<
     ["sales_orders", "create"],
     ["quotations", "create"],
   ],
+  stock: [["stock", "create"]],
 };
 
-const STAFF_ONLY: readonly ImportKind[] = ["partners", "price_list_items"];
+const STAFF_ONLY: readonly ImportKind[] = ["partners", "price_list_items", "stock"];
 
 function permitted(kind: ImportKind): boolean {
   const role = readMockRole();
@@ -463,6 +468,232 @@ const EVALUATE: Partial<Record<ImportKind, Evaluate>> = {
     }),
 };
 
+// ── MSTR-020 · stock ─────────────────────────────────────────────────────────
+
+/** Quantities in thousandths, so sums of decimals never drift. */
+const milli = (value: string): number => Math.round(Number(value) * 1000);
+const fromMilli = (value: number): string => {
+  const text = (value / 1000).toFixed(3).replace(/\.?0+$/, "");
+  return text === "-0" ? "0" : text;
+};
+
+function stockOnHand(warehouseId: string, productId: string): number {
+  return mockDb.stockMovements
+    .filter((row) => row.warehouse.id === warehouseId && row.product.id === productId)
+    .reduce((sum, row) => sum + milli(row.qty), 0);
+}
+
+/**
+ * Each row against the warehouse's stock now. The backend compares a count with the stock at
+ * the end of `as_of`; the mock has no history to replay, so it compares with today's.
+ */
+function evaluateStock(
+  rows: MockImportBatch["rows"],
+  mapping: Readonly<Record<string, number>>,
+  options: MockStockImportOptions,
+): RowResult[] {
+  return rows.map(({ cells }) => {
+    const code = cellOf(cells, mapping, "item_code");
+    const description = cellOf(cells, mapping, "description");
+    const qty = cellOf(cells, mapping, "qty").replace(/,/g, "");
+    const uom = cellOf(cells, mapping, "uom");
+    const errors: Record<string, string> = { ...productProblem(code, description) };
+    const product = productFor(code, description);
+    if (qty === "") errors.qty = "required";
+    else if (!/^\d+(\.\d{1,3})?$/.test(qty)) errors.qty = "a number, 0 or more";
+    else if (options.mode === "add" && Number(qty) <= 0) errors.qty = "more than 0";
+    else if (product?.uom_decimals === 0 && !Number.isInteger(Number(qty))) {
+      errors.qty = "whole units only";
+    }
+    if (product !== undefined && uom !== "" && headerKey(uom) !== headerKey(product.uom)) {
+      errors.uom = `not the product's unit (${product.uom})`;
+    }
+    if (product !== undefined && !product.is_active) {
+      errors[code === "" ? "description" : "item_code"] = "switched off";
+    }
+    if (product === undefined || Object.keys(errors).length > 0) {
+      return { errors, values: { ...productValues(product), qty } };
+    }
+    const now = stockOnHand(options.warehouseId, product.id);
+    const change = options.mode === "add" ? milli(qty) : milli(qty) - now;
+    return {
+      errors,
+      values: {
+        product_id: product.id,
+        product: product.description,
+        item_code: product.item_code ?? "",
+        uom: product.uom,
+        qty: fromMilli(milli(qty)),
+        on_hand: fromMilli(now),
+        change: fromMilli(change),
+        after: fromMilli(now + change),
+      },
+    };
+  });
+}
+
+function changeOf(result: RowResult): number {
+  const change = result.values.change;
+  return typeof change === "string" ? milli(change) : 0;
+}
+
+/** What the commit compares with a fresh check: every good row's product and figures. */
+function stockFingerprint(results: readonly RowResult[]): string {
+  return results
+    .filter((result) => Object.keys(result.errors).length === 0)
+    .map((result) => `${String(result.values.product_id)}:${String(result.values.on_hand)}`)
+    .join("|");
+}
+
+function stockSummary(
+  options: MockStockImportOptions,
+  results: readonly RowResult[],
+): { summary: NonNullable<ImportCheckWire["stock"]>; warnings: Record<string, string> } {
+  const warehouse = mockDb.warehouses.find((item) => item.id === options.warehouseId);
+  const good = results.filter((result) => Object.keys(result.errors).length === 0);
+  const changes = good.filter((result) => changeOf(result) !== 0).length;
+  const belowZero =
+    options.mode === "add"
+      ? good.filter((result) => {
+          const onHand = result.values.on_hand;
+          return typeof onHand === "string" && milli(onHand) < 0;
+        }).length
+      : 0;
+  const earlierRow =
+    options.mode === "add"
+      ? mockDb.stockMovements.find(
+          (row) =>
+            row.warehouse.id === options.warehouseId &&
+            row.kind === "receipt" &&
+            row.reference === options.reference,
+        )
+      : undefined;
+  const warnings: Record<string, string> = {};
+  if (belowZero > 0) {
+    warnings.qty = `${String(belowZero)} products are below zero here now: use Set to the count.`;
+  }
+  if (earlierRow !== undefined) {
+    warnings.reference =
+      "Receipts with this reference already exist. Saving again adds them again.";
+  }
+  if (options.mode === "count") {
+    warnings.description = "Products not in this file keep their stock.";
+  }
+  return {
+    summary: {
+      warehouse: {
+        id: options.warehouseId,
+        code: warehouse?.code ?? "",
+        name: warehouse?.name ?? "",
+      },
+      mode: options.mode,
+      reference: options.reference,
+      as_of: options.asOf,
+      changes,
+      unchanged: good.length - changes,
+      decreases: good.filter((result) => changeOf(result) < 0).length,
+      below_zero: belowZero,
+      earlier:
+        earlierRow === undefined
+          ? null
+          : { at: earlierRow.created_at, by: earlierRow.created_by?.full_name ?? null },
+      fingerprint: stockFingerprint(results),
+    },
+    warnings,
+  };
+}
+
+/** Writes a movement for each good row that changes the stock. */
+function commitStock(
+  batch: MockImportBatch,
+  options: MockStockImportOptions,
+  good: readonly RowResult[],
+): { created: number; unchanged: number } {
+  const warehouse = mockDb.warehouses.find((item) => item.id === options.warehouseId);
+  if (warehouse === undefined) return { created: 0, unchanged: 0 };
+  const me = mockMeFor(readMockRole()).data;
+  const now = new Date().toISOString();
+  let created = 0;
+  for (const result of good) {
+    const change = changeOf(result);
+    const productId = result.values.product_id;
+    if (change === 0 || typeof productId !== "string") continue;
+    const product = mockDb.products.find((item) => item.id === productId);
+    created += 1;
+    mockDb.stockMovements.unshift({
+      id: mockStockId(7, mockDb.stockMovements.length + created),
+      warehouse: { id: warehouse.id, code: warehouse.code, name: warehouse.name },
+      product: {
+        id: productId,
+        code: product?.item_code ?? null,
+        name: product?.description ?? "Product",
+      },
+      qty: fromMilli(change),
+      kind: options.mode === "add" ? "receipt" : "adjustment",
+      reference: options.reference,
+      note: `Imported from ${batch.wire.file_name}`,
+      dispatch_no: null,
+      order: null,
+      created_by: { id: me.id, full_name: me.full_name },
+      created_at: now,
+    });
+  }
+  return { created, unchanged: good.length - created };
+}
+
+const stockOptionsSchema = z.object({
+  warehouse_id: z.string().nullish(),
+  stock_mode: z.enum(["add", "count"]).nullish(),
+  reference: z.string().max(200).nullish(),
+  as_of: z.iso.date().nullish(),
+});
+
+/** The options a stock check takes, or the refusal the backend gives. */
+function readStockOptions(
+  batch: MockImportBatch,
+  raw: unknown,
+): { options: MockStockImportOptions } | { refusal: Response } {
+  const parsed = stockOptionsSchema.safeParse(raw ?? {});
+  if (!parsed.success) {
+    return {
+      refusal: errorResponse(422, "validation_error", "Some fields need correcting.", {
+        options: "warehouse_id, stock_mode, reference and as_of",
+      }),
+    };
+  }
+  const { warehouse_id: warehouseId, stock_mode: mode, reference, as_of: asOf } = parsed.data;
+  const fields: Record<string, string> = {};
+  const warehouse = mockDb.warehouses.find((item) => item.id === warehouseId);
+  if (warehouseId === null || warehouseId === undefined)
+    fields["options.warehouse_id"] = "required";
+  else if (warehouse === undefined) fields["options.warehouse_id"] = "no such warehouse";
+  if (mode === null || mode === undefined) fields["options.stock_mode"] = "required";
+  if (asOf !== null && asOf !== undefined) {
+    if (mode === "add") fields["options.as_of"] = "only for a count";
+    else if (asOf > todayInIndia()) fields["options.as_of"] = "today or earlier";
+  }
+  if (Object.keys(fields).length > 0 || mode === null || mode === undefined) {
+    return {
+      refusal: errorResponse(422, "validation_error", "Some fields need correcting.", fields),
+    };
+  }
+  if (warehouse === undefined) {
+    return { refusal: errorResponse(422, "validation_error", "Check the fields.", fields) };
+  }
+  if (!warehouse.is_active) {
+    return { refusal: errorResponse(409, "warehouse_inactive", "That warehouse is switched off.") };
+  }
+  const trimmed = reference?.trim() ?? "";
+  return {
+    options: {
+      warehouseId: warehouse.id,
+      mode,
+      reference: trimmed === "" ? `Import ${batch.wire.file_name}` : trimmed,
+      asOf: mode === "count" ? (asOf ?? null) : null,
+    },
+  };
+}
+
 function checkOf(batch: MockImportBatch, results: readonly RowResult[]): ImportCheckWire {
   const mapping = batch.mapping ?? {};
   const bad = results
@@ -482,7 +713,16 @@ function checkOf(batch: MockImportBatch, results: readonly RowResult[]): ImportC
     ok: good.length,
     errors: bad.length,
     error_rows: bad.slice(0, MAX_ERROR_ROWS),
-    preview: good.slice(0, PREVIEW_ROWS).map(({ row, result }) => ({ row, values: result.values })),
+    preview: (batch.wire.kind === "stock"
+      ? good
+          .filter(({ result }) => changeOf(result) !== 0)
+          .sort(
+            (left, right) => Number(changeOf(right.result) < 0) - Number(changeOf(left.result) < 0),
+          )
+      : good
+    )
+      .slice(0, PREVIEW_ROWS)
+      .map(({ row, result }) => ({ row, values: result.values })),
     column_warnings: columnWarnings,
     lines:
       batch.wire.kind === "lines"
@@ -514,7 +754,7 @@ const COMMIT: Partial<
 
 const checkBodySchema = z.object({
   mapping: z.record(z.string(), z.number().int()),
-  options: z.object({ mode: z.enum(["replace", "merge"]).optional() }).optional(),
+  options: z.record(z.string(), z.unknown()).optional(),
 });
 
 export const importHandlers = [
@@ -528,7 +768,7 @@ export const importHandlers = [
     const file = form.get("file");
     if (kind === undefined || file === undefined || typeof file === "string") {
       return errorResponse(422, "validation_error", "Some fields need correcting.", {
-        ...(kind === undefined ? { kind: "partners, price_list_items or lines" } : {}),
+        ...(kind === undefined ? { kind: "partners, price_list_items, lines or stock" } : {}),
         ...(file === undefined || typeof file === "string" ? { file: "Field required" } : {}),
       });
     }
@@ -649,7 +889,7 @@ export const importHandlers = [
     );
     if (kind === undefined) {
       return errorResponse(422, "validation_error", "Some fields need correcting.", {
-        kind: "partners, price_list_items or lines",
+        kind: "partners, price_list_items, lines or stock",
       });
     }
     if (!permitted(kind)) return errorResponse(403, "forbidden", "No permission for this import.");
@@ -696,10 +936,27 @@ export const importHandlers = [
     if (Object.keys(problems).length > 0) {
       return errorResponse(422, "validation_error", "The mapping can't be checked.", problems);
     }
+    if (batch.wire.kind === "stock") {
+      const read = readStockOptions(batch, parsed.data.options);
+      if ("refusal" in read) return read.refusal;
+      const results = evaluateStock(batch.rows, parsed.data.mapping, read.options);
+      batch.mapping = parsed.data.mapping;
+      batch.options = { mode: "replace", stock: read.options };
+      const { summary, warnings } = stockSummary(read.options, results);
+      const check = checkOf(batch, results);
+      batch.check = {
+        ...check,
+        column_warnings: { ...check.column_warnings, ...warnings },
+        stock: summary,
+      };
+      batch.status = "checked";
+      return HttpResponse.json({ data: batch.check });
+    }
     const evaluate = EVALUATE[batch.wire.kind];
     if (evaluate === undefined) return errorResponse(501, "not_implemented", "Not in the mock.");
+    const mode = parsed.data.options?.mode;
     batch.mapping = parsed.data.mapping;
-    batch.options = { mode: parsed.data.options?.mode ?? "replace" };
+    batch.options = { mode: mode === "merge" ? "merge" : "replace" };
     batch.check = checkOf(batch, evaluate(batch.rows, parsed.data.mapping));
     batch.status = "checked";
     return HttpResponse.json({ data: batch.check });
@@ -712,6 +969,44 @@ export const importHandlers = [
     if (missingKey !== null) return missingKey;
     const batch = findBatch(params.batchId);
     if (batch === undefined) return notFound();
+    const body = z.object({ skip_invalid: z.boolean().optional() }).safeParse(await request.json());
+    const skipInvalid = body.success && body.data.skip_invalid === true;
+    const stockOptions = batch.options.stock;
+    if (batch.wire.kind === "stock") {
+      if (batch.status !== "checked" || batch.mapping === null || stockOptions === undefined) {
+        return errorResponse(409, "import_wrong_state", "This import can't be committed.");
+      }
+      if (
+        mockDb.warehouses.find((item) => item.id === stockOptions.warehouseId)?.is_active !== true
+      ) {
+        return errorResponse(409, "warehouse_inactive", "That warehouse is switched off.");
+      }
+      const results = evaluateStock(batch.rows, batch.mapping, stockOptions);
+      if (stockFingerprint(results) !== batch.check?.stock?.fingerprint) {
+        return errorResponse(409, "import_wrong_state", "The stock changed since the check.");
+      }
+      const badRows = results.flatMap((result, index) =>
+        Object.entries(result.errors).map(
+          ([field, reason]) =>
+            [`rows[${String(batch.rows[index]?.row ?? 0)}].${field}`, reason] as const,
+        ),
+      );
+      const bad = results.filter((result) => Object.keys(result.errors).length > 0).length;
+      if (bad > 0 && !skipInvalid) {
+        return errorResponse(
+          422,
+          "import_has_errors",
+          "Some rows have errors.",
+          Object.fromEntries(badRows.slice(0, MAX_ERROR_ROWS)),
+        );
+      }
+      const good = results.filter((result) => Object.keys(result.errors).length === 0);
+      const { created, unchanged } = commitStock(batch, stockOptions, good);
+      batch.status = "committed";
+      return HttpResponse.json({
+        data: { status: "committed", created, unchanged, skipped: bad, price_list_id: null },
+      });
+    }
     const commit = COMMIT[batch.wire.kind];
     const evaluate = EVALUATE[batch.wire.kind];
     if (
@@ -728,8 +1023,6 @@ export const importHandlers = [
         return errorResponse(409, "price_list_published", "That list is published.");
       }
     }
-    const body = z.object({ skip_invalid: z.boolean().optional() }).safeParse(await request.json());
-    const skipInvalid = body.success && body.data.skip_invalid === true;
     // Every row again: masters may have changed since the check.
     const results = evaluate(batch.rows, batch.mapping);
     const bad = results.flatMap((result, index) =>

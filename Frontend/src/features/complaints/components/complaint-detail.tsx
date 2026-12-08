@@ -301,6 +301,10 @@ function ComplaintView({ complaint }: { complaint: Complaint }): React.JSX.Eleme
                 <Item label="Owner">
                   {complaint.owner?.name ?? <Missing text="No owner yet" />}
                 </Item>
+                {/* ADMN-010 · FS-099: the named manager who checks it, while submitted. */}
+                {complaint.status === "submitted" && complaint.checker !== null ? (
+                  <Item label="Check by">{complaint.checker.name}</Item>
+                ) : null}
                 <Item label="Raised">
                   {complaint.raisedBy?.name ?? "—"} · <RelativeDate value={complaint.createdAt} />
                 </Item>

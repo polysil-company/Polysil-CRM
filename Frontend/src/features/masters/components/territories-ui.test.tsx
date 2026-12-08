@@ -10,6 +10,7 @@ import {
   listTerritories,
   patchTerritory,
 } from "@/features/masters/api/masters.api";
+import { patchSettings } from "@/features/settings/api/settings.api";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
 import { writeMockRole } from "@/lib/dev/mock-settings";
@@ -140,5 +141,27 @@ describe("[MSTR-012] The Territories tab", () => {
     expect(await screen.findByRole("list", { name: "Territories" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New territory" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument();
+  });
+});
+
+describe("[ADMN-011] A state a deposit setting lists keeps its code (FS-102)", () => {
+  afterEach(reset);
+
+  it("locks the code, refuses a change with the backend's reason, and frees it once removed", async () => {
+    signInAs("admin");
+    const before = await state("Uttar Pradesh");
+    expect(before.codeLocked).toBe(false);
+
+    await patchSettings({ values: { distributor_deposit_by_state: { up: 30000 } } });
+    expect((await state("Uttar Pradesh")).codeLocked).toBe(true);
+    await expect(patchTerritory(before.id, { code: "UK" })).rejects.toMatchObject({
+      status: 422,
+      details: {
+        fields: { code: "cannot change: a deposit setting lists it; remove it there first" },
+      },
+    });
+
+    await patchSettings({ values: { distributor_deposit_by_state: {} } });
+    expect(await patchTerritory(before.id, { code: "UK" })).toMatchObject({ code: "UK" });
   });
 });

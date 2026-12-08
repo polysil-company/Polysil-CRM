@@ -29,7 +29,7 @@ import { MOCK_DEFAULT_SCHEME, type MockScheme } from "@/mocks/data/subsidy-schem
 import { mockTerritoryLineage } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
-import { recordLeadEvent } from "./lead-events";
+import { askPartnerToConfirmWin, recordLeadEvent } from "./lead-events";
 import { applyScenario } from "./scenario";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
 import { calculate, checkCalculation, type CalculateBody } from "./subsidy";
@@ -712,7 +712,8 @@ export const subsidyApplicationHandlers = [
     mockApplications().unshift(application);
     if (FIRST_STAGE !== undefined) newEntry(application, FIRST_STAGE, today, {}, null, who.user);
     refresh(application);
-    if (lead.stage !== "won") {
+    // LEAD-021 · A partner's lead waits for the partner to confirm (FS-105).
+    if (lead.stage !== "won" && !askPartnerToConfirmWin(lead, "subsidy_application")) {
       recordLeadEvent(lead, "lead.stage_changed", {
         from: lead.stage,
         to: "won",

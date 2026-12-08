@@ -101,7 +101,7 @@ export function PartnerMovements({ partnerId }: { partnerId: string | null }): R
                     isNegative(row.qty) ? "text-danger" : "text-foreground",
                   )}
                 >
-                  {signedQuantity(row.qty)}
+                  {signedQuantity(row.qty)} {row.uom}
                 </span>
               </li>
             ))}

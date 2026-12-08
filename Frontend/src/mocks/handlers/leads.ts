@@ -6,6 +6,7 @@ import {
   createLeadRequestSchema,
   reopenLeadRequestSchema,
   transitionLeadRequestSchema,
+  winConfirmationRequestSchema,
   LEAD_AREA_LEVELS,
   LEAD_STAGES,
   type CreateLeadRequest,
@@ -43,7 +44,7 @@ import { mockDb } from "@/mocks/db";
 
 import { campaignRefFor } from "./campaigns";
 import { dealerApplicationWire, startMockDealerApplicationFor } from "./dealer-applications";
-import { MOCK_CREATOR, leadEventsOf, recordLeadEvent } from "./lead-events";
+import { MOCK_CREATOR, askPartnerToConfirmWin, leadEventsOf, recordLeadEvent } from "./lead-events";
 import { applyScenario } from "./scenario";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
 
@@ -118,7 +119,15 @@ function sortLeads(leads: readonly LeadWire[], sort: string, direction: 1 | -1):
  */
 function forReader(lead: LeadWire): LeadWire {
   if (!isPartnerRole(readMockRole())) return lead;
-  return { ...lead, score: null, lost_reason: null, lost_note: null, duplicates: [] };
+  return {
+    ...lead,
+    score: null,
+    lost_reason: null,
+    lost_note: null,
+    duplicates: [],
+    // LEAD-021 · A partner never sees who asked for the win (FS-105).
+    win_request: lead.win_request ? { ...lead.win_request, requested_by: null } : null,
+  };
 }
 
 /** The list omits duplicate links; only the detail endpoint carries them. */
@@ -149,6 +158,7 @@ function filterLeads(params: URLSearchParams): LeadWire[] {
   // LEAD-019 · `deleted=true` lists only the deleted leads, and only for a deleter.
   const deleted = params.get("deleted") === "true";
   if (deleted && !mayDo("delete")) return [];
+  const winPending = params.get("win_pending") === "true";
   const pool = deleted ? mockDb.deletedLeads : mockDb.leads;
 
   return pool.filter((lead) => {
@@ -170,6 +180,8 @@ function filterLeads(params: URLSearchParams): LeadWire[] {
       return false;
     }
     if (areas.size > 0 && !inAnyArea(lead, areas)) return false;
+    // LEAD-021 · Only the leads waiting for the partner to confirm a win.
+    if (winPending && lead.win_pending !== true) return false;
     return matchesSearch(lead, q);
   });
 }
@@ -434,6 +446,25 @@ function validationError(fields: Record<string, string>): Response {
 function mayDo(action: "edit" | "delete"): boolean {
   return mockPermissionsFor(readMockRole()).some(
     (permission) => permission.module === "leads" && permission.actions.includes(action),
+  );
+}
+
+/** LEAD-021 · Ends a waiting win request, and says why on the lead's history. */
+function clearWinRequest(
+  lead: LeadWire,
+  reason: "withdrawn" | "partner_changed" | "won_by_partner" | "basis_cancelled",
+): void {
+  if (lead.win_request == null) return;
+  lead.win_request = null;
+  lead.win_pending = false;
+  recordLeadEvent(lead, "lead.win_withdrawn", { reason });
+}
+
+function waitingConflict(): Response {
+  return errorResponse(
+    409,
+    "win_request_open",
+    "This lead is waiting for its partner to confirm a win.",
   );
 }
 
@@ -775,6 +806,7 @@ export const leadHandlers = [
         stage: current,
       });
     }
+    if (body.to_stage === "lost" && lead.win_request != null) return waitingConflict();
     // FS-053: a dealership lead is also won straight from qualified, with no quotation.
     const dealershipWin = lead.inquiry_type === "dealership" && body.to_stage === "won";
     const allowed =
@@ -810,6 +842,14 @@ export const leadHandlers = [
         },
       );
     }
+
+    // LEAD-021 · Staff marking a partner's lead won ask the partner; the stage stays (FS-105).
+    if (body.to_stage === "won" && askPartnerToConfirmWin(lead, "stage_change")) {
+      mockDb.stageChanges.set(idempotency.key, { body: idempotency.serialized, leadId: lead.id });
+      return HttpResponse.json({ data: lead } satisfies LeadResponseWire);
+    }
+    // A partner marking its own lead won wins it at once; a request waiting ends.
+    if (body.to_stage === "won") clearWinRequest(lead, "won_by_partner");
 
     const payload: Record<string, unknown> = { from: current, to: body.to_stage };
     if (body.to_stage === "lost") {
@@ -966,6 +1006,8 @@ export const leadHandlers = [
           assigned_partner_id: "not in your scope",
         });
       }
+      // LEAD-021 · A new partner, or none, ends a win request waiting for the old one.
+      if (lead.assigned_partner?.id !== partner?.id) clearWinRequest(lead, "partner_changed");
       lead.assigned_partner =
         partner === null
           ? null
@@ -1004,6 +1046,14 @@ export const leadHandlers = [
       });
     }
     const body = parsed.data;
+    // LEAD-021 · It can't become a dealership inquiry while a win waits for the partner.
+    if (
+      body.inquiry_type === "dealership" &&
+      lead.inquiry_type !== "dealership" &&
+      lead.win_request != null
+    ) {
+      return waitingConflict();
+    }
     const changed: Record<string, unknown> = {};
     if (body.territory_id !== undefined && body.territory_id !== lead.territory.id) {
       const territory = findMockTerritory(body.territory_id);
@@ -1069,6 +1119,7 @@ export const leadHandlers = [
     }
     if (!mayDo("delete")) return errorResponse(403, "forbidden", "You may not delete leads.");
     const lead = mockDb.leads.find((item) => item.id === leadId);
+    if (lead?.win_request != null) return waitingConflict();
     if (lead !== undefined) {
       for (const link of lead.duplicates ?? []) {
         if (link.state === "pending") settleLink(link.link_id, "dismissed");
@@ -1086,6 +1137,87 @@ export const leadHandlers = [
         ...mockDb.deletedLeads,
       ];
     }
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  /**
+   * LEAD-021 · The partner's answer to a win request (FS-105): confirm wins the lead, decline
+   * needs a remark and clears the request. Staff are refused; a stale `requested_at` is 409.
+   */
+  http.post(buildApiUrl("/leads/:leadId/win-confirmation"), async ({ params, request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    const raw: unknown = await request.json();
+    const leadId = String(params.leadId);
+    const idempotency = replayStageChange(request, leadId, raw);
+    if (idempotency.kind === "respond") return idempotency.response;
+    if (!isPartnerRole(readMockRole())) {
+      return errorResponse(
+        403,
+        "win_confirm_partner_only",
+        "Only the lead's dealer or distributor confirms a win.",
+      );
+    }
+    const parsed = winConfirmationRequestSchema.safeParse(raw);
+    if (!parsed.success) {
+      return validationError(
+        Object.fromEntries(
+          summarizeSchemaIssues(parsed.error).map((issue) => [issue.path, issue.message]),
+        ),
+      );
+    }
+    const lead = mockDb.leads.find((item) => item.id === leadId);
+    if (!lead || !leadInPartnerScope(lead)) return errorResponse(404, "not_found", "No such lead.");
+    const waiting = lead.win_request;
+    if (waiting == null) {
+      return errorResponse(409, "no_win_request", "Nothing is waiting for your confirmation.");
+    }
+    const body = parsed.data;
+    if (body.requested_at !== waiting.requested_at) {
+      return errorResponse(
+        409,
+        "win_request_changed",
+        "The win request was withdrawn or replaced since you read it.",
+      );
+    }
+    if (body.decision === "decline" && (body.remark ?? "") === "") {
+      return errorResponse(422, "remark_required", "Say why the lead is not won.", {
+        remark: "required on decline",
+      });
+    }
+    lead.win_request = null;
+    lead.win_pending = false;
+    if (body.decision === "confirm") {
+      recordLeadEvent(lead, "lead.stage_changed", {
+        from: lead.stage,
+        to: "won",
+        via: "win_confirmation",
+      });
+      lead.stage = "won";
+    } else {
+      recordLeadEvent(lead, "lead.win_declined", { remark: body.remark });
+    }
+    mockDb.stageChanges.set(idempotency.key, { body: idempotency.serialized, leadId: lead.id });
+    return HttpResponse.json({ data: forReader(lead) } satisfies LeadResponseWire);
+  }),
+
+  /** LEAD-021 · Staff take back a win request still waiting (FS-105); 204. */
+  http.delete(buildApiUrl("/leads/:leadId/win-request"), async ({ params, request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    const key = request.headers.get("idempotency-key")?.trim() ?? "";
+    if (key === "") {
+      return errorResponse(400, "idempotency_key_required", "An Idempotency-Key is required.");
+    }
+    if (isPartnerRole(readMockRole())) {
+      return errorResponse(403, "forbidden", "A partner declines the request instead.");
+    }
+    const lead = mockDb.leads.find((item) => item.id === String(params.leadId));
+    if (!lead) return errorResponse(404, "not_found", "No such lead.");
+    if (lead.win_request == null) {
+      return errorResponse(409, "no_win_request", "Nothing is waiting for the partner.");
+    }
+    clearWinRequest(lead, "withdrawn");
     return new HttpResponse(null, { status: 204 });
   }),
 
@@ -1138,6 +1270,13 @@ export const leadHandlers = [
     if (!loser || !survivor) return errorResponse(404, "not_found", "No such lead.");
     if (TERMINAL_STAGES.includes(loser.stage) || TERMINAL_STAGES.includes(survivor.stage)) {
       return errorResponse(422, "merge_terminal", "A won, lost or merged lead cannot be merged.");
+    }
+    if (loser.win_request != null || survivor.win_request != null) {
+      return errorResponse(
+        422,
+        "merge_win_pending",
+        "A lead waiting for its partner to confirm a win cannot be merged.",
+      );
     }
     for (const link of loser.duplicates ?? []) {
       if (link.state !== "pending") continue;

@@ -6,12 +6,17 @@ import {
   getQuotation,
   getQuotationSubsidyCalculation,
   getQuotationTimeline,
+  listPriceListChoices,
   listQuotationVersions,
   listQuotations,
   previewQuoteLines,
   searchProducts,
 } from "./quotations.api";
-import type { QuoteLinesRequest, QuotationListParams } from "./quotations.schemas";
+import type {
+  PriceListChoicesParams,
+  QuoteLinesRequest,
+  QuotationListParams,
+} from "./quotations.schemas";
 
 /** How often a just-sent quotation is re-read while its PDF renders (a few seconds). */
 export const PDF_PENDING_POLL_MS = 3000;
@@ -40,6 +45,8 @@ export const quotationKeys = {
   previews: () => [...quotationKeys.all, "preview"] as const,
   preview: (request: QuoteLinesRequest) => [...quotationKeys.previews(), request] as const,
   gstSlabs: () => [...quotationKeys.all, "gst-slabs"] as const,
+  priceListChoices: (params: PriceListChoicesParams) =>
+    [...quotationKeys.all, "price-list-choices", params] as const,
   subsidyCalculation: (quotationId: string) =>
     [...quotationKeys.detail(quotationId), "subsidy-calculation"] as const,
 };
@@ -101,6 +108,16 @@ export function gstSlabChoicesQueryOptions() {
     queryFn: ({ signal }) => getGstSlabChoices(signal),
     staleTime: 5 * 60_000,
     meta: { dataId: "QUOT-015" },
+  });
+}
+
+/** QUOT-018 · The price lists a document may choose from; empty for partners (FS-098). */
+export function priceListChoicesQueryOptions(params: PriceListChoicesParams) {
+  return queryOptions({
+    queryKey: quotationKeys.priceListChoices(params),
+    queryFn: ({ signal }) => listPriceListChoices(params, signal),
+    staleTime: 60_000,
+    meta: { dataId: "QUOT-018" },
   });
 }
 

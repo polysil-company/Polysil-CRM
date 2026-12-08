@@ -39,6 +39,7 @@ import {
 } from "@/features/quotations/lib/quotation-labels";
 import { RecordRatingsCard } from "@/features/ratings/components/record-ratings";
 import { OrderPoints } from "@/features/rewards/components/order-points";
+import { OrderRewardPoints } from "@/features/rewards/components/order-reward-points";
 import { useCan } from "@/features/session/hooks/use-session";
 import { OrderWarrantyCard } from "@/features/warranty/components/order-warranty";
 import { isApiError } from "@/lib/api/errors";
@@ -170,6 +171,8 @@ function OrderDetailView({ order }: { order: Order }): React.JSX.Element {
 
       {/* RWD-004 · A dealer pays part of its draft with points. */}
       <OrderPoints order={order} />
+      {/* RWD-005 · The points this order is expected to earn, then earned (FS-104). */}
+      <OrderRewardPoints order={order} />
       {/* ACCT-004 · Payable, received, instalments and receipts. */}
       <OrderPaymentsCard order={order} />
       <OrderWarrantyCard order={order} />
@@ -335,6 +338,10 @@ function OrderDetailView({ order }: { order: Order }): React.JSX.Element {
                 <DetailItem label="Prices as of">
                   {formatFullDate(order.priceEffectiveDate)}
                 </DetailItem>
+                {/* QUOT-018 · FS-098: the list chosen for every line. */}
+                {order.chosenPriceList === null ? null : (
+                  <DetailItem label="Price list">{order.chosenPriceList.name}</DetailItem>
+                )}
                 <DetailItem label="Submitted">
                   {order.submittedAt === null ? (
                     "Not yet"

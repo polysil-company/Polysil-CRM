@@ -97,7 +97,13 @@ function viewLog(): ViewLogRowWire[] {
 }
 
 /** Record that the signed-in user looked at someone's location, as `_log_view()` does. */
-export function logView(what: ViewKind, subjectId: string | null, day: string | null): void {
+export function logView(
+  what: ViewKind,
+  subjectId: string | null,
+  day: string | null,
+  /** FS-106 · The km report's range ends here. */
+  to: string | null = null,
+): void {
   const me = mockMeFor(readMockRole()).data;
   if (subjectId === me.id) return;
   const subject =
@@ -107,6 +113,7 @@ export function logView(what: ViewKind, subjectId: string | null, day: string | 
     subject: subject == null ? null : { id: subject.id, full_name: subject.name },
     what,
     viewed_date: day,
+    ...(what === "km_report" ? { viewed_to: to } : {}),
     viewed_at: new Date().toISOString(),
   });
 }

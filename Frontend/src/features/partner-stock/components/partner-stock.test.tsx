@@ -12,13 +12,13 @@ import {
   recordPartnerMovement,
   voidPartnerInvoice,
 } from "@/features/partner-stock/api/partner-stock.api";
-import { isApiError } from "@/lib/api/errors";
+import { isApiError, readRefusalFields } from "@/lib/api/errors";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
 import { writeMockRole } from "@/lib/dev/mock-settings";
 import { shiftCalendarDay, todayInIndia } from "@/lib/format";
 import { mockMeFor } from "@/mocks/data/sessions";
-import { resetMockDb } from "@/mocks/db";
+import { mockDb, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { renderWithProviders } from "@/test/render";
 
@@ -133,6 +133,63 @@ describe("[CHNL-010] Recording a partner's sale or correction (contract)", () =>
     ).toBe("negative_stock");
   });
 
+  it("puts a refusal on its line, and refuses stock in, not out, for a switched-off product (BE-046)", async () => {
+    reset("dealer");
+    const held = (await listPartnerStock(OWN_STOCK)).items[0];
+    if (held === undefined) throw new Error("No stock seeded");
+    const tooMany = await recordPartnerMovement({
+      body: {
+        kind: "sale",
+        reference: null,
+        note: null,
+        lines: [{ product_id: held.product.id, qty: "999999" }],
+      },
+      idempotencyKey: key(),
+    }).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isApiError(tooMany) && tooMany.status).toBe(409);
+    expect(Object.keys(readRefusalFields(tooMany) ?? {})).toEqual(["lines.0.qty"]);
+
+    const product = mockDb.products.find((item) => item.id === held.product.id);
+    if (product === undefined) throw new Error("No product");
+    product.is_active = false;
+    const sold = await recordPartnerMovement({
+      body: {
+        kind: "sale",
+        reference: null,
+        note: null,
+        lines: [{ product_id: held.product.id, qty: "1" }],
+      },
+      idempotencyKey: key(),
+    });
+    expect(Number(sold[0]?.qty)).toBe(-1);
+    const added = await recordPartnerMovement({
+      body: {
+        kind: "adjustment",
+        reference: "Count",
+        note: null,
+        lines: [{ product_id: held.product.id, qty: "1" }],
+      },
+      idempotencyKey: key(),
+    }).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isApiError(added) && added.code).toBe("product_inactive");
+    expect(Object.keys(readRefusalFields(added) ?? {})).toEqual(["lines.0.product_id"]);
+  });
+
+  it("gives every movement its product's unit", async () => {
+    reset("dealer");
+    const movements = await listPartnerMovements(OWN_STOCK);
+    for (const row of movements.items) {
+      const product = mockDb.products.find((item) => item.id === row.product.id);
+      expect(row.uom).toBe(product?.uom);
+    }
+  });
+
   it("lets only the partner's own users write: staff get 403", async () => {
     reset("employee");
     expect(
@@ -243,6 +300,39 @@ describe("[CHNL-009] MyStockPage", () => {
     const form = await screen.findByRole("form", { name: "Record a sale or correction" });
     await user.click(within(form).getByRole("button", { name: "Record" }));
     expect(await within(form).findByText("Add at least one product.")).toBeInTheDocument();
+  });
+
+  it("shows what is held beside a line, puts a refusal on it, and retries with a new key", async () => {
+    reset("dealer");
+    const held = (await listPartnerStock(OWN_STOCK)).items[0];
+    if (held === undefined) throw new Error("No stock seeded");
+    const sent: (string | null)[] = [];
+    server.use(
+      http.post(buildApiUrl("/partner-stock/movements"), ({ request }) => {
+        sent.push(request.headers.get("idempotency-key"));
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<MyStockPage />);
+    await screen.findByRole("list", { name: "Stock by product" });
+    await user.click(screen.getByRole("button", { name: "Record a sale or correction" }));
+    const form = await screen.findByRole("form", { name: "Record a sale or correction" });
+    await user.type(within(form).getByLabelText("Add a product"), held.product.name.slice(0, 6));
+    await user.click(
+      await screen.findByRole("option", { name: new RegExp(held.product.name.slice(0, 6)) }),
+    );
+    const line = await within(form).findByRole("textbox", { name: held.product.name });
+    expect(await within(form).findByText(/^You hold /)).toBeInTheDocument();
+    await user.type(line, "999999");
+    await user.click(within(form).getByRole("button", { name: "Record" }));
+    expect(await within(form).findByText(/^Only .* on hand\.$/)).toBeInTheDocument();
+    expect(within(form).getByRole("alert")).toHaveTextContent("more than you hold");
+    await user.click(
+      await within(form).findByRole("button", { name: "Record" }, { timeout: 4000 }),
+    );
+    await within(form).findByText(/^Only .* on hand\.$/);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).not.toBe(sent[1]);
   });
 
   it("lists movements with what came in from our dispatches", async () => {

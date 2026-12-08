@@ -39,6 +39,49 @@ const log = createLogger({
 });
 
 /**
+ * SO-002, SO-014 · The order's PDF at every stage (FS-095). A draft or submitted order's PDF is
+ * made on the click, marked as not approved, so it keys on `status`: `pdf_state` stays `none`
+ * until approval. After approval the stored copy follows `pdf_state`. Staff also get the
+ * internal copy with the approval trail (FS-091): `pdf_internal_state` is null for a dealer, and
+ * a copy that failed is hidden. A cancelled order has no PDF.
+ */
+function OrderPdfButtons({ order }: { order: Order }): React.JSX.Element | null {
+  if (order.status === "cancelled") return null;
+  const beforeApproval = order.status === "draft" || order.status === "submitted";
+  if (!beforeApproval && order.approvedAt === null) return null;
+  const internal = order.pdfInternalState;
+  const showInternal =
+    internal !== null && (beforeApproval || internal === "ready" || internal === "pending");
+  return (
+    <>
+      <PdfLinkButton
+        getLink={() => getOrderPdf(order.id)}
+        pdfState={beforeApproval ? "ready" : order.pdfState}
+        logger={log}
+        dataId="SO-002"
+        label={
+          order.status === "draft"
+            ? "Download draft PDF"
+            : order.status === "submitted"
+              ? "Download PDF (pending approval)"
+              : "Download PDF"
+        }
+      />
+      {showInternal ? (
+        <PdfLinkButton
+          getLink={() => getOrderPdf(order.id, "internal")}
+          pdfState={beforeApproval ? "ready" : internal}
+          logger={log}
+          dataId="SO-014"
+          label="Download internal copy"
+          pendingLabel="Preparing internal copy…"
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
  * SO-002 … SO-004, SO-007, DISP-002 · The order's actions, by its status and the user's
  * permissions. A draft is edited and submitted; an approved order opens its PDF, and Dispatch
  * records what leaves or closes the rest short. Amending, cancelling and deleting sit in the
@@ -59,14 +102,7 @@ export function OrderActions({ order }: { order: Order }): React.JSX.Element {
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {order.approvedAt !== null && order.status !== "cancelled" ? (
-        <PdfLinkButton
-          getLink={() => getOrderPdf(order.id)}
-          pdfState={order.pdfState}
-          logger={log}
-          dataId="SO-002"
-        />
-      ) : null}
+      <OrderPdfButtons order={order} />
       {actions.editHeader ? (
         <Link
           href={`/sales-orders/${order.id}/edit`}

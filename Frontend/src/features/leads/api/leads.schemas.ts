@@ -41,6 +41,10 @@ export type DuplicateSignal = (typeof DUPLICATE_SIGNALS)[number];
 
 const DUPLICATE_STATES = ["pending", "merged", "dismissed"] as const;
 
+/** LEAD-021 · How a partner's lead came to wait for the partner's confirmation (FS-105). */
+export const WIN_REQUEST_VIAS = ["stage_change", "quotation", "subsidy_application"] as const;
+export type WinRequestVia = (typeof WIN_REQUEST_VIAS)[number];
+
 const isoDateTime = z.iso.datetime({ offset: true });
 const refSchema = z.object({ id: z.string().min(1), name: z.string().min(1) });
 const userRefSchema = z.object({ id: z.string().min(1), full_name: z.string().min(1) });
@@ -114,6 +118,20 @@ export const leadWireSchema = z.object({
       not_started: z.string().min(1).nullable(),
     })
     .nullish(),
+  /**
+   * LEAD-021 · Staff marked this partner's lead won and it waits for the partner (FS-105); null
+   * when nothing waits. `requested_at` goes back exactly as received, as a string.
+   */
+  win_request: z
+    .object({
+      requested_at: z.string().min(1),
+      /** Null for a dealer or distributor reader: a partner never sees who asked. */
+      requested_by: userRefSchema.nullish(),
+      via: z.enum(WIN_REQUEST_VIAS).catch("stage_change"),
+    })
+    .nullish(),
+  /** LEAD-021 · True while `win_request` is set; the list's marker. */
+  win_pending: z.boolean().nullish(),
   /** Pending duplicate links whose other lead the caller can also see. */
   duplicates: z
     .array(
@@ -191,6 +209,16 @@ export const leadSchema = leadWireSchema.transform((wire) => ({
         notStarted: wire.dealer_application.not_started,
       }
     : null,
+  winRequest: wire.win_request
+    ? {
+        requestedAt: wire.win_request.requested_at,
+        requestedBy: wire.win_request.requested_by
+          ? { id: wire.win_request.requested_by.id, name: wire.win_request.requested_by.full_name }
+          : null,
+        via: wire.win_request.via,
+      }
+    : null,
+  winPending: wire.win_pending ?? wire.win_request != null,
   duplicates: (wire.duplicates ?? []).map((duplicate) => ({
     linkId: duplicate.link_id,
     leadId: duplicate.lead_id,
@@ -357,6 +385,18 @@ export const reopenLeadRequestSchema = z.object({
 
 export type ReopenLeadRequest = z.infer<typeof reopenLeadRequestSchema>;
 
+/**
+ * LEAD-021 · POST /leads/{id}/win-confirmation — a dealer's or distributor's answer (FS-105).
+ * `requested_at` is the lead's `win_request.requested_at`, exactly as read; a decline needs a
+ * remark. The backend names no length limit for it.
+ */
+export const winConfirmationRequestSchema = z.object({
+  decision: z.enum(["confirm", "decline"]),
+  requested_at: z.string().min(1),
+  remark: z.string().trim().min(1).nullish(),
+});
+export type WinConfirmationRequest = z.infer<typeof winConfirmationRequestSchema>;
+
 /** The Mark lost form: a reason from the admin list (by code) and an optional note. */
 export const markLostFormSchema = z.object({
   reasonCode: z
@@ -511,6 +551,8 @@ export interface LeadListParams {
    * nothing to anyone else. Left out, the live leads.
    */
   readonly deleted?: boolean;
+  /** LEAD-021 · Only leads waiting for the partner to confirm a win (FS-105). */
+  readonly winPending?: boolean;
 }
 
 // ── the area filter (LEAD-001, backend #50) ──────────────────────────────────────

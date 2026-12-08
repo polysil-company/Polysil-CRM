@@ -7,6 +7,7 @@ import {
   FileImportIcon,
   FileSpreadsheetIcon,
 } from "@hugeicons/core-free-icons";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -47,6 +48,7 @@ import {
 } from "@/features/imports/api/imports.mutations";
 import {
   IMPORT_MODES,
+  STOCK_IMPORT_MODES,
   type ImportBatch,
   type ImportCheck,
   type ImportCommitResult,
@@ -55,14 +57,19 @@ import {
   type ImportLine,
   type ImportMapping,
   type ImportMode,
+  type StockImportMode,
+  type StockImportSummary,
 } from "@/features/imports/api/imports.schemas";
 import { importRefusal, type ImportRefusal } from "@/features/imports/lib/import-refusals";
+import { warehousesQueryOptions } from "@/features/stock/api/stock.queries";
+import { WarehouseSelect } from "@/features/stock/components/warehouse-select";
+import { isNegative, quantityText, signedQuantity } from "@/features/stock/lib/stock-labels";
 import { useAsyncAction, type AsyncActionState } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
 import { createRequestId } from "@/lib/api/request-id";
 import { saveFile } from "@/lib/api/save-file";
-import { formatCount, formatFileSize } from "@/lib/format";
+import { formatCalendarDay, formatCount, formatFileSize, todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +87,25 @@ const MODE_TEXT: Readonly<Record<ImportMode, { label: string; help: string }>> =
   replace: { label: "Replace", help: "The file becomes the whole list." },
   merge: { label: "Merge", help: "Rates for products not in the file stay as they are." },
 };
+
+/** MSTR-020 · How a stock sheet is read; the handover's words. */
+const STOCK_MODE_TEXT: Readonly<Record<StockImportMode, string>> = {
+  add: "Add to stock: the sheet lists what came in",
+  count: "Set to the count: the sheet lists what the warehouse holds",
+};
+
+/** MSTR-020 · A stock import's options as typed; sent with every check. */
+interface StockChoice {
+  /** Null until picked; the default warehouse stands in meanwhile. */
+  readonly warehouseId: string | null;
+  /** No default: the person says which the sheet is. */
+  readonly mode: StockImportMode | null;
+  readonly reference: string;
+  /** Count only. */
+  readonly asOf: string;
+}
+
+const NO_STOCK_CHOICE: StockChoice = { warehouseId: null, mode: null, reference: "", asOf: "" };
 
 /** What the dialog says about the rows it imports. */
 export interface ImportNoun {
@@ -104,6 +130,8 @@ export interface ImportDialogProps {
   readonly onLines?: (lines: readonly ImportLine[]) => void;
   /** Lines: the button that adds them, "Add to quotation". */
   readonly linesAction?: string;
+  /** Stock (MSTR-020): open the ledger on the warehouse the import wrote to. */
+  readonly onStockLedger?: (warehouseId: string) => void;
 }
 
 /**
@@ -133,7 +161,11 @@ type Step =
   | { readonly kind: "upload" }
   | { readonly kind: "match"; readonly batch: ImportBatch }
   | { readonly kind: "review"; readonly batch: ImportBatch; readonly check: ImportCheck }
-  | { readonly kind: "done"; readonly result: ImportCommitResult };
+  | {
+      readonly kind: "done";
+      readonly result: ImportCommitResult;
+      readonly stock: StockImportSummary | null;
+    };
 
 /** The picked file, and the sheet and header row to read it from. */
 interface Source {
@@ -151,12 +183,27 @@ function ImportFlow({
   onCommitted,
   onLines,
   linesAction,
+  onStockLedger,
   onClose,
 }: ImportDialogProps & { onClose: () => void }): React.JSX.Element {
   const [step, setStep] = useState<Step>({ kind: "upload" });
   const [source, setSource] = useState<Source | null>(null);
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [mode, setMode] = useState<ImportMode>("replace");
+  const [stockChoice, setStockChoice] = useState<StockChoice>(NO_STOCK_CHOICE);
+  const [stockShown, setStockShown] = useState(false);
+  const warehouses = useQuery({ ...warehousesQueryOptions(), enabled: kind === "stock" });
+  const defaultWarehouse =
+    warehouses.data?.find((warehouse) => warehouse.isDefault) ?? warehouses.data?.[0];
+  const warehouseId = stockChoice.warehouseId ?? defaultWarehouse?.id ?? null;
+  const today = todayInIndia();
+  const stockProblems: Readonly<Record<string, string>> = {
+    ...(warehouseId === null ? { warehouse_id: "Choose the warehouse." } : {}),
+    ...(stockChoice.mode === null ? { stock_mode: "Say what the sheet lists." } : {}),
+    ...(stockChoice.mode === "count" && stockChoice.asOf > today
+      ? { as_of: "Today or earlier." }
+      : {}),
+  };
   const [refusal, setRefusal] = useState<ImportRefusal | null>(null);
   const upload = useUploadImport();
   const check = useCheckImport();
@@ -218,12 +265,21 @@ function ImportFlow({
     },
   });
 
+  const stockOptions = (): NonNullable<ImportCheckBody["options"]> | null =>
+    warehouseId === null || stockChoice.mode === null
+      ? null
+      : {
+          warehouse_id: warehouseId,
+          stock_mode: stockChoice.mode,
+          reference: stockChoice.reference.trim() === "" ? null : stockChoice.reference.trim(),
+          as_of: stockChoice.mode === "count" && stockChoice.asOf !== "" ? stockChoice.asOf : null,
+        };
+
   const runCheck = useAsyncAction({
     action: (batch: ImportBatch) => {
-      const body = {
-        mapping,
-        ...(kind === "price_list_items" ? { options: { mode } } : {}),
-      };
+      const options =
+        kind === "price_list_items" ? { mode } : kind === "stock" ? stockOptions() : null;
+      const body: ImportCheckBody = options === null ? { mapping } : { mapping, options };
       return check.mutateAsync({
         batchId: batch.id,
         body,
@@ -238,34 +294,48 @@ function ImportFlow({
       if (step.kind === "match") setStep({ kind: "review", batch: step.batch, check: result });
     },
     onError: (error) => {
-      const read = importRefusal(error);
+      const read = importRefusal(error, { kind, at: "check" });
       setRefusal(read);
       if (read.finished) setStep({ kind: "upload" });
     },
   });
 
   const runCommit = useAsyncAction({
-    action: ({ batch, skipInvalid }: { batch: ImportBatch; skipInvalid: boolean }) =>
-      commit.mutateAsync({
+    action: async ({
+      batch,
+      skipInvalid,
+      stock,
+    }: {
+      batch: ImportBatch;
+      skipInvalid: boolean;
+      stock: StockImportSummary | null;
+    }) => {
+      const result = await commit.mutateAsync({
         batchId: batch.id,
         skipInvalid,
         idempotencyKey: commitKey.keyFor({ batch: batch.id, skipInvalid }),
-      }),
+      });
+      return { result, stock };
+    },
     logger: log,
     fn: "handleCommitImport",
     dataId: "MSTR-007",
-    onSuccess: (result) => {
+    onSuccess: ({ result, stock }) => {
       commitKey.reset();
       pending.current = null;
       onCommitted?.(result);
-      setStep({ kind: "done", result });
+      setStep({ kind: "done", result, stock });
     },
     onError: (error) => {
-      const read = importRefusal(error);
+      const read = importRefusal(error, { kind, at: "commit" });
       setRefusal(read);
       if (read.finished) {
         pending.current = null;
         setStep({ kind: "upload" });
+      } else if (read.stale && step.kind === "review") {
+        // The stock moved since the check: the options stand, so one more check is all it takes.
+        commitKey.reset();
+        setStep({ kind: "match", batch: step.batch });
       }
     },
   });
@@ -314,10 +384,30 @@ function ImportFlow({
             }}
           />
         ) : null}
+        {step.kind === "match" && kind === "stock" ? (
+          <StockOptionsFields
+            choice={stockChoice}
+            warehouseId={warehouseId}
+            today={today}
+            problems={{ ...(stockShown ? stockProblems : {}), ...(refusal?.options ?? {}) }}
+            busy={busy}
+            onChange={(next) => {
+              setStockChoice(next);
+              // A new option means a new check: an old refusal on it no longer holds.
+              setRefusal(null);
+            }}
+          />
+        ) : null}
         {step.kind === "review" ? (
           <ReviewStep batch={step.batch} check={step.check} mapping={mapping} noun={noun} />
         ) : null}
-        {step.kind === "done" ? <DoneStep result={step.result} noun={noun} /> : null}
+        {step.kind === "done" ? (
+          step.stock === null ? (
+            <DoneStep result={step.result} noun={noun} />
+          ) : (
+            <StockDoneStep result={step.result} stock={step.stock} />
+          )
+        ) : null}
         <RefusalNote refusal={refusal} />
       </DialogBody>
       <DialogFooter>
@@ -362,6 +452,10 @@ function ImportFlow({
               errorLabel="Not checked"
               onClick={() => {
                 setRefusal(null);
+                if (kind === "stock") {
+                  setStockShown(true);
+                  if (Object.keys(stockProblems).length > 0) return;
+                }
                 void runCheck.run(step.batch);
               }}
             >
@@ -382,7 +476,7 @@ function ImportFlow({
             }}
             onCommit={(skipInvalid) => {
               setRefusal(null);
-              void runCommit.run({ batch: step.batch, skipInvalid });
+              void runCommit.run({ batch: step.batch, skipInvalid, stock: step.check.stock });
             }}
             onLines={() => {
               onLines?.(step.check.lines ?? []);
@@ -391,12 +485,27 @@ function ImportFlow({
           />
         ) : null}
         {step.kind === "done" ? (
-          <DialogClose render={<Button type="button" />}>Done</DialogClose>
+          <>
+            {step.stock !== null && onStockLedger !== undefined ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (step.stock !== null) onStockLedger(step.stock.warehouse.id);
+                  onClose();
+                }}
+              >
+                See them in the ledger
+              </Button>
+            ) : null}
+            <DialogClose render={<Button type="button" />}>Done</DialogClose>
+          </>
         ) : null}
       </DialogFooter>
     </div>
   );
 }
+
+type ImportCheckBody = Parameters<ReturnType<typeof useCheckImport>["mutateAsync"]>[0]["body"];
 
 const STEP_LABELS = [
   ["upload", "Upload"],
@@ -801,6 +910,145 @@ function MatchStep({
   );
 }
 
+/**
+ * MSTR-020 · A stock import's options: the warehouse, what the sheet lists, the reference
+ * written on every movement and, for a count, the day it was taken. Any change needs a new
+ * check, since the commit uses the options of the last one.
+ */
+function StockOptionsFields({
+  choice,
+  warehouseId,
+  today,
+  problems,
+  busy,
+  onChange,
+}: {
+  choice: StockChoice;
+  warehouseId: string | null;
+  today: string;
+  problems: Readonly<Record<string, string>>;
+  busy: boolean;
+  onChange: (next: StockChoice) => void;
+}): React.JSX.Element {
+  const { warehouse_id: warehouseProblem, stock_mode: modeProblem } = problems;
+  const { reference: referenceProblem, as_of: asOfProblem } = problems;
+  return (
+    <section
+      aria-labelledby="import-stock-title"
+      className="mt-4 flex flex-col gap-4 rounded-lg border border-border p-3"
+    >
+      <h3 id="import-stock-title" className="text-sm font-semibold text-foreground">
+        What the sheet is
+      </h3>
+      <Field data-invalid={modeProblem === undefined ? undefined : true}>
+        <FieldLabel id="import-stock-mode-label">The sheet lists</FieldLabel>
+        <RadioGroup
+          aria-labelledby="import-stock-mode-label"
+          aria-describedby={modeProblem === undefined ? undefined : "import-stock-mode-error"}
+          value={choice.mode}
+          onValueChange={(value) => {
+            const chosen = STOCK_IMPORT_MODES.find((item) => item === value);
+            if (chosen !== undefined) {
+              onChange({ ...choice, mode: chosen, asOf: chosen === "add" ? "" : choice.asOf });
+            }
+          }}
+          className="flex flex-col gap-2"
+        >
+          {STOCK_IMPORT_MODES.map((item) => (
+            <div key={item} className="flex items-start gap-2">
+              <RadioGroupItem
+                id={`import-stock-mode-${item}`}
+                value={item}
+                className="mt-0.5"
+                disabled={busy}
+              />
+              <Label htmlFor={`import-stock-mode-${item}`} className="font-normal">
+                {STOCK_MODE_TEXT[item]}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+        <FieldError id="import-stock-mode-error">{modeProblem}</FieldError>
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field data-invalid={warehouseProblem === undefined ? undefined : true}>
+          <FieldLabel htmlFor="import-stock-warehouse">Warehouse</FieldLabel>
+          <WarehouseSelect
+            id="import-stock-warehouse"
+            className="w-full"
+            value={warehouseId}
+            aria-invalid={warehouseProblem === undefined ? undefined : true}
+            aria-describedby={
+              warehouseProblem === undefined ? undefined : "import-stock-warehouse-error"
+            }
+            onValueChange={(next) => {
+              onChange({ ...choice, warehouseId: next });
+            }}
+          />
+          <FieldError id="import-stock-warehouse-error">{warehouseProblem}</FieldError>
+        </Field>
+        {choice.mode === "count" ? (
+          <Field data-invalid={asOfProblem === undefined ? undefined : true}>
+            <FieldLabel htmlFor="import-stock-as-of">
+              Count date
+              <span className="font-normal text-subtle-foreground">(optional)</span>
+            </FieldLabel>
+            <Input
+              id="import-stock-as-of"
+              type="date"
+              max={today}
+              value={choice.asOf}
+              aria-invalid={asOfProblem === undefined ? undefined : true}
+              aria-describedby={
+                asOfProblem === undefined ? "import-stock-as-of-help" : "import-stock-as-of-error"
+              }
+              onChange={(event) => {
+                onChange({ ...choice, asOf: event.target.value });
+              }}
+            />
+            {asOfProblem === undefined ? (
+              <FieldDescription id="import-stock-as-of-help">
+                Blank is today. Dispatches and receipts after it stay.
+              </FieldDescription>
+            ) : (
+              <FieldError id="import-stock-as-of-error">{asOfProblem}</FieldError>
+            )}
+          </Field>
+        ) : null}
+      </div>
+      <Field data-invalid={referenceProblem === undefined ? undefined : true}>
+        <FieldLabel htmlFor="import-stock-reference">
+          Reference
+          <span className="font-normal text-subtle-foreground">(optional)</span>
+        </FieldLabel>
+        <Input
+          id="import-stock-reference"
+          autoComplete="off"
+          maxLength={200}
+          placeholder="Stock statement 30 Nov"
+          value={choice.reference}
+          aria-invalid={referenceProblem === undefined ? undefined : true}
+          aria-describedby={
+            referenceProblem === undefined
+              ? "import-stock-reference-help"
+              : "import-stock-reference-error"
+          }
+          onChange={(event) => {
+            onChange({ ...choice, reference: event.target.value });
+          }}
+        />
+        {referenceProblem === undefined ? (
+          <FieldDescription id="import-stock-reference-help">
+            Written on every movement. Blank: “Import” and the file&apos;s name.
+          </FieldDescription>
+        ) : (
+          <FieldError id="import-stock-reference-error">{referenceProblem}</FieldError>
+        )}
+      </Field>
+    </section>
+  );
+}
+
 // ── step 3 · review ─────────────────────────────────────────────────────────
 
 /** "territory" → "Territory": a value the backend works out, not a field of the sheet. */
@@ -857,6 +1105,8 @@ function ReviewStep({
           </Badge>
         ) : null}
       </div>
+
+      {check.stock === null ? null : <StockSummary stock={check.stock} />}
 
       {warnings.length > 0 ? (
         <ul
@@ -917,7 +1167,9 @@ function ReviewStep({
         </section>
       ) : null}
 
-      {check.preview.length > 0 ? (
+      {check.stock !== null ? (
+        <StockPreview check={check} />
+      ) : check.preview.length > 0 ? (
         <section className="flex flex-col gap-2">
           <h3 id="import-preview-title" className="text-sm font-semibold text-foreground">
             {check.ok > check.preview.length
@@ -993,7 +1245,10 @@ function ReviewActions({
   // Which commit button was pressed: only that one shows its progress.
   const [pressed, setPressed] = useState<"all" | "good" | null>(null);
   const goodOnlyLocked = busy && pressed !== "good";
-  const allLocked = check.errors > 0 || check.ok === 0 || (busy && pressed !== "all");
+  const stock = check.stock;
+  const nothingToWrite = stock !== null && stock.changes === 0;
+  const allLocked =
+    check.errors > 0 || check.ok === 0 || nothingToWrite || (busy && pressed !== "all");
   return (
     <>
       <Button variant="outline" disabled={busy} onClick={onBack}>
@@ -1011,7 +1266,7 @@ function ReviewActions({
           {check.errors > 0 && check.ok > 0 ? (
             <Button
               variant="outline"
-              disabled={goodOnlyLocked}
+              disabled={goodOnlyLocked || nothingToWrite}
               state={pressed === "good" ? commitState : "idle"}
               loadingLabel="Importing…"
               successLabel="Imported"
@@ -1035,7 +1290,11 @@ function ReviewActions({
               onCommit(false);
             }}
           >
-            Import {formatCount(check.ok)} {check.ok === 1 ? noun.one : noun.many}
+            {stock === null
+              ? `Import ${formatCount(check.ok)} ${check.ok === 1 ? noun.one : noun.many}`
+              : stock.mode === "count"
+                ? "Yes, set to the count"
+                : `Yes, add ${formatCount(stock.changes)} ${stock.changes === 1 ? "receipt" : "receipts"}`}
           </Button>
         </>
       )}
@@ -1060,6 +1319,143 @@ function DoneStep({
         {noun.one === "partner" ? "created" : "written"}
         {result.skipped > 0 ? `, ${formatCount(result.skipped)} skipped` : ""}.
       </p>
+    </div>
+  );
+}
+
+/** MSTR-020 · The question the import button answers: what, where and as of when. */
+function stockQuestion(stock: StockImportSummary): string {
+  if (stock.mode === "add") {
+    return `Add ${formatCount(stock.changes)} ${stock.changes === 1 ? "receipt" : "receipts"} to ${stock.warehouse.name}?`;
+  }
+  const rows = stock.changes + stock.unchanged;
+  const day = stock.asOf === null ? "" : ` of ${formatCalendarDay(stock.asOf)}`;
+  return `Set ${formatCount(rows)} ${rows === 1 ? "product" : "products"} in ${stock.warehouse.name} to the count${day}?`;
+}
+
+/** MSTR-020 · "412 changes, 37 unchanged, 51 go down", and what the import button will do. */
+function StockSummary({ stock }: { stock: StockImportSummary }): React.JSX.Element {
+  const parts = [
+    `${formatCount(stock.changes)} ${stock.changes === 1 ? "change" : "changes"}`,
+    ...(stock.mode === "count" ? [`${formatCount(stock.unchanged)} unchanged`] : []),
+    `${formatCount(stock.decreases)} ${stock.decreases === 1 ? "goes" : "go"} down`,
+  ];
+  return (
+    <div className="flex flex-col gap-1 rounded-lg bg-muted p-3">
+      <p className="text-sm text-foreground">{parts.join(", ")}</p>
+      <p className="text-xs text-muted-foreground">Reference: {stock.reference}</p>
+      <p className="text-sm font-medium text-foreground">{stockQuestion(stock)}</p>
+      {stock.changes === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          The sheet matches the stock: nothing to write.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const STOCK_PREVIEW_COLUMNS = [
+  ["product", "Product"],
+  ["item_code", "Item code"],
+  ["qty", "In the sheet"],
+  ["on_hand", "On hand now"],
+  ["change", "Change"],
+  ["after", "After"],
+] as const;
+
+/** MSTR-020 · The first 20 rows that write a movement, decreases first; a fall in red. */
+function StockPreview({ check }: { check: ImportCheck }): React.JSX.Element {
+  const headCell = "px-3 py-2 text-left text-xs font-medium text-muted-foreground";
+  const cell = "px-3 py-2 align-top text-sm";
+  if (check.preview.length === 0) {
+    return <p className="text-sm text-muted-foreground">No row changes the stock.</p>;
+  }
+  const changes = check.stock?.changes ?? check.preview.length;
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 id="import-preview-title" className="text-sm font-semibold text-foreground">
+        {changes > check.preview.length
+          ? `The first ${formatCount(check.preview.length)} changes, the falls first`
+          : "The changes, the falls first"}
+      </h3>
+      <div
+        role="region"
+        aria-labelledby="import-preview-title"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be reachable by keyboard (WCAG 2.1.1)
+        tabIndex={0}
+        className="max-h-72 overflow-auto rounded-lg border border-border focus-ring-inset"
+      >
+        <table className="w-full min-w-max border-collapse">
+          <caption className="sr-only">Ready rows, as they will be saved</caption>
+          <thead className="sticky top-0 bg-panel">
+            <tr>
+              <th scope="col" className={headCell}>
+                Row
+              </th>
+              {STOCK_PREVIEW_COLUMNS.map(([key, label]) => (
+                <th key={key} scope="col" className={headCell}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {check.preview.map((row) => {
+              const value = (key: string): string => row.values[key] ?? "";
+              const uom = value("uom");
+              const change = value("change");
+              return (
+                <tr key={row.row}>
+                  <td className={cn(cell, "text-muted-foreground tabular-nums")}>{row.row}</td>
+                  <td className={cell}>{value("product")}</td>
+                  <td className={cn(cell, "text-muted-foreground")}>{value("item_code")}</td>
+                  <td className={cn(cell, "tabular-nums")}>{quantityText(value("qty"), uom)}</td>
+                  <td className={cn(cell, "tabular-nums")}>
+                    {quantityText(value("on_hand"), uom)}
+                  </td>
+                  <td
+                    className={cn(
+                      cell,
+                      "font-medium tabular-nums",
+                      isNegative(change) ? "text-danger" : "text-success",
+                    )}
+                  >
+                    {signedQuantity(change)}
+                  </td>
+                  <td className={cn(cell, "tabular-nums")}>{quantityText(value("after"), uom)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** MSTR-020 · "412 movements written to Ahmedabad depot." and what was skipped. */
+function StockDoneStep({
+  result,
+  stock,
+}: {
+  result: ImportCommitResult;
+  stock: StockImportSummary;
+}): React.JSX.Element {
+  return (
+    <div role="status" className="flex flex-col items-center gap-2 py-6 text-center">
+      <span className="flex size-10 items-center justify-center rounded-full bg-success-soft text-success">
+        <Icon icon={CheckmarkCircle02Icon} />
+      </span>
+      <p className="text-base font-semibold text-foreground">
+        {formatCount(result.created)} {result.created === 1 ? "movement" : "movements"} written to{" "}
+        {stock.warehouse.name}.
+      </p>
+      {result.skipped > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {formatCount(result.skipped)} {result.skipped === 1 ? "row" : "rows"} skipped; those
+          products keep their stock.
+        </p>
+      ) : null}
     </div>
   );
 }

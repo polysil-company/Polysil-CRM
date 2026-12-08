@@ -58,6 +58,10 @@ import {
   saveBlocker,
   TextField,
 } from "@/features/quotations/components/builder-parts";
+import {
+  PriceListPicker,
+  type PriceListPick,
+} from "@/features/quotations/components/price-list-picker";
 import { emptyLine, usePricedLines } from "@/features/quotations/hooks/use-priced-lines";
 import {
   chargesPresent,
@@ -365,6 +369,13 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
       : source.mode === "edit"
         ? source.order.taxTreatment
         : exportSample.exportTreatment;
+  // QUOT-018 · The price list chosen for every line; null is Automatic (FS-098). An order from
+  // quotations takes theirs.
+  const savedPriceList = source.mode === "edit" ? source.order.chosenPriceList : null;
+  const [priceList, setPriceList] = useState<PriceListPick | null>(savedPriceList);
+  const [priceListSaveError, setPriceListSaveError] = useState<string | null>(null);
+  const priceListChanged =
+    !fromQuotations && (priceList?.id ?? null) !== (savedPriceList?.id ?? null);
   const context = useMemo<PricingContext>(
     () => ({
       placeOfSupplyTerritoryId: placeId,
@@ -372,8 +383,9 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
       asOf,
       salesType: orderType,
       taxTreatment,
+      chosenPriceListId: priceList?.id ?? null,
     }),
-    [placeId, partnerId, asOf, orderType, taxTreatment],
+    [placeId, partnerId, asOf, orderType, taxTreatment, priceList],
   );
   const priced = usePricedLines(
     context,
@@ -429,12 +441,15 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
           lines,
           ...(charges === undefined ? {} : chargesPresent(charges)),
           ...(showsStock && warehouseId !== null ? { warehouse_id: warehouseId } : {}),
+          ...(priceList === null ? {} : { chosen_price_list_id: priceList.id }),
         };
         return create.mutateAsync({ body, idempotencyKey: idempotency.keyFor(body) });
       }
       const warehouseChanged = showsStock && warehouseId !== initialWarehouse;
       const headerChanged =
-        warehouseChanged || JSON.stringify(values) !== JSON.stringify(initialHeader);
+        warehouseChanged ||
+        priceListChanged ||
+        JSON.stringify(values) !== JSON.stringify(initialHeader);
       // Only a changed type is sent: an order from quotations, or a subsidised one, keeps its
       // own (422 order_type_fixed)
       const newType =
@@ -450,6 +465,8 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
         ...(fromQuotations ? {} : { party: partyFrom(values) }),
         ...common,
         ...(warehouseChanged ? { warehouse_id: warehouseId } : {}),
+        // QUOT-018 · Omitted keeps the choice; null is Automatic.
+        ...(priceListChanged ? { chosen_price_list_id: priceList?.id ?? null } : {}),
         expected_status: "draft" as const,
       };
       const linesBody = {
@@ -489,6 +506,7 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
     const routed = routeSaveErrors(fields, priced.plan.keys);
     priced.setLineErrors(routed.lines);
     priced.setChargeSaveErrors(routed.charges);
+    setPriceListSaveError(routed.header.priceList ?? null);
     for (const [field, message] of Object.entries(routed.header)) {
       const name = HEADER_FIELD_NAMES.find((candidate) => candidate === field);
       if (name !== undefined) form.setError(name, { type: "server", message });
@@ -774,6 +792,32 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
                     className="sm:col-span-2"
                   />
                 ) : null}
+                <div className="sm:col-span-2">
+                  <PriceListPicker
+                    id="order-price-list"
+                    params={
+                      placeId === ""
+                        ? null
+                        : {
+                            placeOfSupplyTerritoryId: placeId,
+                            partnerId,
+                            asOf,
+                            salesType: orderType,
+                            sellerGstinId: null,
+                          }
+                    }
+                    saved={savedPriceList}
+                    value={priceList}
+                    onValueChange={(next) => {
+                      setPriceList(next);
+                      setPriceListSaveError(null);
+                    }}
+                    error={priceListSaveError ?? priced.priceListError}
+                    {...(fromQuotations
+                      ? { fixedReason: "Taken from the quotations this order was made from." }
+                      : {})}
+                  />
+                </div>
                 <TextField
                   id="order-party-name"
                   label="Party"

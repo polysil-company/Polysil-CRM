@@ -191,3 +191,65 @@ describe("[APPR-001] ApprovalsInbox", () => {
     expect(screen.getByText("Nothing is waiting for you.")).toBeInTheDocument();
   });
 });
+
+describe("[ADMN-010] A step named for one person (Reports to)", () => {
+  afterEach(() => {
+    resetMockDb();
+  });
+
+  function row(waitingOn: { id: string; full_name: string }): QueuePageWire["data"][number] {
+    return {
+      step_id: "step-named",
+      seq: 1,
+      role: "district_manager",
+      stalled: false,
+      waiting_on_person: waitingOn,
+      doc_type: "sales_order",
+      document: {
+        id: "order-named",
+        number: "SO-GJ-2026-27-00042",
+        party_name: "Mehta Farms",
+        total: "120000.00",
+        is_provisional: false,
+        raised_by: { id: "usr-077", full_name: "Ravi Joshi" },
+        raised_at: "2026-12-07T05:30:00Z",
+        discount_pct: null,
+        request_remark: null,
+        gst_changed_lines: 0,
+      },
+      waiting_since: "2026-12-07T05:30:00Z",
+    };
+  }
+
+  function serve(data: QueuePageWire["data"]): void {
+    server.use(
+      http.get(buildApiUrl("/approvals/pending"), () => {
+        const body: QueuePageWire = {
+          data,
+          meta: { limit: 25, next_cursor: null, total: data.length, total_capped: false },
+        };
+        return HttpResponse.json(body);
+      }),
+    );
+  }
+
+  it("says whom another's step waits on, by name", async () => {
+    signInAs("state_manager");
+    serve([row({ id: "usr-0xx", full_name: "Meera Shah" })]);
+    show();
+    const [first] = await rows();
+    if (first === undefined) throw new Error("No row");
+    expect(within(first).getByText("Waiting on Meera Shah")).toBeInTheDocument();
+  });
+
+  it("treats a step named for you as yours, whatever its role", async () => {
+    signInAs("state_manager");
+    const me = mockMeFor("state_manager").data;
+    serve([row({ id: me.id, full_name: me.full_name })]);
+    show();
+    const [first] = await rows();
+    if (first === undefined) throw new Error("No row");
+    expect(within(first).queryByText(/^Waiting on /)).not.toBeInTheDocument();
+    expect(within(first).queryByText("District Manager's step")).not.toBeInTheDocument();
+  });
+});

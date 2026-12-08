@@ -31,8 +31,9 @@ import { errorResponse, mockWorkbook } from "./shared";
 /**
  * CHNL-009 … CHNL-011 · A partner's own stock and invoices, as BE-046 asks for them. Stock comes
  * in from our dispatches on orders through the partner (worked out on read here); the partner's
- * own users record sales, corrections and invoices. Its distributor and staff read only. Not
- * served by the backend yet, so it stays mocked in partial mode (`unbuiltHandlers`).
+ * own users record sales, corrections and invoices. Its distributor and staff read only. Served
+ * by the backend since BE-046 (#275); this mock follows its handover
+ * (`backend/docs/handover/dealer-stock-and-invoices.md`).
  */
 
 type Module = "partner_stock" | "partner_invoices";
@@ -113,6 +114,10 @@ function readPartner(url: URL): { partnerId: string } | { refusal: Response } {
   return { partnerId: named };
 }
 
+function uomOf(productId: string): string {
+  return mockDb.products.find((item) => item.id === productId)?.uom ?? "Nos";
+}
+
 function productRef(productId: string): PartnerMovementWire["product"] {
   const product = mockDb.products.find((item) => item.id === productId);
   return {
@@ -122,11 +127,16 @@ function productRef(productId: string): PartnerMovementWire["product"] {
   };
 }
 
-/** Our dispatches on orders through the partner: a receipt each line, and a void undoing it. */
+/**
+ * Our dispatches on orders the partner bought for its own stock (commercial or industrial, no
+ * lead): a receipt each line, and a void undoing it. A farmer's order, a replacement, a sample
+ * and an export never fill the shelf.
+ */
 function dispatchMovements(partnerId: string): PartnerMovementWire[] {
   const rows: PartnerMovementWire[] = [];
   for (const order of mockDb.orders) {
-    if (order.partner?.id !== partnerId) continue;
+    if (order.partner?.id !== partnerId || order.lead !== null) continue;
+    if (order.order_type !== "commercial" && order.order_type !== "industrial") continue;
     for (const dispatch of order.dispatches) {
       for (const line of dispatch.lines) {
         const orderLine = order.lines.find((item) => item.id === line.order_line_id);
@@ -134,6 +144,7 @@ function dispatchMovements(partnerId: string): PartnerMovementWire[] {
         const base = {
           partner: { id: partnerId, name: order.partner.name },
           product: productRef(orderLine.product_id),
+          uom: uomOf(orderLine.product_id),
           reference: null,
           note: null,
           dispatch_no: dispatch.dispatch_no,
@@ -187,7 +198,7 @@ function stockRows(partnerId: string): PartnerStockRowWire[] {
         partner: row.partner,
         product: row.product,
         on_hand: row.qty,
-        uom: mockDb.products.find((item) => item.id === row.product.id)?.uom ?? "Nos",
+        uom: row.uom,
         // Newest first, so the first row seen is the last movement.
         last_movement_at: row.created_at,
       });
@@ -387,10 +398,16 @@ export const partnerStockHandlers = [
     }
     for (const [index, line] of body.lines.entries()) {
       const product = mockDb.products.find((item) => item.id === line.product_id);
-      if (product === undefined || !product.is_active) {
-        return errorResponse(409, "product_inactive", "A product is switched off.");
-      }
       const change = body.kind === "sale" ? -milli(line.qty) : milli(line.qty);
+      if (product === undefined) {
+        return invalid({ [`lines.${String(index)}.product_id`]: "No such product." });
+      }
+      // Stock of a switched-off product can still be sold or corrected down, never added.
+      if (!product.is_active && change > 0) {
+        return errorResponse(409, "product_inactive", "A product is switched off.", {
+          [`lines.${String(index)}.product_id`]: "Switched off: stock can't go in.",
+        });
+      }
       if (onHand(partnerId, product.id) + change < 0) {
         return errorResponse(409, "negative_stock", "That would take stock below zero.", {
           [`lines.${String(index)}.qty`]: `Only ${fromMilli(onHand(partnerId, product.id))} on hand.`,
@@ -406,6 +423,7 @@ export const partnerStockHandlers = [
         partner: { id: partnerId, name: partnerName },
         product: productRef(line.product_id),
         qty: signed,
+        uom: uomOf(line.product_id),
         kind: body.kind,
         reference: body.reference?.trim() ? body.reference.trim() : null,
         note: body.note?.trim() ? body.note.trim() : null,

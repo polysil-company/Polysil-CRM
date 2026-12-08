@@ -11,6 +11,9 @@ import {
   dispatchMarketingOrder,
   getMarketingOrder,
   listMarketingOrders,
+  listMaterials,
+  removeMaterialImage,
+  uploadMaterialImage,
 } from "@/features/marketing/api/marketing.api";
 import { previewShares } from "@/features/marketing/lib/marketing-labels";
 import { isApiError } from "@/lib/api/errors";
@@ -125,6 +128,7 @@ describe("[MKT-003] Marketing orders (contract)", () => {
       companySharePct: cap.company_share_pct,
       active: true,
       provisional: true,
+      picture: null,
     };
     expect(previewShares({ [cap.id]: 3 }, [material], false)).toEqual({
       value: "360.00",
@@ -310,5 +314,93 @@ describe("[MKT-003] MarketingPage", () => {
     await user.type(within(add).getByLabelText("Price"), "99");
     await user.click(within(add).getByRole("button", { name: "Add item" }));
     expect(await within(add).findByText("That code is taken.")).toBeInTheDocument();
+  });
+});
+
+describe("[MKT-007] An item's picture", () => {
+  afterEach(() => {
+    reset();
+  });
+
+  function picture(type = "image/png", bytes = 64): File {
+    return new File([new Uint8Array(bytes)], "cap.png", { type });
+  }
+
+  it("stores and removes a picture, with links that expire", async () => {
+    reset("admin");
+    const canopy = materialCode("MM-CANOPY-CAMP");
+    const saved = await uploadMaterialImage(canopy, { file: picture(), idempotencyKey: key() });
+    expect(saved.picture?.thumbUrl).toMatch(/^data:image\/png/);
+    expect(saved.picture?.expiresAt).not.toBeNull();
+
+    await removeMaterialImage(canopy, { idempotencyKey: key() });
+    const after = await listMaterials(false);
+    expect(after.find((item) => item.id === canopy)?.picture).toBeNull();
+  });
+
+  it("refuses a file that is too big or not a picture, and anyone who may not edit", async () => {
+    reset("admin");
+    const canopy = materialCode("MM-CANOPY-CAMP");
+    expect(
+      await codeOf(
+        uploadMaterialImage(canopy, {
+          file: picture("image/png", 10 * 1024 * 1024 + 1),
+          idempotencyKey: key(),
+        }),
+      ),
+    ).toBe("attachment_too_large");
+    expect(
+      await codeOf(
+        uploadMaterialImage(canopy, { file: picture("image/heic"), idempotencyKey: key() }),
+      ),
+    ).toBe("attachment_type");
+
+    reset("dealer");
+    expect(
+      await codeOf(uploadMaterialImage(canopy, { file: picture(), idempotencyKey: key() })),
+    ).toBe("forbidden");
+  });
+
+  it("shows the picture on the order card, and a placeholder where there is none", async () => {
+    reset("dealer");
+    renderWithProviders(<MarketingPage />);
+    const catalogue = await screen.findByRole("list", { name: "Catalogue" });
+    expect(within(catalogue).getByRole("img", { name: "POLYSIL CAP" })).toBeInTheDocument();
+    expect(within(catalogue).getAllByText("No picture").length).toBeGreaterThan(0);
+  });
+
+  it("lets the marketing team upload a picture from the item's dialog", async () => {
+    reset("admin");
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <MarketingPage />
+        <Toaster />
+      </>,
+      { searchParams: "?tab=catalogue" },
+    );
+    await screen.findByRole("list", { name: "Catalogue items" });
+    await user.click(screen.getByRole("button", { name: "Change Canopy campaign" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Picture"), picture());
+    await user.click(within(dialog).getByRole("button", { name: "Upload picture" }));
+
+    expect(await screen.findByText("Canopy campaign: picture saved")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByRole("button", { name: "Remove picture" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says a HEIC file isn't taken before sending it", async () => {
+    reset("admin");
+    const user = userEvent.setup({ applyAccept: false });
+    renderWithProviders(<MarketingPage />, { searchParams: "?tab=catalogue" });
+    await screen.findByRole("list", { name: "Catalogue items" });
+    await user.click(screen.getByRole("button", { name: "Change Canopy campaign" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.upload(within(dialog).getByLabelText("Picture"), picture("image/heic"));
+
+    expect(within(dialog).getByText("Choose a JPEG, PNG or WebP picture.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Upload picture" })).toBeDisabled();
   });
 });

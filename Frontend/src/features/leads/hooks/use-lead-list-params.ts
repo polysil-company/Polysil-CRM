@@ -68,6 +68,8 @@ export const leadListSearchParams = {
   campaign: parseAsAreaId,
   /** LEAD-019 · The deleted leads instead of the live ones. */
   deleted: parseAsBoolean.withDefault(false),
+  /** LEAD-021 · Only leads waiting for the partner to confirm a win. */
+  awaiting: parseAsBoolean.withDefault(false),
 };
 
 export interface LeadFilterPatch {
@@ -77,6 +79,7 @@ export interface LeadFilterPatch {
   readonly type?: LeadInquiryType | null;
   readonly areas?: readonly string[];
   readonly campaign?: string | null;
+  readonly winPending?: boolean;
 }
 
 export interface LeadListParamsControls {
@@ -125,6 +128,7 @@ export function useLeadListParams(): LeadListParamsControls {
     areas: [...new Set(values.area)].slice(0, MAX_LEAD_AREAS),
     campaign: values.campaign,
     deleted: values.deleted && canDelete,
+    winPending: values.awaiting,
   };
 
   const activeFilterCount = [
@@ -134,6 +138,7 @@ export function useLeadListParams(): LeadListParamsControls {
     params.type !== null,
     params.areas.length > 0,
     params.campaign !== null,
+    params.winPending === true,
   ].filter(Boolean).length;
 
   return {
@@ -149,6 +154,7 @@ export function useLeadListParams(): LeadListParamsControls {
         ...(patch.type === undefined ? {} : { type: patch.type }),
         ...(patch.areas === undefined ? {} : { area: [...patch.areas] }),
         ...(patch.campaign === undefined ? {} : { campaign: patch.campaign }),
+        ...(patch.winPending === undefined ? {} : { awaiting: patch.winPending }),
       });
     },
     setSort: (sort, order) => {
@@ -177,6 +183,7 @@ export function useLeadListParams(): LeadListParamsControls {
         type: null,
         area: null,
         campaign: null,
+        awaiting: null,
         cursors: null,
       });
     },

@@ -1,5 +1,8 @@
 import type { LeadWire, TimelineEventWire } from "@/features/leads/api/leads.schemas";
+import { isPartnerRole } from "@/lib/auth/roles";
+import { readMockRole } from "@/lib/dev/mock-settings";
 import { MOCK_ID_SPACE, MOCK_STAFF, mockUuid } from "@/mocks/data/reference";
+import { mockMeFor } from "@/mocks/data/sessions";
 import { mockTimelineFor } from "@/mocks/data/timeline";
 import { mockDb } from "@/mocks/db";
 
@@ -44,4 +47,33 @@ export function recordLeadEvent(
   mockDb.leadEvents.set(lead.id, [event, ...leadEventsOf(lead)]);
   lead.last_activity_at = event.occurred_at;
   return event;
+}
+
+/**
+ * LEAD-021 · Staff winning a partner's lead, by any path, ask the partner to confirm instead
+ * (FS-105): the lead keeps its stage and gets a win request. A dealership inquiry, a lead with
+ * no partner, and a partner winning its own lead win at once. True when the partner was asked.
+ */
+export function askPartnerToConfirmWin(
+  lead: LeadWire,
+  via: "stage_change" | "quotation" | "subsidy_application",
+): boolean {
+  if (
+    isPartnerRole(readMockRole()) ||
+    lead.assigned_partner === null ||
+    lead.inquiry_type === "dealership"
+  ) {
+    return false;
+  }
+  if (lead.win_request == null) {
+    const caller = mockMeFor(readMockRole()).data;
+    lead.win_request = {
+      requested_at: new Date().toISOString().replace("Z", "000+00:00"),
+      requested_by: { id: caller.id, full_name: caller.full_name },
+      via,
+    };
+    lead.win_pending = true;
+    recordLeadEvent(lead, "lead.win_requested", { via });
+  }
+  return true;
 }

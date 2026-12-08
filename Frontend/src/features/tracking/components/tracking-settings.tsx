@@ -439,6 +439,8 @@ const WHAT_TEXT: Readonly<Record<ViewLogRow["what"], string>> = {
   route: "the route of",
   visits: "the visits of",
   team: "the team map",
+  km_report: "the km report",
+  other: "something",
 };
 
 /** TRK-007 · Who looked at whose location and when, newest first, for one person or all. */
@@ -512,14 +514,24 @@ function ViewLogPanel(): React.JSX.Element {
                   key={`${row.viewedAt}-${String(index)}`}
                   className="flex flex-col gap-0.5 py-2.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <span className="text-sm text-foreground">
-                    <span className="font-medium">{row.viewer.name}</span> looked at{" "}
-                    {WHAT_TEXT[row.what]}
-                    {row.subject === null ? null : (
-                      <span className="font-medium"> {row.subject.name}</span>
-                    )}
-                    {row.viewedDate === null ? "" : ` for ${formatCalendarDay(row.viewedDate)}`}
-                  </span>
+                  {row.what === "km_report" ? (
+                    // RPT-007 · FS-106: the report's range, not one day.
+                    <span className="text-sm text-foreground">
+                      <span className="font-medium">{row.viewer.name}</span> opened the km report
+                      {row.viewedDate === null || row.viewedTo === null
+                        ? null
+                        : ` for ${formatCalendarDay(row.viewedDate)} to ${formatCalendarDay(row.viewedTo)}`}
+                    </span>
+                  ) : (
+                    <span className="text-sm text-foreground">
+                      <span className="font-medium">{row.viewer.name}</span> looked at{" "}
+                      {WHAT_TEXT[row.what]}
+                      {row.subject === null ? null : (
+                        <span className="font-medium"> {row.subject.name}</span>
+                      )}
+                      {row.viewedDate === null ? "" : ` for ${formatCalendarDay(row.viewedDate)}`}
+                    </span>
+                  )}
                   <RelativeDate value={row.viewedAt} className="text-xs text-muted-foreground" />
                 </li>
               ))}

@@ -168,6 +168,9 @@ function DecisionForm({
           {gstChangedText(row.document.gstChangedLines) === null
             ? ""
             : ` · ${gstChangedText(row.document.gstChangedLines) ?? ""}`}
+          {row.document.chosenPriceList === null
+            ? ""
+            : ` · Price list: ${row.document.chosenPriceList.name}`}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>

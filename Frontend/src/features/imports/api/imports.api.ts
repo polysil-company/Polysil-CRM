@@ -91,7 +91,7 @@ export function checkImport({
 }
 
 /**
- * MSTR-007 · POST /imports/{id}/commit — step 3, partners and rates only: all or nothing, unless
+ * MSTR-007 · POST /imports/{id}/commit — step 3, partners, rates and stock only: all or nothing, unless
  * `skipInvalid` saves the good rows. Every row is checked again first.
  */
 export function commitImport({
@@ -140,6 +140,7 @@ export const TEMPLATE_FILE_NAMES: Readonly<Record<ImportKind, string>> = {
   partners: "partner-import-template.xlsx",
   price_list_items: "price-list-template.xlsx",
   lines: "order-lines-template.xlsx",
+  stock: "stock-import-template.xlsx",
 };
 
 /**

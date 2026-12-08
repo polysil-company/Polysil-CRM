@@ -31,6 +31,7 @@ import {
   type PatchLeadRequest,
 } from "@/features/leads/api/leads.schemas";
 import { createLeadFieldErrors } from "@/features/leads/lib/create-lead-errors";
+import { waitingRefusal } from "@/features/leads/lib/win-request";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
@@ -39,6 +40,13 @@ import { formatIndianPhone } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 
 import { LeadFields } from "./lead-fields";
+
+/** A refusal with no reference to copy: what it says is all there is to know. */
+function withReference(
+  view: { title: string; description: string } | null,
+): { title: string; description: string; reference: undefined } | null {
+  return view === null ? null : { ...view, reference: undefined };
+}
 
 const log = createLogger({
   file: "features/leads/components/lead-edit-dialog.tsx",
@@ -143,7 +151,8 @@ export function LeadEditDialog({ lead }: { lead: Lead }): React.JSX.Element {
             description: "A won, lost or merged lead can't be edited. Reopen it first.",
             reference: undefined,
           }
-        : toUserFacingError(formError);
+        : // LEAD-021 · It can't become a dealership inquiry while a win waits (FS-105).
+          (withReference(waitingRefusal(formError)) ?? toUserFacingError(formError));
 
   return (
     <Dialog
@@ -234,7 +243,7 @@ export function LeadDeleteDialog({ lead }: { lead: Lead }): React.JSX.Element {
       router.push("/leads");
     },
     onError: (error) => {
-      const view = toUserFacingError(error);
+      const view = waitingRefusal(error) ?? toUserFacingError(error);
       setRefusal({ title: view.title, description: view.description });
     },
   });

@@ -84,6 +84,8 @@ const movementWireSchema = z.object({
   product: productRefSchema,
   /** Signed: a sale and a voided dispatch are negative. */
   qty: quantity,
+  /** The product's unit, so a row reads "−250 m" without a second lookup (BE-046). */
+  uom: z.string(),
   kind: z.enum(PARTNER_MOVEMENT_KINDS),
   reference: z.string().nullable(),
   note: z.string().nullable(),
@@ -101,6 +103,7 @@ export interface PartnerMovement {
   readonly id: string;
   readonly product: ProductRef;
   readonly qty: string;
+  readonly uom: string;
   readonly kind: PartnerMovementKind;
   readonly reference: string | null;
   readonly note: string | null;
@@ -117,6 +120,7 @@ export const partnerMovementPageSchema = z
       id: row.id,
       product: row.product,
       qty: row.qty,
+      uom: row.uom,
       kind: row.kind,
       reference: row.reference,
       note: row.note,
