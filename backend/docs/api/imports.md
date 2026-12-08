@@ -34,7 +34,8 @@ Step 1: upload an `.xlsx` or `.csv` (up to 10 MB and 5,000 rows).
 The answer has the column headers, five sample rows, this kind's fields and a
 suggested match for each. Nothing is saved to partners, prices or documents
 until commit. `target_id` is the draft price list, for `price_list_items` only.
-`products` adds and updates catalogue products (FS-083).
+`products` adds and updates catalogue products (FS-083). `stock` loads a
+warehouse's stock (FS-093): the warehouse and the mode are chosen at check.
 Choose `sheet` and `header_row` when the guess is wrong. The defaults are the
 first visible sheet, and the row among the first ten that names the most of this
 kind's fields. A header with no rows under it is refused: the blank template
@@ -53,9 +54,9 @@ comes back as `import_unreadable` on `file`.
 | `201` | `Envelope_ImportBatch_` | Successful Response |
 | `400` | `ErrorResponse` | `idempotency_key_required` on a write. |
 | `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price and product imports are staff only. |
+| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price, product and stock imports are staff only. |
 | `404` | `ErrorResponse` | No such import, one uploaded by someone else, or one purged after seven days. |
-| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check); `price_list_published`. |
+| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check, a stock import whose rows changed since the check); `price_list_published`; `warehouse_inactive` (stock). |
 | `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
 | `422` | `ErrorResponse` | `import_unreadable` on `fields.file` (also a header with no rows under it), `import_too_many_rows`, `import_has_errors`, or `validation_error` on `fields.sheet`, `fields.header_row` or `fields.mapping.<key>`. |
 
@@ -72,14 +73,15 @@ uploads with every column matched by name.
 
 The same permission as upload. Fetch it with the bearer token as a blob, and
 save it as `partner-import-template.xlsx`, `price-list-template.xlsx`,
-`order-lines-template.xlsx` or `product-import-template.xlsx`:
+`order-lines-template.xlsx`, `product-import-template.xlsx` or
+`stock-import-template.xlsx`:
 `Content-Disposition` is not readable from another origin.
 
 **Parameters**
 
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
-| `kind` | query | `partners` \| `price_list_items` \| `lines` \| `products` | yes |  |
+| `kind` | query | `partners` \| `price_list_items` \| `lines` \| `products` \| `stock` | yes |  |
 
 **Responses**
 
@@ -112,9 +114,9 @@ Discard an uncommitted import. Its rows are removed at once.
 | `204` | - | Successful Response |
 | `400` | `ErrorResponse` | `idempotency_key_required` on a write. |
 | `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price and product imports are staff only. |
+| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price, product and stock imports are staff only. |
 | `404` | `ErrorResponse` | No such import, one uploaded by someone else, or one purged after seven days. |
-| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check); `price_list_published`. |
+| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check, a stock import whose rows changed since the check); `price_list_published`; `warehouse_inactive` (stock). |
 | `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
 | `422` | `ErrorResponse` | `import_unreadable` on `fields.file` (also a header with no rows under it), `import_too_many_rows`, `import_has_errors`, or `validation_error` on `fields.sheet`, `fields.header_row` or `fields.mapping.<key>`. |
 
@@ -140,9 +142,9 @@ and `check`. Batches are purged seven days after upload.
 | `200` | `Envelope_ImportBatch_` | Successful Response |
 | `400` | `ErrorResponse` | `idempotency_key_required` on a write. |
 | `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price and product imports are staff only. |
+| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price, product and stock imports are staff only. |
 | `404` | `ErrorResponse` | No such import, one uploaded by someone else, or one purged after seven days. |
-| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check); `price_list_published`. |
+| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check, a stock import whose rows changed since the check); `price_list_published`; `warehouse_inactive` (stock). |
 | `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
 | `422` | `ErrorResponse` | `import_unreadable` on `fields.file` (also a header with no rows under it), `import_too_many_rows`, `import_has_errors`, or `validation_error` on `fields.sheet`, `fields.header_row` or `fields.mapping.<key>`. |
 
@@ -159,6 +161,11 @@ good rows as they will be saved, and warnings about whole columns. For `lines`,
 `lines` holds every good row for the line editor. Run it again with a new
 mapping as often as needed. Saves the mapping, so the next upload of this kind
 suggests it.
+
+A `stock` import needs `options.warehouse_id` and `options.stock_mode` (`add`:
+the sheet lists what came in; `count`: what the warehouse holds), and takes
+`reference` and, for a count, `as_of`. Other kinds refuse those four. The result
+gains `stock`: the counts, and the warnings sit in `column_warnings`.
 
 **Parameters**
 
@@ -183,9 +190,9 @@ suggests it.
 | `200` | `Envelope_ImportCheck_` | Successful Response |
 | `400` | `ErrorResponse` | `idempotency_key_required` on a write. |
 | `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price and product imports are staff only. |
+| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price, product and stock imports are staff only. |
 | `404` | `ErrorResponse` | No such import, one uploaded by someone else, or one purged after seven days. |
-| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check); `price_list_published`. |
+| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check, a stock import whose rows changed since the check); `price_list_published`; `warehouse_inactive` (stock). |
 | `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
 | `422` | `ErrorResponse` | `import_unreadable` on `fields.file` (also a header with no rows under it), `import_too_many_rows`, `import_has_errors`, or `validation_error` on `fields.sheet`, `fields.header_row` or `fields.mapping.<key>`. |
 
@@ -195,7 +202,7 @@ suggests it.
 
 **Commit Import**
 
-Step 3: save a checked partner, price or product import. Every row is checked again
+Step 3: save a checked partner, price, product or stock import. Every row is checked again
 first, because masters may have changed. All or nothing: with any bad row and
 `skip_invalid` false, nothing is saved (`import_has_errors`, the rows in
 `fields` as `rows[<sheet row>].<field>`). A partner import never creates a
@@ -205,6 +212,13 @@ A product import also returns `updated` and `unchanged`. It answers `409
 import_wrong_state` when the catalogue changed since the check, and `422
 import_has_errors` with `fields.rows` (not a sheet row) when a name or an HSN
 row clashed at the moment of saving: check again.
+
+A stock import writes one movement per row that changes the stock: `created`.
+`unchanged` counts the count rows equal to the stock. `409 import_wrong_state`
+when a row's product, unit or quantity changed since the check, including a
+product switched off, deleted or adjusted after the count date: that is the
+usual answer to a change. `422 import_has_errors` naming `rows[<sheet row>].qty`
+comes only when such a change lands during the save itself.
 
 **Parameters**
 
@@ -228,9 +242,9 @@ row clashed at the moment of saving: check again.
 | `200` | `Envelope_ImportCommitResult_` | Successful Response |
 | `400` | `ErrorResponse` | `idempotency_key_required` on a write. |
 | `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price and product imports are staff only. |
+| `403` | `ErrorResponse` | No permission for this kind of import. Partner, price, product and stock imports are staff only. |
 | `404` | `ErrorResponse` | No such import, one uploaded by someone else, or one purged after seven days. |
-| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check); `price_list_published`. |
+| `409` | `ErrorResponse` | `import_wrong_state` (committed, discarded, not checked, a lines import at commit, or a product import whose catalogue changed since the check, a stock import whose rows changed since the check); `price_list_published`; `warehouse_inactive` (stock). |
 | `413` | `ErrorResponse` | `attachment_too_large`: over 10 MB. |
 | `422` | `ErrorResponse` | `import_unreadable` on `fields.file` (also a header with no rows under it), `import_too_many_rows`, `import_has_errors`, or `validation_error` on `fields.sheet`, `fields.header_row` or `fields.mapping.<key>`. |
 
@@ -275,7 +289,7 @@ row clashed at the moment of saving: check again.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `id` | string | yes |  |
-| `kind` | `partners` \| `price_list_items` \| `lines` \| `products` | yes |  |
+| `kind` | `partners` \| `price_list_items` \| `lines` \| `products` \| `stock` | yes |  |
 | `status` | `uploaded` \| `checked` \| `committed` \| `discarded` | yes |  |
 | `target_id` | string \| null | yes | The draft price list, for price_list_items. |
 | `file_name` | string | yes |  |
@@ -303,6 +317,7 @@ row clashed at the moment of saving: check again.
 | `column_warnings` | object | yes | Field key to a message about the whole column: empty on every row, or formulas with no saved result. Show it beside the dropdown. |
 | `lines` | ImportLine[] \| null | yes | `lines` imports only: every good row, for the line editor. |
 | `products` | ProductImportCounts \| null |  | `products` imports only. The preview then holds the first 20 rows that change something, renames and switch-offs first. Each has `action` (new or update), `product`, `item_code`, `changes` (field to `{from, to}`, plus `confirmed: true` when the row only confirms a stand-in value) and, on a new row, `near`: an existing product with a close name. |
+| `stock` | StockImportSummary \| null |  | `stock` imports only. The preview then holds the first 20 rows that write a movement, decreases first. Each has `product`, `item_code`, `uom`, `qty` (the sheet's figure), `on_hand` (now), `change` and `after`. |
 
 **`ImportCheckRequest`**
 
@@ -322,10 +337,10 @@ row clashed at the moment of saving: check again.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `status` | `uploaded` \| `checked` \| `committed` \| `discarded` | yes |  |
-| `created` | integer | yes | Partners or products created, or rates written. |
+| `created` | integer | yes | Partners or products created, rates written, or stock movements written. |
 | `skipped` | integer | yes |  |
 | `updated` | integer |  | Products changed. 0 for other kinds. Default `0`. |
-| `unchanged` | integer |  | Product rows that matched the catalogue already. 0 for other kinds. Default `0`. |
+| `unchanged` | integer |  | Product rows that matched the catalogue already, or stock rows that wrote nothing. 0 for other kinds. Default `0`. |
 | `price_list_id` | string \| null |  |  |
 
 **`ImportField`**
@@ -354,6 +369,10 @@ row clashed at the moment of saving: check again.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `mode` | `replace` \| `merge` |  | price_list_items only. replace: the file becomes the whole list. merge: the list keeps its rates for products not in the file. Default `replace`. |
+| `warehouse_id` | string \| null |  | stock only, required: the warehouse the sheet is for. One per import. |
+| `stock_mode` | `add` \| `count` \| null |  | stock only, required. add: the sheet lists what came in; each row is a receipt. count: the sheet lists what the warehouse holds; each row whose count differs from the stock is an adjustment. |
+| `reference` | string \| null |  | stock only. Written on every movement. Blank: "Import <file name>". |
+| `as_of` | date \| null |  | stock count only. The day the count was taken (IST), today or earlier. Each row compares with the stock at the end of that day, so later dispatches and receipts stay. A product adjusted after it is a row error. |
 
 **`ImportPreviewRow`**
 
@@ -382,3 +401,33 @@ row clashed at the moment of saving: check again.
 | `hsn_changed` | integer | yes | Updates that start a new HSN code today. |
 | `still_off` | integer | yes | Rows that match a switched-off product and leave it off. |
 | `fingerprint` | string | yes | Opaque. Commit compares it with a fresh check, and answers 409 when the catalogue changed meanwhile. |
+
+**`StockEarlier`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `at` | date-time | yes | When the latest receipt with this reference was saved. |
+| `by` | string \| null | yes | Who saved it. |
+
+**`StockImportSummary`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `warehouse` | StockWarehouse | yes |  |
+| `mode` | `add` \| `count` | yes |  |
+| `reference` | string | yes | Written on every movement. |
+| `as_of` | date \| null | yes | The count date, count mode only. |
+| `changes` | integer | yes | Rows that write a movement. |
+| `unchanged` | integer | yes | Count rows equal to the stock. Nothing is written for them, and they are not in the preview. 0 for add. |
+| `decreases` | integer | yes | Rows that take stock down. |
+| `below_zero` | integer | yes | Add only: rows whose product is below zero in this warehouse now. A warning goes with it. |
+| `earlier` | StockEarlier \| null | yes | Add only: receipts with this reference already exist in this warehouse. Saving again adds them again. A warning goes with it. |
+| `fingerprint` | string | yes | Opaque. Commit compares it with a fresh check, and answers 409 when a row's product, unit or quantity changed meanwhile. |
+
+**`StockWarehouse`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `code` | string | yes |  |
+| `name` | string | yes |  |

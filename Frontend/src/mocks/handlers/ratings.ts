@@ -3,8 +3,8 @@ import { z } from "zod";
 
 import type { OrderWire } from "@/features/orders/api/orders.schemas";
 import {
+  RATEABLE_TARGETS,
   RATING_COMMENT_MAX,
-  RATING_TARGETS,
   type DealerRatingWire,
   type RatingPageWire,
   type RatingSummaryRowWire,
@@ -60,6 +60,8 @@ function caller(): Caller {
 
 function visibleTo(who: Caller, rating: RatingWire): boolean {
   if (!who.staff) return who.partnerId !== null && rating.partner?.id === who.partnerId;
+  /* A farmer's feedback from the website (FS-096) is on no order or complaint. */
+  if (rating.target === "general") return true;
   return rating.complaint === null
     ? who.may("sales_orders", "view")
     : who.may("complaints", "view");
@@ -80,7 +82,7 @@ function shippedOn(order: OrderWire, productId?: string): boolean {
 }
 
 const createSchema = z.object({
-  target: z.enum(RATING_TARGETS),
+  target: z.enum(RATEABLE_TARGETS),
   sales_order_id: z.string().min(1).nullish(),
   complaint_id: z.string().min(1).nullish(),
   product_id: z.string().min(1).nullish(),
@@ -120,7 +122,7 @@ function valueScore(value: number, bands: readonly number[]): number {
 }
 
 /** RATE-004 · As `dealer_rating()`: worked out on every read from the orders and payments. */
-function dealerRatingOf(partnerId: string): DealerRatingWire {
+export function dealerRatingOf(partnerId: string): DealerRatingWire {
   const days = windowDays();
   const since = Date.now() - days * DAY_MS;
   const orders = mockDb.orders.filter(

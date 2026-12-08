@@ -80,8 +80,8 @@ async def test_a_partner_never_learns_who_approved_or_dispatched(db: AsyncSessio
         "RETURNING id"), {"m": "9196" + f"{uuid.uuid4().int % 10**8:08d}", "p": ids.dealer_id})).scalar_one())
     order = await m13._order(db, w, partner=ids.dealer_id)
     request = await m13._submit(db, w, order)
-    steps = await m13._steps(db, request)
-    await m13._decide(db, w.dm, steps[0].id)
+    step = await m13._line_step(db, w, request)   # FS-094: Accounts decides first
+    await m13._decide(db, w.dm, step.id)
     assert await _names(db, dealer, [w.officer, w.dm]) == {w.officer}
     assert await _names(db, w.sm, [w.officer, w.dm]) == {w.officer, w.dm}, \
         "staff on the order's chain see who decided"

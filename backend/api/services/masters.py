@@ -129,6 +129,9 @@ def _map_db_error(exc: DBAPIError) -> ValidationFailed | None:
             return ValidationFailed(fields={"id": "active users are anchored here"})
         if "numbered under this code" in msg:
             return ValidationFailed(fields={"code": "cannot change: leads are numbered under it"})
+        if "listed in the deposit settings" in msg:  # FS-102
+            return ValidationFailed(
+                fields={"code": "cannot change: a deposit setting lists it; remove it there first"})
         if "cannot sit under" in msg:
             return ValidationFailed(fields={"partner_type": WRONG_TYPE})
         if "soft-deleted; nothing may attach" in msg:

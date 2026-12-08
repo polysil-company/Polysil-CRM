@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.schemas.approvals import Approval, ApprovalStep
+from api.schemas.leads import UserRef
 from api.services import people
 
 
@@ -47,6 +48,14 @@ async def load(db: AsyncSession, doc_type: str, entity_id: str, portal: bool,
             text("SELECT approval_waiting_stalled(CAST(:r AS uuid))"),
             {"r": str(req.id)})).scalar_one():
         stalled_id = waiting.id
+    # FS-099: the person the waiting step goes to, when the named chain picks one
+    person = None
+    if waiting is not None and req.status == "pending" and not portal and stalled_id is None:
+        p = (await db.execute(text(
+            "SELECT user_id, full_name FROM approval_waiting_person(CAST(:s AS uuid))"),
+            {"s": str(waiting.id)})).one_or_none()
+        if p is not None:
+            person = UserRef(id=str(p.user_id), full_name=p.full_name)
     out = []
     for s in steps:
         out.append(ApprovalStep(
@@ -54,6 +63,7 @@ async def load(db: AsyncSession, doc_type: str, entity_id: str, portal: bool,
             decided_role=s.decided_role if s.decided_role and s.decided_role != s.role else None,
             decision=s.decision, by=None if portal else names.user(s.approver_user_id, s.full_name),
             remark=None if portal else s.remark, decided_at=_iso(s.decided_at),
-            stalled=s.id == stalled_id))
+            stalled=s.id == stalled_id,
+            waiting_on_person=person if waiting is not None and s.id == waiting.id else None))
     return Approval(request_id=str(req.id), status=req.status, steps=out,
                     request_remark=None if portal else req.remark), (req, steps)

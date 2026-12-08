@@ -59,7 +59,7 @@ async def create_rating(body: sch.RatingCreate, db: DbSession, caller: CallerDep
 @router.get("", response_model=sch.RatingPage, responses=_ERRORS)
 async def list_ratings(
         db: DbSession, caller: CallerDep,
-        target: sch.Target | None = None,
+        target: sch.ListTarget | None = None,
         partner_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
         product_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
         lead_id: Annotated[str | None, Query(pattern=UUID_RE, description="Also matches leads merged into it.")] = None,

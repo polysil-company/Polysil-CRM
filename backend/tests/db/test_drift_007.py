@@ -86,6 +86,17 @@ def _statements() -> dict[str, str]:
             m88.OFFICE, m88.AREA)
         out["lead_auto_owner"] = m88.AUTO_OWNER.replace(
             "CREATE OR REPLACE FUNCTION", "CREATE FUNCTION", 1)
+    # 102 patches the code guard and both lock readers from their live text (FS-102)
+    m102 = _load("102_deposit_per_state")
+    if m102 is not None:
+        for name, pairs in (("territory_code_guard", m102.GUARD_PAIRS),
+                            ("territory_code_locked", m102.LOCKED_PAIRS),
+                            ("territory_codes_locked", m102.LOCKS_PAIRS)):
+            body = out[name]
+            for old, new in pairs:
+                assert body.count(old) == 1, (name, old[:40])
+                body = body.replace(old, new)
+            out[name] = body
     return out
 
 

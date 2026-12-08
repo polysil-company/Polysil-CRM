@@ -13,6 +13,11 @@ function rowsOf(list: HTMLElement): string[] {
     .map((item) => item.textContent);
 }
 
+/** The bars are decorative (aria-hidden), so their fills are found by slot. */
+function fillsIn(root: HTMLElement): NodeListOf<Element> {
+  return root.querySelectorAll('[data-slot="fill"]');
+}
+
 describe("[RPT-001] AreaBySystemCard", () => {
   it("lists each system's land and leads, most land first", () => {
     render(
@@ -45,7 +50,7 @@ describe("[RPT-001] AreaBySystemCard", () => {
 });
 
 describe("[RPT-001] TargetsCard", () => {
-  it("shows each month's sales against the target, with the share and a key", () => {
+  it("shows each month's sales against the target, coloured by how it stands, with a key", () => {
     render(
       <TargetsCard
         months={[
@@ -64,7 +69,13 @@ describe("[RPT-001] TargetsCard", () => {
       "Sept 2026₹9.84 L of ₹12 L82%",
       "Oct 2026so far₹3 L of ₹12 L25%",
     ]);
-    expect(screen.getByRole("list", { name: "Key" })).toHaveTextContent("SoldTarget");
+    // 82% of a finished month is close; the running month is in progress, never behind.
+    expect(screen.getByRole("list", { name: "Key" })).toHaveTextContent(
+      "75% or moreThis month so farTarget",
+    );
+    const fills = fillsIn(months);
+    expect(fills[0]).toHaveClass("fill-warning", "chart-grow-x");
+    expect(fills[1]).toHaveClass("fill-info");
   });
 
   it("shows targets alone to a role that can't see sales", () => {

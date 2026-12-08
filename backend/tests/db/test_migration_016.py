@@ -52,18 +52,19 @@ async def test_the_chain_alerts_each_step_and_the_outcome_reaches_buyer_and_owne
     order = await m13._order(db, w)
     request = await m13._submit(db, w, order)
     steps = await m13._steps(db, request)
-    assert [s.role for s in steps] == ["district_manager", "account_manager", "dispatch_manager"]
+    assert [s.role for s in steps] == ["account_manager", "district_manager", "dispatch_manager"]
 
+    # FS-094: Accounts first. A functional step alerts the role company-wide
     waiting = await _rows(db, "approval.waiting")
-    assert [r.recipient for r in waiting] == [dm], "step 1 alerts the District Manager only"
-    p = waiting[0].payload
-    assert p["_template"] == "polysil_approval_waiting" and p["approver_name"] == "district_manager"
+    assert accounts in [r.recipient for r in waiting] and dm not in [r.recipient for r in waiting]
+    p = next(r.payload for r in waiting if r.recipient == accounts)
+    assert p["_template"] == "polysil_approval_waiting" and p["approver_name"] == "account_manager"
     assert p["total"] == "52,500.00" and p["order_no"].startswith("SO/"), "money as a string (EC-6)"
     assert not await _rows(db, "approval.waiting", officer), "never the requester or owner (EC-2)"
 
-    await m13._decide(db, w.dm, steps[0].id)
-    assert [r.recipient for r in await _rows(db, "approval.waiting", accounts)] == [accounts]
-    await m13._decide(db, w.accounts, steps[1].id)
+    await m13._decide(db, w.accounts, steps[0].id)
+    assert [r.recipient for r in await _rows(db, "approval.waiting", dm)] == [dm]
+    await m13._decide(db, w.dm, steps[1].id)
     assert [r.recipient for r in await _rows(db, "approval.waiting", dispatcher)] == [dispatcher]
     await m13._decide(db, w.dispatcher, steps[2].id)
 
@@ -80,16 +81,19 @@ async def test_the_chain_alerts_each_step_and_the_outcome_reaches_buyer_and_owne
 
 async def test_a_return_tells_the_owner_and_a_resubmit_does_not_alert_twice(db: AsyncSession) -> None:
     w = await m13._world(db)
-    dm = await _give_mobile(db, w.dm)
+    accounts = await _give_mobile(db, w.accounts)
     officer = await _give_mobile(db, w.officer)
     order = await m13._order(db, w)
     request = await m13._submit(db, w, order)
-    step = (await m13._steps(db, request))[0]
+    step = await m13._line_step(db, w, request)   # FS-094: Accounts decides first
     await m13._decide(db, w.dm, step.id, "reject", "Rate too low")
     assert [r.payload["outcome"] for r in await _rows(db, "order.decided", officer)] == ["returned for changes"]
     assert not await _rows(db, "order.confirmed")
     await m13._submit(db, w, order)
-    assert len(await _rows(db, "approval.waiting", dm)) == 1, "one alert per person per step per hour (EC-3)"
+    # GAP-614: with Accounts first, the person held back is Accounts, who had
+    # approved; the bell still reaches them
+    assert len(await _rows(db, "approval.waiting", accounts)) == 1, \
+        "one alert per person per step per hour (EC-3)"
 
 
 async def test_a_disabled_template_and_a_missing_mobile_write_nothing(db: AsyncSession) -> None:
@@ -129,7 +133,8 @@ async def test_a_manager_who_submits_is_not_alerted_for_their_own_step(db: Async
     other = await m13._user(db, "district_manager", w.office, uuid.uuid4().hex[:8])
     colleague = await _give_mobile(db, other)
     order = await m13._order(db, w)
-    await m13._submit(db, w, order, by=w.dm)
+    request = await m13._submit(db, w, order, by=w.dm)
+    await m13._line_step(db, w, request)   # FS-094: Accounts decides first
     recipients = [r.recipient for r in await _rows(db, "approval.waiting")]
     assert colleague in recipients and submitter not in recipients, recipients
 
@@ -152,22 +157,25 @@ async def test_owner_creator_and_submitter_are_each_left_out_and_other_offices_a
     creator_mobile = await _give_mobile(db, creator)
     dm = await _give_mobile(db, w.dm)
     owner_mobile = await _give_mobile(db, w.accounts)
-    other_accounts = await _give_mobile(db, await m13._user(db, "account_manager", w.office, "a" + tag))
+    other = await m13._user(db, "account_manager", w.office, "a" + tag)
+    other_accounts = await _give_mobile(db, other)
 
     order = await m13._order(db, w, owner=w.accounts)
     await db.execute(text("UPDATE sales_order SET created_by = CAST(:c AS uuid) WHERE id = CAST(:o AS uuid)"),
                      {"c": creator, "o": order})
     request = await m13._submit(db, w, order, by=w.sm)
+    # FS-094: Accounts is step 1, alerted company-wide but never the owner
     step1 = [r.recipient for r in await _rows(db, "approval.waiting")]
-    assert dm in step1, step1
-    assert creator_mobile not in step1, "the creator is left out"
-    assert far_dm not in step1, "a District Manager of another office is never alerted"
+    assert other_accounts in step1, step1
+    assert owner_mobile not in step1, "the owner is left out"
+    assert dm not in step1, "the District Manager waits for Accounts"
 
     steps = await m13._steps(db, request)
-    await m13._decide(db, w.dm, steps[0].id)
+    await m13._decide(db, other, steps[0].id)
     step2 = [r.recipient for r in await _rows(db, "approval.waiting")]
-    assert other_accounts in step2, step2
-    assert owner_mobile not in step2, "the owner is left out"
+    assert dm in step2, step2
+    assert creator_mobile not in step2, "the creator is left out"
+    assert far_dm not in step2, "a District Manager of another office is never alerted"
 
 # ── the order PDF render lease ───────────────────────────────────────────────
 

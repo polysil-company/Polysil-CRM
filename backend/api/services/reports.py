@@ -15,13 +15,16 @@ missing is 403 (review B-1). Names come through `people_names()` and
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import sqlalchemy as sa
+import structlog
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.modules import SPECS
@@ -29,11 +32,15 @@ from api.authz.predicate import Caller, scope_predicate
 from api.domain import leads as lead_domain
 from api.domain import reports as domain
 from api.domain import sales as sales_domain
+from api.domain import tracking as tracking_domain
 from api.errors import ForbiddenError, NotFoundError, ValidationFailed
 from api.services import people, teams
 from api.services.clock import today_ist
 from api.services.leads import _id_list, _under
+from api.services.ratings import average_text, rating_text
 from api.services.teams import Team
+
+log = structlog.get_logger()
 
 _UUID = sa.Uuid
 _TS = sa.DateTime(timezone=True)
@@ -74,7 +81,7 @@ SALE_TYPES = ("commercial", "industrial", "export", "subsidised")
 # the statuses an order is paid in (031 _PAYABLE)
 PAYABLE = ("submitted", "approved", "partially_dispatched", "dispatched", "closed_short")
 STAFF_ONLY = frozenset({"salesperson-performance", "follow-ups", "territory-performance",
-                        "campaign-performance", "sales-forecast", "insights"})
+                        "campaign-performance", "sales-forecast", "insights", "visits-km"})
 
 
 def _has(caller: Caller, module: str) -> bool:
@@ -406,6 +413,36 @@ async def follow_ups(db: AsyncSession, caller: Caller, f: Filters) -> dict[str, 
 
 # ── dealer performance ──────────────────────────────────────────────────────
 
+# FS-103: 051's own gate on dealer_rating(), written out so the function runs only
+# where it would answer. In a CASE with a scalar subquery: a LATERAL with this as its
+# WHERE is pulled up into a join filter and the function runs first (plan review B-1).
+# Under channel_partner RLS the EXISTS can only be narrower than the definer's, which
+# gives a null, never a raise.
+_RATING = """SELECT p::text AS k, CASE WHEN
+         ((app_has_permission('payments', 'view') AND app_scope('payments') = 'global')
+          OR (partner_visible_to_caller(p) AND app_has_permission('payments', 'view')))
+         AND EXISTS (SELECT 1 FROM channel_partner c WHERE c.id = p AND c.deleted_at IS NULL)
+       THEN (SELECT to_jsonb(d) FROM dealer_rating(p) d) END AS r
+  FROM unnest(CAST(:ids AS uuid[])) p"""
+
+
+async def _ratings(db: AsyncSession, rows: list[dict[str, Any]]) -> None:
+    """The card's rating and feedback on the page's rows (FS-103 rule 4); null where
+    the card would refuse (rule 2). A raise anyway leaves the report standing."""
+    try:
+        async with db.begin_nested():
+            got = (await db.execute(text(_RATING), {"ids": [r["partner"]["id"] for r in rows]})).all()
+    except DBAPIError as exc:
+        log.error("reports.dealer_rating_failed", rows=len(rows),
+                  sqlstate=getattr(exc.orig, "sqlstate", None))
+        return
+    found = {g.k: (json.loads(g.r) if isinstance(g.r, str) else g.r) for g in got if g.r is not None}
+    for row in rows:
+        d = found.get(row["partner"]["id"])
+        if d is not None:
+            row.update(rating=rating_text(d["rating"]), feedback_average=average_text(d["feedback_average"]),
+                       feedback_count=d["feedback_count"])
+
 async def dealer_performance(db: AsyncSession, caller: Caller, f: Filters) -> dict[str, Any]:
     _need(caller, "dealer-performance", "sales_orders", "partners")
     orders = (await db.execute(sa.select(ORD.c.partner_id.label("k"), sa.func.count().label("n"),
@@ -464,6 +501,11 @@ async def dealer_performance(db: AsyncSession, caller: Caller, f: Filters) -> di
             "complaints": v.get("complaints", 0) if has_c else None}
            for k, v in sorted(per.items(), key=lambda kv: -Decimal(kv[1].get("order_value") or 0))]
     page, cut = _page(out)
+    # FS-103: null unless the rating fills them (ADR-047: hidden is empty, not 0)
+    for row in page:
+        row.update(rating=None, feedback_average=None, feedback_count=None)
+    if has_p and page:
+        await _ratings(db, page)
     return {"rows": page, "truncated": cut, "row_count": len(out), "filters": f.out(),
             "totals": {"orders": sum(r["orders"] for r in out),
                        "order_value": _money(sum(Decimal(r["order_value"]) for r in out))}}
@@ -674,3 +716,141 @@ async def lead_360(db: AsyncSession, caller: Caller, lead_id: str) -> dict[str, 
                         "order_value": None if orders is None else _money(orders.v),
                         "received": None if received is None else _money(received),
                         "complaints": complaints_n, "visits": visits, "open_tasks": tasks, "subsidy_stage": subsidy}}
+
+# ── visits and km (FS-106) ──────────────────────────────────────────────────
+
+_KM0 = Decimal("0.0")
+
+
+def _hours(minutes: float) -> str:
+    return str(Decimal(repr(minutes / 60)).quantize(Decimal("0.1"), ROUND_HALF_UP))
+
+
+def _duty_minutes(rows: Sequence[Any], lo: dt.datetime, hi: dt.datetime,
+                  now: dt.datetime) -> dict[str, dict[dt.date, float]]:
+    """Each person's duty minutes per IST day, clipped to [lo, hi) and an open duty
+    to now (EC-12)."""
+    out: dict[str, dict[dt.date, float]] = defaultdict(lambda: defaultdict(float))
+    for r in rows:
+        a = max(r.started_at, lo)
+        b = min(r.ended_at or now, hi, now)
+        while a < b:
+            day = a.astimezone(tracking_domain.IST).date()
+            _, day_end = tracking_domain.day_bounds(day)
+            cut = min(b, day_end)
+            out[str(r.user_id)][day] += (cut - a).total_seconds() / 60
+            a = cut
+    return out
+
+
+async def visits_km(db: AsyncSession, caller: Caller, f: Filters) -> dict[str, Any]:
+    """Per person over the window: days on duty, duty hours, visits, km. Saved days
+    from tracking_day, today live; everything under the caller's tracking policies."""
+    _need(caller, "visits-km", "tracking")
+    from api.services.tracking import _people_in_scope  # kept local: tracking is a heavy module
+    today = today_ist()
+    now = dt.datetime.now(dt.UTC)
+    p: dict[str, Any] = {"lo": f.lo, "hi": f.hi, "a": f.start, "b": f.end, "today": today}
+    # active trackers in scope who ever went on duty or consented, and anyone with a
+    # visible row in the window: a person who left or moved still shows (EC-6)
+    ids = {str(r[0]) for r in (await db.execute(text(f"""
+        SELECT u.id FROM app_user u WHERE {_people_in_scope(caller)}
+           AND (EXISTS (SELECT 1 FROM duty_session d WHERE d.user_id = u.id)
+                OR EXISTS (SELECT 1 FROM tracking_consent c WHERE c.user_id = u.id))
+        UNION SELECT user_id FROM tracking_day WHERE day >= :a AND day <= :b
+        UNION SELECT user_id FROM visit WHERE checkin_at >= :lo AND checkin_at < :hi
+        UNION SELECT user_id FROM duty_session WHERE started_at < :hi AND (ended_at IS NULL OR ended_at > :lo)"""),
+        p)).all()}
+    if f.owners is not None:
+        ids &= {o.lower() for o in f.owners}
+    p["ids"] = sorted(ids)
+    days = (await db.execute(text(
+        "SELECT user_id, day, km, kept_points, mock_points FROM tracking_day "
+        "WHERE user_id = ANY(CAST(:ids AS uuid[])) AND day >= :a AND day <= :b AND day < :today"), p)).all()
+    visits = (await db.execute(text(
+        "SELECT user_id, lead_id, partner_id, auto_closed FROM visit "
+        "WHERE user_id = ANY(CAST(:ids AS uuid[])) AND checkin_at >= :lo AND checkin_at < :hi"), p)).all()
+    duty = (await db.execute(text(
+        "SELECT user_id, started_at, ended_at FROM duty_session WHERE user_id = ANY(CAST(:ids AS uuid[])) "
+        "AND started_at < :hi AND (ended_at IS NULL OR ended_at > :lo)"), p)).all()
+    minutes = _duty_minutes(duty, f.lo, f.hi, now)
+    saved: dict[str, dict[dt.date, Any]] = defaultdict(dict)
+    for d in days:
+        saved[str(d.user_id)][d.day] = d
+    live: dict[str, tuple[Decimal, int, int]] = {}
+    if f.start <= today <= f.end and ids:
+        # today in one query for everyone, the route's own order and filter (EC-11)
+        a, b = tracking_domain.day_bounds(today)
+        pts = (await db.execute(text(
+            "SELECT user_id, recorded_at, lat, lng, accuracy_m, is_mock FROM location_point "
+            "WHERE user_id = ANY(CAST(:ids AS uuid[])) AND recorded_at >= :pa AND recorded_at < :pb "
+            "ORDER BY user_id, recorded_at, id"), {**p, "pa": a, "pb": b})).all()
+        per: dict[str, list[Any]] = defaultdict(list)
+        for r in pts:
+            per[str(r.user_id)].append(r)
+        for uid, rows in per.items():
+            kept, _ = tracking_domain.route_fixes([tracking_domain.Fix(
+                r.recorded_at, float(r.lat), float(r.lng),
+                None if r.accuracy_m is None else float(r.accuracy_m)) for r in rows])
+            live[uid] = (tracking_domain.km(tracking_domain.distance_m(kept)), len(kept),
+                         sum(1 for r in rows if r.is_mock))
+    who = {str(r.id): r for r in (await db.execute(text(
+        "SELECT u.id, u.full_name, u.is_active AND u.deleted_at IS NULL AS active, r.code AS role_code, "
+        "r.name AS role_name, ou.id AS office_id, ou.name AS office_name FROM app_user u "
+        "LEFT JOIN role r ON r.id = u.role_id LEFT JOIN org_unit ou ON ou.id = u.org_unit_id "
+        "WHERE u.id = ANY(CAST(:ids AS uuid[]))"), p)).all()}
+    names = await people.resolve_ids(db, [i for i in ids if i not in who])
+    per_visit: dict[str, list[Any]] = defaultdict(list)
+    for v in visits:
+        per_visit[str(v.user_id)].append(v)
+
+    out: list[dict[str, Any]] = []
+    for uid in ids:
+        u = who.get(uid)
+        dm = minutes.get(uid, {})
+        duty_days = {d for d, m in dm.items() if m > 0}
+        day_km: dict[dt.date, tuple[Decimal, int, int]] = {
+            d: (Decimal(r.km), r.kept_points, r.mock_points) for d, r in saved.get(uid, {}).items()}
+        if uid in live:
+            day_km[today] = live[uid]
+        km = sum((k for k, _, _ in day_km.values()), _KM0)
+        km_on_duty = sum((day_km[d][0] for d in duty_days if d in day_km), _KM0)
+        vs = per_visit.get(uid, [])
+        out.append({
+            "user": {"id": uid, "full_name": u.full_name if u else names.users.get(uid, ""),
+                     "is_active": bool(u.active) if u else None},
+            "role": {"code": u.role_code, "name": u.role_name} if u and u.role_code else None,
+            "office": {"id": str(u.office_id), "name": u.office_name} if u and u.office_id else None,
+            "days_on_duty": len(duty_days), "duty_hours": _hours(sum(dm.values())),
+            "visits": len(vs), "visits_lead": sum(1 for v in vs if v.lead_id),
+            "visits_partner": sum(1 for v in vs if v.partner_id),
+            "visits_other": sum(1 for v in vs if not v.lead_id and not v.partner_id),
+            "visits_auto_closed": sum(1 for v in vs if v.auto_closed),
+            "km": str(km), "km_per_duty_day": (str((km_on_duty / len(duty_days)).quantize(Decimal("0.1"), ROUND_HALF_UP))
+                                               if duty_days else None),
+            "days_without_km": sum(1 for d in duty_days if d not in day_km or day_km[d][1] < 2),
+            "days_with_mock": sum(1 for _, _, mk in day_km.values() if mk > 0),
+            "km_today_live": f.start <= today <= f.end,
+            "_km_on_duty": km_on_duty, "_minutes": sum(dm.values()),
+        })
+    out.sort(key=lambda r: (str(r["user"]["full_name"]).lower(), r["user"]["id"]))
+    page, cut = _page(out)
+    duty_days_total = sum(r["days_on_duty"] for r in out)
+    km_on_duty_total = sum((r.pop("_km_on_duty") for r in out), _KM0)
+    minutes_total = sum(r.pop("_minutes") for r in out)
+    totals = {k: sum(r[k] for r in out) for k in ("days_on_duty", "visits", "visits_lead", "visits_partner",
+                                                   "visits_other", "visits_auto_closed", "days_without_km",
+                                                   "days_with_mock")}
+    totals |= {"duty_hours": _hours(minutes_total),
+               "km": str(sum((Decimal(r["km"]) for r in out), _KM0)),
+               "km_per_duty_day": (str((km_on_duty_total / duty_days_total).quantize(Decimal("0.1"), ROUND_HALF_UP))
+                                   if duty_days_total else None)}
+    # FS-021 rule 11: one row per other person the caller now sees, with the range
+    seen = [r["user"]["id"] for r in page if r["user"]["id"] != caller.user_id]
+    if seen:
+        await db.execute(text(
+            "INSERT INTO tracking_view_log (viewer_id, subject_user_id, what, viewed_date, viewed_to) "
+            "SELECT CAST(:me AS uuid), s, 'km_report', :a, :b FROM unnest(CAST(:s AS uuid[])) s"),
+            {"me": caller.user_id, "s": seen, "a": f.start, "b": f.end})
+    return {"rows": page, "truncated": cut, "row_count": len(out), "filters": f.out(), "totals": totals}
+

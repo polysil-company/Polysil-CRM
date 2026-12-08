@@ -234,6 +234,21 @@ async def _decide(client: httpx.AsyncClient, h: dict[str, str], step_id: str,
                              headers={**h, **_key()})
 
 
+async def _until(client: httpx.AsyncClient, shop: Shop, order: dict,
+                 role: str = "district_manager") -> tuple[dict, dict]:
+    """FS-094: Accounts decides first now. Approve every step before `role`'s, assert
+    `role` is next, and return the order and that step."""
+    for step in order["approval"]["steps"]:
+        if step["role"] == role:
+            return order, step
+        assert step["decision"] is None, step
+        r = await _decide(client, await _as(client, shop, step["role"]), step["id"],
+                          remark="Payment seen")
+        assert r.status_code == 200, r.text
+        order = r.json()["data"]
+    raise AssertionError(f"no {role} step: {[s['role'] for s in order['approval']['steps']]}")
+
+
 async def _approve_all(client: httpx.AsyncClient, shop: Shop, order: dict) -> dict:
     for step in order["approval"]["steps"]:
         h = await _as(client, shop, step["role"])
@@ -257,7 +272,7 @@ async def test_a_direct_order_is_priced_numbered_approved_and_dispatched(
     order = await _submit(client, ho, draft["id"])
     assert order["status"] == "submitted" and order["order_no"].startswith(f"SO/{shop.code}/")
     assert [s["role"] for s in order["approval"]["steps"]] == [
-        "district_manager", "account_manager", "dispatch_manager"]
+        "account_manager", "district_manager", "dispatch_manager"], "FS-094: Accounts first"
     assert order["tax_date"] == today_ist().isoformat()
 
     order = await _approve_all(client, shop, order)
@@ -287,7 +302,7 @@ async def test_accounts_is_refused_a_managers_step_and_the_raiser_their_own(
         client: httpx.AsyncClient, shop: Shop) -> None:
     ho = await _as(client, shop, "field_officer")
     order = await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
-    first = order["approval"]["steps"][0]
+    _, first = await _until(client, shop, order)
     ha = await _as(client, shop, "account_manager")
     r = await _decide(client, ha, first["id"])
     assert r.status_code == 403 and r.json()["error"]["code"] == "not_your_step", r.text
@@ -302,10 +317,11 @@ async def test_a_rejection_returns_to_draft_with_its_reason_and_keeps_the_number
         client: httpx.AsyncClient, shop: Shop) -> None:
     ho = await _as(client, shop, "field_officer")
     order = await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
+    _, dm_step = await _until(client, shop, order)
     hm = await _as(client, shop, "district_manager")
-    r = await _decide(client, hm, order["approval"]["steps"][0]["id"], "reject", None)
+    r = await _decide(client, hm, dm_step["id"], "reject", None)
     assert r.status_code == 422 and r.json()["error"]["code"] == "remark_required"
-    r = await _decide(client, hm, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
+    r = await _decide(client, hm, dm_step["id"], "reject", "Rate too low")
     back = r.json()["data"]
     assert back["status"] == "draft" and back["last_rejection"]["remark"] == "Rate too low"
     again = await _submit(client, ho, order["id"])
@@ -315,7 +331,8 @@ async def test_a_rejection_returns_to_draft_with_its_reason_and_keeps_the_number
     tl = (await client.get(f"{V1}/orders/{order['id']}/timeline", headers=ho)).json()["data"]
     assert len({e["id"] for e in tl}) == len(tl), [e["kind"] for e in tl]
     decided = [e for e in tl if e["kind"] == "approval.decided"]
-    assert len(decided) == 1 and decided[0]["payload"]["remark"] == "Rate too low"
+    assert sorted(e["payload"]["remark"] for e in decided) == ["Payment seen", "Rate too low"], \
+        "Accounts' approval, then the District Manager's return"
     # F-4: the first request is read as itself, not as the latest
     first = order["approval"]["request_id"]
     assert again["approval"]["request_id"] != first
@@ -323,7 +340,7 @@ async def test_a_rejection_returns_to_draft_with_its_reason_and_keeps_the_number
     assert r.status_code == 200, r.text
     old = r.json()["data"]
     assert old["request_id"] == first and old["status"] == "rejected"
-    assert old["steps"][0]["decision"] == "reject"
+    assert [s["decision"] for s in old["steps"]] == ["approve", "reject", None]
     # F-3: a cancel against a status the screen no longer shows
     r = await client.post(f"{V1}/orders/{order['id']}/cancel",
                           json={"remark": "Party withdrew", "expected_status": "draft"},
@@ -338,9 +355,14 @@ async def test_a_higher_manager_covers_the_district_step(client: httpx.AsyncClie
     hs = await _as(client, shop, "state_manager")
     queued = (await client.get(f"{V1}/approvals/pending?include_below=true",
                                headers=hs)).json()["data"]
-    assert any(q["step_id"] == order["approval"]["steps"][0]["id"] for q in queued)
-    r = await _decide(client, hs, order["approval"]["steps"][0]["id"])
-    step = r.json()["data"]["approval"]["steps"][0]
+    assert not {s["id"] for s in order["approval"]["steps"]} & {q["step_id"] for q in queued}, \
+        "FS-094: nothing for managers before Accounts has decided"
+    _, dm_step = await _until(client, shop, order)
+    queued = (await client.get(f"{V1}/approvals/pending?include_below=true",
+                               headers=hs)).json()["data"]
+    assert any(q["step_id"] == dm_step["id"] for q in queued)
+    r = await _decide(client, hs, dm_step["id"])
+    step = r.json()["data"]["approval"]["steps"][1]
     assert (step["role"], step["decided_role"], step["decision"]) == (
         "district_manager", "state_manager", "approve")
 
@@ -487,8 +509,9 @@ async def test_cancel_and_delete_follow_the_state_table(client: httpx.AsyncClien
                           headers={**hs, **_key()})
     assert r.status_code == 200 and r.json()["data"]["status"] == "cancelled", r.text
     rejected = await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
+    _, dm_step = await _until(client, shop, rejected)
     hm = await _as(client, shop, "district_manager")
-    await _decide(client, hm, rejected["approval"]["steps"][0]["id"], "reject", "No")
+    await _decide(client, hm, dm_step["id"], "reject", "No")
     r = await client.request("DELETE", f"{V1}/orders/{rejected['id']}", headers={**hs, **_key()})
     assert r.status_code == 409 and r.json()["error"]["code"] == "order_was_submitted", r.text
 
@@ -554,12 +577,16 @@ async def test_the_order_counts_and_the_inbox_badge(client: httpx.AsyncClient, s
     orders by whose step is next, and the approver's badge."""
     ho = await _as(client, shop, "field_officer")
     await _create(client, ho, _direct(shop))
-    await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
+    submitted = await _submit(client, ho, (await _create(client, ho, _direct(shop)))["id"])
     r = await client.get(f"{V1}/orders/stats", headers=ho)
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["total"] == 2 and got["by_status"]["draft"] == 1 and got["by_status"]["submitted"] == 1
     assert got["by_status"]["cancelled"] == 0
+    # FS-094: Accounts first, then the District Manager
+    assert got["waiting_on"] == {"account_manager": 1}
+    await _until(client, shop, submitted)
+    got = (await client.get(f"{V1}/orders/stats", headers=ho)).json()
     assert got["waiting_on"] == {"district_manager": 1}
     hm = await _as(client, shop, "district_manager")
     q = (await client.get(f"{V1}/approvals/pending", headers=hm,
@@ -577,8 +604,7 @@ async def test_the_order_pdf_follows_approval_and_is_withdrawn_on_cancel(
     ho = await _as(client, shop, "field_officer")
     draft = await _create(client, ho, _direct(shop, remarks="Internal: rate agreed below list"))
     assert draft["pdf_state"] == "none"
-    r = await client.get(f"{V1}/orders/{draft['id']}/pdf", headers=ho)
-    assert r.status_code == 404, "no PDF before approval"
+    # FS-095: before approval the PDF is made when asked for (test_order_pdf_preview.py)
 
     order = await _approve_all(client, shop, await _submit(client, ho, draft["id"]))
     assert order["pdf_state"] == "pending"

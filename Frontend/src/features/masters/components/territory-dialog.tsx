@@ -117,9 +117,12 @@ export function TerritoryForm({
         const mapped: Partial<Record<TerritoryField, string>> = {};
         if (fields.name !== undefined) mapped.name = "Another territory here has this name.";
         if (fields.code !== undefined) {
-          mapped.code = fields.code.includes("can't change")
-            ? "Leads are numbered with this code: it can't change."
-            : "Another territory at this level has this code.";
+          // ADMN-011 · FS-102: a state a deposit setting lists keeps its code.
+          mapped.code = fields.code.includes("deposit")
+            ? "A deposit setting lists this state: remove it there first, in Company settings."
+            : fields.code.includes("can't change")
+              ? "Leads are numbered with this code: it can't change."
+              : "Another territory at this level has this code.";
         }
         if (fields.parent_id !== undefined) mapped.parent_id = fields.parent_id;
         setServer(mapped);
@@ -238,7 +241,7 @@ export function TerritoryForm({
           {problems.code === undefined ? (
             <FieldDescription id="territory-code-hint">
               {locked
-                ? "Leads are numbered with this code, so it can't change."
+                ? "Leads are numbered with this code, or a deposit setting lists it, so it can't change."
                 : level === "state"
                   ? "Two letters, like GJ: leads here are numbered POL/GJ/…. It can't change once a lead is numbered."
                   : "Unique at this level."}

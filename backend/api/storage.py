@@ -39,8 +39,8 @@ class Storage(Protocol):
 
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
     def get(self, key: str) -> tuple[bytes, str]: ...
-    def presign_get(self, key: str, *, filename: str,
-                    disposition: str = "inline") -> tuple[str, dt.datetime]: ...
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = PRESIGN_TTL) -> tuple[str, dt.datetime]: ...
     def probe(self) -> str | None:
         """None when the store answers; otherwise one line saying why not. Logged at
         startup, never raised: a broken bucket fails render jobs with a recorded
@@ -97,9 +97,9 @@ class LocalStorage:
             return None
         return key if expires > now else None
 
-    def presign_get(self, key: str, *, filename: str,
-                    disposition: str = "inline") -> tuple[str, dt.datetime]:
-        expires = dt.datetime.now(tz=dt.UTC) + PRESIGN_TTL
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = PRESIGN_TTL) -> tuple[str, dt.datetime]:
+        expires = dt.datetime.now(tz=dt.UTC) + ttl
         sig = self.sign(key, expires)
         return f"{self.public_base}/public/files/{sig}?name={quote(filename)}", expires
 
@@ -129,14 +129,14 @@ class R2Storage:
         obj = self.client.get_object(Bucket=self.bucket, Key=key)
         return obj["Body"].read(), str(obj.get("ContentType") or "application/pdf")
 
-    def presign_get(self, key: str, *, filename: str,
-                    disposition: str = "inline") -> tuple[str, dt.datetime]:
-        expires = dt.datetime.now(tz=dt.UTC) + PRESIGN_TTL
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = PRESIGN_TTL) -> tuple[str, dt.datetime]:
+        expires = dt.datetime.now(tz=dt.UTC) + ttl
         url = self.client.generate_presigned_url(
             "get_object",
             Params={"Bucket": self.bucket, "Key": key,
                     "ResponseContentDisposition": f'{disposition}; filename="{filename}"'},
-            ExpiresIn=int(PRESIGN_TTL.total_seconds()))
+            ExpiresIn=int(ttl.total_seconds()))
         return str(url), expires
 
     def probe(self) -> str | None:
@@ -163,8 +163,8 @@ class UnconfiguredStorage:
     def get(self, key: str) -> tuple[bytes, str]:
         raise RuntimeError(self.reason)
 
-    def presign_get(self, key: str, *, filename: str,
-                    disposition: str = "inline") -> tuple[str, dt.datetime]:
+    def presign_get(self, key: str, *, filename: str, disposition: str = "inline",
+                    ttl: dt.timedelta = PRESIGN_TTL) -> tuple[str, dt.datetime]:
         raise RuntimeError(self.reason)
 
     def probe(self) -> str | None:
@@ -194,8 +194,10 @@ def get_storage(settings: Settings, *, bounded: bool = False) -> Storage:
     root = pathlib.Path(settings.storage_dir)
     if not root.is_absolute():
         root = pathlib.Path(__file__).resolve().parents[1] / root
+    # the API's prefix: a bare /public/files/... from a redirect lands on the
+    # frontend (FS-097 plan review)
     return LocalStorage(root=root, secret=settings.jwt_secret.get_secret_value().encode(),
-                        public_base="")
+                        public_base="/api/v1")
 
 
 _UNSAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")

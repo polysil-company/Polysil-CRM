@@ -150,6 +150,17 @@ in the same shape. Never renumber or reuse a number.
 
 - [x] **BE-046** · A dealer's own stock and invoices: stock in from our dispatches, sales and corrections typed in, invoices uploaded · CHNL-009, CHNL-010, CHNL-011 · high
 
+**From the client's ask of 3 Dec**: a picture on each marketing material item
+
+- [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
+- [ ] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high · **can start now**
+
+**From the client's sheet of 4 Dec** (`Customer_relationship_app_flow.xlsx`): the Polysil website, edited from an Admin "Public Website" tab, with the details visible after a mobile sign-in
+
+- [x] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
+- [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
+- [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
+
 ---
 
 ## Details
@@ -1069,4 +1080,123 @@ in the same shape. Never renumber or reuse a number.
   - a **Stock and invoices** card on a partner's page.
 
   It is connected when the endpoints land. Tell us of any difference in names or codes.
+- **Picked up (8 Dec 2026):** connected, and the mocks follow the handover. A refusal lands on its line (`lines.N.qty`, `lines.N.product_id`); after a `409` the next try goes with a new `Idempotency-Key` (records and invoice voids); movements show their `uom`; `product_inactive` is said only for stock going in; the Opening form shows what the partner holds beside each line (`GET /partner-stock?product_id=`). Off `unbuiltHandlers`, so `partial` mocking sends it to the real API.
 
+### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · MKT-002, MKT-003 · the client's ask: "uploading image and showing it appropriately in preview with each item"
+- **What happens today:**
+  - `Material.image_url` is in `backend/api/schemas/marketing.py` and `marketing-material.md`, described as "Not built yet (GAP-329)". It is always `null`.
+  - `POST /marketing-materials` and `PATCH /marketing-materials/{id}` take JSON only. Nothing accepts a file for an item.
+  - `POST /documents` takes files, but only for a lead, quotation, sales order, dispatch or payment (`RecordType`), so it can't hold an item's picture.
+- **What is asked:**
+  1. **Upload:** `PUT /marketing-materials/{id}/image` (multipart, one `file`), for those with `marketing_material` `edit`, with an `Idempotency-Key` like the other writes. JPEG, PNG or WebP, judged by content (the sniffing in `domain/complaints.py`), up to 10 MB (`MAX_UPLOAD_BYTES`). It replaces the item's picture and answers the `Material`. Stored in R2 like the documents.
+  2. **Remove:** `DELETE /marketing-materials/{id}/image` → `204`, for the same roles.
+  3. **Show:** `image_url` on every `Material` from `GET /marketing-materials` and the create and patch answers: a link the browser can load directly in an `<img>` (a presigned GET is fine). Say how long it lasts, so the frontend knows when a list needs re-fetching. Dealers and field staff ordering see it too (`view`).
+  4. **A smaller copy for the list (optional, say if not):** a thumbnail of about 400 px, `image_thumb_url`, so a catalogue of 30 items doesn't load 30 full photos on a phone. If you'd rather not resize, say so and the frontend shows the full picture scaled down.
+  5. **On an order (optional):** `image_url` on each order line's material, so the order and its approval show the picture too. Say if this should wait.
+- **Errors the frontend will show:** `413` over 10 MB; `422 attachment_type` for a file that isn't JPEG, PNG or WebP (HEIC: say if you convert it or refuse it, since iPhone photos are HEIC); `404` for an item not in scope; `403` without `edit`.
+- **Why:** the client wants each item's picture in the catalogue and when ordering, so a dealer or field officer sees what they are ordering (a banner, a leaflet, a cap) instead of only its name.
+- **Done when:** an item uploaded with a picture returns a loadable `image_url` on `GET /marketing-materials`, for an admin and for a dealer; removing it returns `null`; `marketing-material.md` has the endpoints and fields.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** an image picker on the catalogue item (Admin and Marketing: add, replace, remove, with a preview before saving), the picture as a thumbnail on each item in the catalogue and in the order dialog, tap to see it full size, and a neat placeholder for an item without one. The schema already reads `image_url`.
+
+### BE-048 · Tell the Android app its latest release and the oldest version still allowed
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 3 Dec 2026 · APP-017 · the client's ask: the app should say when an update is out, update when the user taps Install, and be able to make an update required
+- **What happens today:** nothing tells the app a new APK exists. Staff learn of one by word of mouth and install it by hand from GitHub Releases.
+- **How a release is described (frontend side, PR #274):** the Android APK workflow now asks, every time it is run, whether the release is **optional** or **required**, and for a line of notes for staff. Next to each APK on the GitHub Release (`android-v<version>`, public repo) it publishes `polysil-tracking-<version>-<host>.json`:
+  ```json
+  {
+    "version_code": 5,
+    "version_name": "0.1.4",
+    "host": "crm.polysilirrigation.com",
+    "apk_url": "https://github.com/polysil-company/Polysil-CRM/releases/download/android-v0.1.4/polysil-tracking-0.1.4-crm.polysilirrigation.com.apk",
+    "sha256": "<64 hex>",
+    "size_bytes": 9876543,
+    "required": false,
+    "notes": "Download Excel works in the app.",
+    "published_at": "2026-12-03T10:00:00Z"
+  }
+  ```
+  `host` is the web app the APK opens (`staging` for the test site), so each backend serves only its own site's releases.
+- **What is asked:** `GET /api/v1/app/android/latest`, **no sign-in needed** (a required update must show even on the sign-in screen), answering:
+  ```json
+  { "data": {
+      "version_code": 5, "version_name": "0.1.4",
+      "apk_url": "https://…", "sha256": "<64 hex>", "size_bytes": 9876543,
+      "notes": "Download Excel works in the app.", "published_at": "2026-12-03T10:00:00Z",
+      "min_version_code": 4 } }
+  ```
+  - the newest release for this backend's own site;
+  - `min_version_code`: the highest `version_code` of any release for this site marked `required`, or `0` when none is. Below it the app shows only "Update to continue";
+  - `{ "data": null }` when no release exists for the site;
+  - `apk_url` must be `https` and load without a sign-in. GitHub's download link is fine. If you'd rather copy the APK to R2, use a long-lived public link, not a 10-minute presigned one, since an APK of about 10 MB on a slow connection can take longer;
+  - read the GitHub Releases API server-side and cache it for about 10 minutes, so phones never call GitHub themselves (GitHub allows 60 unauthenticated calls an hour per IP; one office's Wi-Fi would hit that). A `GITHUB_TOKEN` setting raises the limit if you want one;
+  - the app sends its own `?version_code=4`. Log it if useful (who still runs old versions); it must not change the answer.
+- **Why not hard-code it:** a required release must take effect the moment it's published, without a backend deploy.
+- **Done when:** with the 0.1.4 release published for `crm.polysilirrigation.com`, `GET /app/android/latest` on production answers it, without a token; marking a release required raises `min_version_code`; `docs/api/` has the endpoint.
+- **Frontend note (8 Dec 2026, PR #282):** read against the FS-101 handover (#280). The app calls it from the WebView through the same API client as every screen. The WebView loads the live site and the API is at `/api/v1` on the same origin, so it isn't a cross-origin call and CORS needs nothing. `{data: null}`, `503` and `429` carry on, and a `503` or `429` isn't retried. The call gives up after 5 seconds. The frontend keeps its mock on until #280 is deployed; tick this box once it is.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.
+
+### BE-049 · The website's content: items for every section, uploads, settings and SEO
+
+- **Status:** ✅ Done
+- **Asked:** 4 Dec 2026 · SITE-001, SITE-004, SITE-008 … SITE-012 · the client's sheet: every section "add multiple times", "all edit/delete require", managed by Admin; "all the details visible only after login"
+- **What happens today:** nothing stores website content. `GET /public/*` serves the enquiry form, territories and shared quotations only.
+- **The frontend's contract** (`Frontend/src/features/website/api/website.schemas.ts`, mocked in `Frontend/src/mocks/handlers/website.ts`; section rules in `features/website/lib/site-sections.ts`):
+  1. **One item table for every section.** `kind` is one of `vision`, `mission`, `core_value`, `milestone`, `brand_story`, `certification`, `team_group`, `team_member`, `service`, `product`, `gallery`, `download`, `csr`, `social`. Fields: `id`, `kind`, `visible`, `position` (from 0, per kind), `title`, `subtitle` (role, year, product family, download category code, social platform code), `body`, `group_id` (a team member's `team_group`), `url` (a social link), `media` (ordered list of media objects), `lists` (`sizes`, `features`, `benefits`, `advantages`: string arrays, empty outside products), `on_front_page` (products only), `updated_at`.
+  2. **Media:** `POST /website/media` (multipart `file` + `purpose` = `image` | `file`, `Idempotency-Key`). Images: JPEG, PNG, WebP up to 8 MB, judged by content; files: PDF (or an image) up to 20 MB. Answers `{id, url, kind, content_type, name, size_bytes, width, height, alt}`. **`url` must be public and cacheable** (an R2 public bucket or CDN path, not a ten-minute presigned link): the front page is cached for five minutes and shared on WhatsApp. `413 file_too_large`, `415 unsupported_type`. Width and height for images, please: the website reserves the space before the picture loads.
+  3. **Items:** `POST /website/items` `{kind, title, subtitle, body, group_id, url, media_ids[], lists, visible, on_front_page}` → the item (`201`); `PATCH /website/items/{id}` with any of those but `kind`; `DELETE /website/items/{id}` → `204` (`409 group_has_members` for a team group still used; `404` once gone); `PUT /website/items/order` `{kind, ids[]}` → that kind's items in their new order (`409 order_out_of_date` when the ids aren't exactly that kind's). `422` with `fields` for the section's rules: required title, length limits, a valid category or platform code, a `group_id` that is a `team_group`, the number of media (min and max per section, as in `site-sections.ts`).
+  4. **Settings, one row:** `welcome_message`, `hero_headline`, `hero_subline`, `hero_image` (media), `intro`, `contact {toll_free, phone, whatsapp, email, address, map_url}`, `seo {title ≤ 70, description ≤ 170, keywords[] ≤ 20, share_image (media), site_url, google_verification}`, `updated_at`. `PATCH /website/settings` takes any of them, images as `hero_image_id` and `seo.share_image_id` (null removes). Seed `contact` from the sheet: toll free `+91 9033210996`, `info@polysilirrigation.com`, "Survey No-340/1, At-Post-Raniya, Sakarda-Bhadrava Road, Ta-Savli, Dist-Vadodara 391780, Gujarat"; and `welcome_message`: "Welcome to Polysil Irrigation Systems Limited, Leading Industrial and Farm Water Management Company in India".
+  5. **Reads:**
+     - `GET /website/content` → `{settings, items[]}` with hidden items, for module `website` `view`.
+     - `GET /public/site`, **no token**: `{hero_headline, hero_subline, hero_image, intro, contact, seo, products[], socials[], updated_at}`, where `products` are visible products with `on_front_page` (`id`, `title`, `subtitle`, first image only) and `socials` are visible social items (`id`, `platform`, `title`, `url`). Nothing else from the sheet: the client wants the rest behind sign-in.
+     - `GET /portal/site` → `{welcome_message, contact, items[]}`, visible items only, ordered by kind then `position`. For **any signed-in user** (staff preview it too). A farmer gets it only while `consumer_portal` is on (`403 portal_off`), like the rest of `/portal`.
+  6. **Permissions:** a new module `website` (`view`, `create`, `edit`, `delete`), granted to Admin. The frontend already gates on it.
+- **Why:** the client manages the website themselves from the CRM, and farmers see the company's details after signing in.
+- **Done when:** an admin can add a product with photos, hide it, reorder products, delete it; `GET /public/site` answers without a token; `GET /portal/site` answers a farmer and a staff member; `docs/api/website.md` and `public.md` have the endpoints.
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-097 (`backend/docs/handover/website-content.md`, migration 098, `docs/api/website.md`). The `website` module is granted to admin_sales and is in `seed_prod`'s released list. **Frontend (8 Dec, this PR):** aligned to the handover: the share picture goes through the Next.js image optimiser at 1200 px, and the optimiser keeps pictures 50 minutes (`minimumCacheTTL: 3000`) so it doesn't outlive the media links. The website stays on `unbuiltHandlers` until the dev API serves #280.
+- **Frontend then:** remove `websiteHandlers` from `unbuiltHandlers`, check the admin tab and both reads on staging, and set `SITE_MEDIA_ORIGIN` (`NEXT_PUBLIC_SITE_MEDIA_ORIGIN`) to the media host so the website serves optimised images.
+
+### BE-050 · Website sign-in for any mobile: a new number becomes a website lead
+
+- **Status:** ✅ Done
+- **Asked:** 4 Dec 2026 · SITE-002, SITE-003 · the client's sheet: "If mobile number is new then lead add automatically in CRM, and the user uses the web app"
+- **What happens today:** `POST /auth/otp/verify` signs in only dealers and farmers who already have an account; a farmer gets one once an enquiry is qualified (`consumer-portal.md`).
+- **What is asked:**
+  1. `POST /auth/otp/request` and `POST /auth/otp/verify` take an optional `purpose: "website"`. With it, a code goes to **any** valid Indian mobile (same limits, still always `202`).
+  2. On verify with `purpose: "website"`:
+     - a dealer or staff number signs in as itself (the website sends them to the CRM);
+     - a known farmer signs in as today;
+     - an **unknown number** gets a consumer account **and a lead** (source `website`, no name yet, unassigned or routed to a website queue), then the usual tokens.
+  3. `GET /portal/me` adds `profile_complete` (false until the name is given). Until then `GET /auth/me` sends `full_name: ""` (a string, never null: the frontend reads it as a string).
+  4. `POST /portal/profile` `{name, territory_id, village, crops[], note}` (`Idempotency-Key`) completes the account and the lead, routes the lead by territory like a public enquiry, and answers `GET /portal/me`'s shape. `409 profile_complete` once done; `422` with fields.
+- **Decisions for the backend (say which):**
+  - Is a lead with only a mobile acceptable until the profile is given, or should the lead wait for the profile (the mock creates it at the profile step)?
+  - The cost: every sign-in sends a paid WhatsApp code. Keep `portal_otp_hourly_cap` for website codes too?
+- **Why:** farmers who are new to Polysil sign in on the website and must reach an officer without filling a long form.
+- **Done when:** a new number signs in with `purpose: website`, `profile_complete` is false, `POST /portal/profile` makes the lead visible in the CRM with source Website, and signing in again goes straight in.
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-096 (`backend/docs/handover/website-sign-in.md`, migration 097). Staff numbers get no code on the website. **Frontend (8 Dec, this PR):** the code screen tells staff to sign in on the CRM, with a link.
+- **Frontend then:** check the sign-in and the "Tell us about you" step on staging.
+
+### BE-051 · A farmer raises a complaint, sends a new request and gives feedback from the website
+
+- **Status:** ✅ Done
+- **Asked:** 4 Dec 2026 · SITE-005, SITE-006, SITE-007 · the client's sheet: an existing customer can "check existing order detail, make complain and give feedback"; anyone can raise a new request
+- **What is asked** (all for a signed-in farmer, `Idempotency-Key`, same refusals as `/portal`):
+  1. `POST /portal/complaints` `{order_no | null, description}` → `{complaint_no, status, raised_at}` (`201`), a submitted complaint with the farmer as contact, linked to the order (`422 order_not_yours` when it isn't theirs). Type: a "Raised on the website" type or the team sets it at check (say which).
+  2. `POST /portal/enquiries` `{product_ids[], land_hectares | null, note | null}` → `{inquiry_no, status, created_at}` (`201`), a new lead (source `website`) for the farmer, with the chosen website products named in its first note. `409 profile_required` before `POST /portal/profile`.
+  3. `POST /portal/feedback` `{score 1–5, message}` → `{id, created_at}`, stored for the Ratings screen (a `general` rating target, or a list of its own, say which).
+- **Why:** the sheet's "Complain any", "Feedback" and "create a new lead" for the farmer.
+- **Done when:** each answers as above and the complaint and the lead appear in the CRM.
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-096. Complaints and feedback need at least one character; three of each a day per farmer, then `429 too_many`; a fourth request that day answers `200` with the latest one and `created: false`; refusals `profile_required`, `no_territory`, `no_checker`, `order_not_yours`. A website complaint has no owner, so the checker names one on **return** too. Feedback is a `general` rating with `customer` (name, mobile). **Frontend (8 Dec, this PR):** every refusal in words, the repeat request says it already has one, the complaint check's owner picker shows on return for an ownerless complaint (CMPL-004), and Ratings lists website feedback under **Website** with the farmer's name and mobile (RATE-002).
+- **Frontend then:** check the three forms on staging.

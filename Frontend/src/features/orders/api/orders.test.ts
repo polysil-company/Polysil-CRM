@@ -230,10 +230,11 @@ describe("[SO-002] getOrder", () => {
   it("reads the document with its lines, chain and dispatches, and its history", async () => {
     const order = await getOrder(seeded("partially_dispatched"));
     expect(order.approval?.status).toBe("approved");
-    expect(order.approval?.steps.map((step) => step.role).slice(-2)).toEqual([
-      "account_manager",
-      "dispatch_manager",
-    ]);
+    // FS-094 · Accounts first, the managers by value, Dispatch last.
+    const roles = order.approval?.steps.map((step) => step.role) ?? [];
+    expect(roles[0]).toBe("account_manager");
+    expect(roles.at(-1)).toBe("dispatch_manager");
+    expect(roles[1]).toBe("district_manager");
     expect(order.dispatches).toHaveLength(1);
     const line = order.lines[0];
     expect(Number(line?.qtyDispatched) + Number(line?.qtyOpen)).toBe(Number(line?.qty));

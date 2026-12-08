@@ -21,8 +21,8 @@ from api.config import get_settings
 from api.errors import NotFoundError, ValidationFailed
 from api.schemas import orders as sch
 from api.schemas.complaints import Complaint
-from api.schemas.leads import PageMeta, TerritoryRef
-from api.schemas.quotations import Quotation
+from api.schemas.leads import PageMeta, TerritoryRef, UserRef
+from api.schemas.quotations import PriceListRef, Quotation
 from api.services import approval_view, people
 from api.services import complaints as complaint_service
 from api.services import orders as order_service
@@ -78,8 +78,11 @@ async def queue(db: AsyncSession, caller: Caller, *, include_below: bool = False
         "AND r.entity_id = o.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS ask_remark, "
         # FS-069 rule 4: the approver sees that a GST slab was picked
         "(SELECT count(*) FROM order_line ol WHERE ol.sales_order_id = o.id "
-        "AND ol.gst_slab_chosen) AS gst_changed "
+        "AND ol.gst_slab_chosen) AS gst_changed, "
+        # FS-098 (owner, 6 Dec): the approver sees a chosen list (GAP-627)
+        "o.chosen_price_list_id AS chosen_id, cpl.name AS chosen_name "
         "FROM sales_order o "
+        "LEFT JOIN price_list cpl ON cpl.id = o.chosen_price_list_id "
         "LEFT JOIN app_user u ON u.id = o.created_by WHERE o.id = ANY(CAST(:ids AS uuid[])) "
         "UNION ALL "
         # a draft quotation has no number (FS-013 4); the raise time is the request's
@@ -87,8 +90,9 @@ async def queue(db: AsyncSession, caller: Caller, *, include_below: bool = False
         "u.full_name, ar.created_at, q.created_at, quotation_effective_pct(q.gross, q.discount), "
         "NULL::boolean, ar.remark, "
         "(SELECT count(*) FROM quotation_line ql WHERE ql.quotation_id = q.id "
-        "AND ql.gst_slab_chosen) "
+        "AND ql.gst_slab_chosen), q.chosen_price_list_id, cpl.name "
         "FROM quotation q "
+        "LEFT JOIN price_list cpl ON cpl.id = q.chosen_price_list_id "
         # who asked, not who drafted: anyone who edits the draft may ask (OCR review)
         "LEFT JOIN LATERAL (SELECT r.requested_by, r.created_at, r.remark "
         "FROM approval_request r "
@@ -100,7 +104,7 @@ async def queue(db: AsyncSession, caller: Caller, *, include_below: bool = False
         # FS-015b: a refund; the party is the complaint's contact, the total the amount
         "SELECT c.id, c.complaint_no::text, c.contact_name, ar.amount, false, ar.requested_by, "
         "u.full_name, ar.created_at, c.created_at, NULL::numeric, NULL::boolean, ar.remark, "
-        "0::bigint "
+        "0::bigint, NULL::uuid, NULL::text "
         "FROM complaint c "
         "JOIN LATERAL (SELECT r.amount, r.requested_by, r.created_at, r.remark "
         "FROM approval_request r "
@@ -110,6 +114,12 @@ async def queue(db: AsyncSession, caller: Caller, *, include_below: bool = False
         "WHERE c.id = ANY(CAST(:ids AS uuid[]))"),
         {"ids": ids})).all()}
     names = await people.resolve(db, list(docs.values()), [("created_by", "full_name")])
+    # FS-099: who each step waits on, for the page in one round trip (never per row)
+    persons = {str(p.step_id): UserRef(id=str(p.user_id), full_name=p.full_name)
+               for p in (await db.execute(text(
+                   "SELECT x AS step_id, w.user_id, w.full_name "
+                   "FROM unnest(CAST(:s AS uuid[])) x, approval_waiting_person(x) w"),
+                   {"s": [str(r.step_id) for r in rows]})).all()}
     order_ids = {str(r.entity_id) for r in rows if r.doc_type == "sales_order"}
     paid = await payments_service.statuses(db, sorted(order_ids & docs.keys()))
     data = []
@@ -128,8 +138,11 @@ async def queue(db: AsyncSession, caller: Caller, *, include_below: bool = False
                 discount_pct=None if d.pct is None else f"{d.pct:.2f}",
                 payment_status=paid.get(str(d.id)),
                 over_credit_limit=d.over_credit_limit,      # an approver's queue (FS-027 rule 8)
-                request_remark=d.ask_remark, gst_changed_lines=int(d.gst_changed)),
-            waiting_since=r.waiting_since.isoformat()))
+                request_remark=d.ask_remark, gst_changed_lines=int(d.gst_changed),
+                chosen_price_list=(PriceListRef(id=str(d.chosen_id), name=d.chosen_name)
+                                   if d.chosen_id and d.chosen_name else None)),
+            waiting_since=r.waiting_since.isoformat(),
+            waiting_on_person=persons.get(str(r.step_id))))
     return sch.QueuePage(data=data, meta=PageMeta(limit=limit, next_cursor=next_cursor,
                                                   total=total, total_capped=capped))
 
@@ -148,7 +161,8 @@ async def get_request(db: AsyncSession, caller: Caller, request_id: str) -> sch.
             raise NotFoundError("No such approval.")  # spec §4: no steps for a dealer
         await complaint_service.get_complaint(db, caller, str(row.entity_id))
     else:
-        await order_service.get_order(db, caller, str(row.entity_id))
+        # a visibility probe: the points would be thrown away (FS-104 EC-11)
+        await order_service.get_order(db, caller, str(row.entity_id), with_points=False)
     approval, _ = await approval_view.load(db, row.doc_type, str(row.entity_id),
                                            caller.partner_id is not None, request_id)
     if approval is None:
@@ -198,8 +212,15 @@ _LEVEL = {"district_manager": 2, "state_manager": 3, "regional_manager": 4}
 _QUOTATION_LEVEL = {"field_officer": 1, **_LEVEL, "admin_sales": 5}
 # FS-089: an industrial order's ladder, the MD at the top
 _INDUSTRIAL_LEVEL = {"state_manager": 3, "regional_manager": 4, "md_ceo": 5}
-_LADDERS = {"sales_order": _LEVEL, "complaint": _LEVEL, "quotation": _QUOTATION_LEVEL,
+# FS-094: a sales order's ladder, the MD above the Regional Manager. Not the
+# complaint ladder's, which stays three managers (review R-2)
+_SALES_LEVEL = {**_LEVEL, "md_ceo": 5}
+_LADDERS = {"sales_order": _SALES_LEVEL, "complaint": _LEVEL, "quotation": _QUOTATION_LEVEL,
             "industrial_order": _INDUSTRIAL_LEVEL}
+# ladders whose top is fixed: a lower role is never unlimited in any territory, or a
+# state with its own unlimited row would skip the top silently (FS-089 rule 8,
+# FS-094 review R-1)
+_FIXED_TOP = ("industrial_order", "sales_order")
 
 
 async def put_threshold(db: AsyncSession, caller: Caller, body: sch.ThresholdPut
@@ -227,7 +248,7 @@ async def put_threshold(db: AsyncSession, caller: Caller, body: sch.ThresholdPut
         # managers above never see a large order; only the top role may be unlimited
         # FS-089 rule 8: an industrial ladder's top is fixed, so the first row of a
         # territory cannot leave the State Manager uncapped
-        top = (max(levels.values()) if body.doc_type == "industrial_order"
+        top = (max(levels.values()) if body.doc_type in _FIXED_TOP
                else max(levels[r] for r in group if r in levels))
         if levels[body.role] < top:
             raise ValidationFailed(fields={"max_amount": "only the highest role may have no limit"})

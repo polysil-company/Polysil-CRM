@@ -11,6 +11,7 @@ import {
   exportUsers,
   getUser,
   handOver,
+  listReportsToChoices,
   listRoles,
   listUsers,
   patchUser,
@@ -232,5 +233,67 @@ describe("[ADMN-006] A leaver", () => {
     await expect(deleteUser({ userId: "usr-001", idempotencyKey: "self" })).rejects.toMatchObject({
       status: 422,
     });
+  });
+});
+
+describe("[ADMN-010] Reports to", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it("offers higher levels in the office or above, lowest first, and saves the pick", async () => {
+    const body = await staffBody();
+    const choices = await listReportsToChoices({
+      role: body.role,
+      officeId: body.org_unit_id,
+      userId: null,
+    });
+    expect(choices.length).toBeGreaterThan(0);
+    const levels = choices.map((choice) => choice.level);
+    expect(levels).toEqual([...levels].sort((left, right) => left - right));
+    expect(levels.every((level) => level > 1)).toBe(true);
+
+    const [manager] = choices;
+    if (manager === undefined) throw new Error("No manager offered");
+    const made = await createUser({
+      body: { ...body, reports_to_user_id: manager.id },
+      idempotencyKey: "reports-to-create",
+    });
+    expect(made.reportsTo).toEqual({ id: manager.id, name: manager.name, active: true });
+
+    // The manager leaves: requests skip past them, and the screen says so.
+    const leaver = mockDb.users.find((user) => user.id === manager.id);
+    if (leaver !== undefined) leaver.is_active = false;
+    expect((await getUser(made.id)).reportsTo?.active).toBe(false);
+
+    const cleared = await patchUser({
+      userId: made.id,
+      body: { reports_to_user_id: null },
+      idempotencyKey: "reports-to-clear",
+    });
+    expect(cleared.reportsTo).toBeNull();
+  });
+
+  it("refuses a pick that doesn't fit, and yourself", async () => {
+    const body = await staffBody();
+    const made = await createUser({ body, idempotencyKey: "reports-to-plain" });
+    await expect(
+      patchUser({
+        userId: made.id,
+        body: { reports_to_user_id: made.id },
+        idempotencyKey: "reports-to-self",
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "reports_to_invalid" });
+    // Someone at the same level is never offered.
+    const peer = mockDb.users.find(
+      (user) => user.role?.code === "field_officer" && user.id !== made.id,
+    );
+    if (peer === undefined) throw new Error("No other field officer in the mock");
+    await expect(
+      patchUser({
+        userId: made.id,
+        body: { reports_to_user_id: peer.id },
+        idempotencyKey: "reports-to-peer",
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "reports_to_invalid" });
   });
 });

@@ -168,6 +168,7 @@ day it is the slowest thing on the screen.
 | `q` | query | string \| null |  | Name, mobile or inquiry number. |
 | `campaign_id` | query | string \| null |  | Leads from this campaign, or `none` for leads with no campaign. |
 | `deleted` | query | boolean |  | true: only deleted leads, to restore one. Needs leads.delete to return anything. Deleted leads are never listed otherwise. |
+| `win_pending` | query | boolean |  | true: only leads waiting for the partner to confirm a win (FS-105). |
 | `limit` | query | integer |  |  |
 | `cursor` | query | string \| null |  | From a previous page's next_cursor. |
 | `include_total` | query | boolean |  | Also count how many leads match, for a "1 to 25 of 137" caption. Off by default: it costs a second query over everything in your scope, and most screens do not need it. |
@@ -373,6 +374,7 @@ narrow the filters. An empty list gives a file with the header row only.
 | `q` | query | string \| null |  | Name, mobile or inquiry number. |
 | `campaign_id` | query | string \| null |  | Leads from this campaign, or `none` for leads with no campaign. |
 | `deleted` | query | boolean |  | true: only deleted leads, to restore one. Needs leads.delete to return anything. Deleted leads are never listed otherwise. |
+| `win_pending` | query | boolean |  | true: only leads waiting for the partner to confirm a win (FS-105). |
 | `sort` | query | `created_at` \| `farmer_name` \| `estimated_value` |  | The column to sort by. `farmer_name` ignores case; leads with no `estimated_value` come last in both orders. |
 | `order` | query | `asc` \| `desc` |  | asc or desc. |
 
@@ -413,6 +415,7 @@ column and its list always agree. Every stage is present, 0 when empty.
 | `q` | query | string \| null |  | Name, mobile or inquiry number. |
 | `campaign_id` | query | string \| null |  | Leads from this campaign, or `none` for leads with no campaign. |
 | `deleted` | query | boolean |  | true: count only deleted leads. |
+| `win_pending` | query | boolean |  | true: count only leads waiting for the partner to confirm a win. |
 
 **Responses**
 
@@ -761,6 +764,11 @@ All three answer `quotation_required` otherwise. Pass `expected_stage` to act on
 the lead has not moved since you loaded it; if it has, you get `409 stage_changed`
 with the current stage in `fields.stage`.
 
+**A partner's lead (FS-105).** Staff marking **won** on a lead with a dealer or
+distributor (not a dealership inquiry) do not win it: the lead keeps its stage and
+gets a `win_request`, and the partner confirms. A partner marking its own lead won
+wins it at once. While a request waits, **lost** answers `409 win_request_open`.
+
 **Parameters**
 
 | Name | In | Type | Required | Notes |
@@ -793,6 +801,77 @@ with the current stage in `fields.stage`.
 
 ---
 
+## `POST /api/v1/leads/{lead_id}/win-confirmation`
+
+**Win Confirmation**
+
+The partner's answer to a win request (FS-105). For dealer and distributor users.
+
+**confirm** wins the lead, whatever stage it is at. **decline** needs a `remark`;
+the request is cleared and the staff member who asked, and the lead's owner, are
+told why. Send `requested_at` exactly as you read it from `win_request`: if the
+request was withdrawn or replaced since, you get `409 win_request_changed`.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `lead_id` | path | string | yes |  |
+| `idempotency-key` | header | string \| null |  |  |
+
+**Request body**
+
+**`WinConfirmation`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `decision` | `confirm` \| `decline` | yes | confirm: the lead is won. decline: not won; the request is cleared. |
+| `requested_at` | string | yes | The request's `requested_at`, exactly as read. 409 win_request_changed when it no longer matches. |
+| `remark` | string \| null |  | Why it is not won. Required on decline. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_Lead_` | Successful Response |
+| `400` | `ErrorResponse` | Idempotency-Key missing. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | Staff: win_confirm_partner_only. |
+| `404` | `ErrorResponse` | Not in your scope. |
+| `409` | `ErrorResponse` | no_win_request, win_request_changed, or the key reused. |
+| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
+
+---
+
+## `DELETE /api/v1/leads/{lead_id}/win-request`
+
+**Withdraw Win Request**
+
+Staff take back a win request that is waiting for the partner (FS-105). The
+lead stays at its stage and can be worked again; the partner's notification is
+cleared.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `lead_id` | path | string | yes |  |
+| `idempotency-key` | header | string \| null |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `204` | - | Successful Response |
+| `400` | `ErrorResponse` | Idempotency-Key missing. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | A partner: decline instead. |
+| `404` | `ErrorResponse` | Not in your scope. |
+| `409` | `ErrorResponse` | no_win_request, or the key reused. |
+| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
+
+---
+
 ## Models
 
 **`CropRef`**
@@ -809,7 +888,7 @@ with the current stage in `fields.stage`.
 |---|---|---|---|
 | `id` | string \| null | yes | Null when none was started; see `not_started`. |
 | `apply_url` | string \| null | yes | The link to send the applicant. Shown only here. |
-| `not_started` | string \| null | yes | mobile_in_use, application_open or mobile_invalid: why winning started no application. |
+| `not_started` | string \| null | yes | mobile_in_use, application_open, mobile_invalid or staff_only (a partner won it; staff start the application): why winning started no application. |
 
 **`DismissResult`**
 
@@ -925,6 +1004,8 @@ with the current stage in `fields.stage`.
 | `campaign_id` | string \| null |  | The campaign that brought it (FS-040). |
 | `campaign_name` | string \| null |  | Its name. Null for a dealer, who does not read campaigns. |
 | `customer_id` | string \| null |  | The customer (FS-041), set when the lead reached qualified. |
+| `win_request` | WinRequest \| null |  | FS-105: set while a staff win waits for the partner to confirm. The stage has not changed. Null otherwise. |
+| `win_pending` | boolean |  | True while `win_request` is set: for the list's "Awaiting the partner" marker. Default `False`. |
 | `dealer_application` | DealerApplicationStarted \| null |  | Only on the response that wins a dealership lead (FS-053): the dealer application it started and its link, shown once, or why none was started. |
 | `first_contacted_at` | string \| null | yes |  |
 | `last_activity_at` | string | yes |  |
@@ -1158,6 +1239,22 @@ with the current stage in `fields.stage`.
 |---|---|---|---|
 | `id` | string | yes |  |
 | `full_name` | string | yes |  |
+
+**`WinConfirmation`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `decision` | `confirm` \| `decline` | yes | confirm: the lead is won. decline: not won; the request is cleared. |
+| `requested_at` | string | yes | The request's `requested_at`, exactly as read. 409 win_request_changed when it no longer matches. |
+| `remark` | string \| null |  | Why it is not won. Required on decline. |
+
+**`WinRequest`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `requested_at` | string | yes | Send it back exactly as received, as a string, in the confirmation. Do not parse and re-format it. |
+| `requested_by` | UserRef \| null | yes | Who asked. Null for a partner reader. |
+| `via` | `stage_change` \| `quotation` \| `subsidy_application` | yes | stage_change: the Won button; quotation: an accepted quotation; subsidy_application: a subsidy file was started. |
 
 **`api__schemas__auth__Envelope_list_Assignee____1`**
 

@@ -116,6 +116,31 @@ same whether or not the number is known to Polysil. Offer "send again" after
 
 ---
 
+## `GET /api/v1/public/media/{media_id}`
+
+**Public Media**
+
+A website picture or file at its fixed address: a redirect to the file,
+valid an hour and cached 50 minutes. No sign-in. A file to download opens as
+a download with its name.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `media_id` | path | string | yes |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `302` | - | Successful Response |
+| `404` | `ErrorResponse` | No such file. |
+| `422` | `HTTPValidationError` | Validation Error |
+| `429` | `ErrorResponse` | Too many requests. |
+
+---
+
 ## `GET /api/v1/public/q/{token}`
 
 **Public Quotation**
@@ -170,6 +195,22 @@ worker has not finished.
 
 ---
 
+## `GET /api/v1/public/site`
+
+**Public Site**
+
+The website's front page, without sign-in: the headline, picture, intro,
+contact details and SEO, the products marked for the front page and the social
+links. Cached a minute; an admin's change shows within it.
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_PublicSite_` | Successful Response |
+
+---
+
 ## `GET /api/v1/public/territories`
 
 **Public Territories**
@@ -212,6 +253,12 @@ The children of one territory, name and id only, at most 200.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `data` | PublicQuotation | yes |  |
+
+**`Envelope_PublicSite_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | PublicSite | yes |  |
 
 **`Envelope_VerifySent_`**
 
@@ -275,6 +322,15 @@ The children of one territory, name and id only, at most 200.
 | `inquiry_no` | string | yes | Show it to the farmer; it also goes by WhatsApp. |
 | `created` | boolean | yes | False when this mobile already enquired today through the form: the earlier number is returned. |
 
+**`PublicProduct`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `title` | string | yes |  |
+| `subtitle` | string \| null | yes |  |
+| `image` | WebsiteMedia \| null | yes | The product's first picture. |
+
 **`PublicQr`**
 
 | Field | Type | Required | Notes |
@@ -309,6 +365,29 @@ The children of one territory, name and id only, at most 200.
 |---|---|---|---|
 | `legal_name` | string | yes |  |
 | `gstin` | string | yes |  |
+
+**`PublicSite`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `hero_headline` | string | yes |  |
+| `hero_subline` | string | yes |  |
+| `hero_image` | WebsiteMedia \| null | yes |  |
+| `intro` | string | yes |  |
+| `contact` | WebsiteContact | yes |  |
+| `seo` | WebsiteSeo | yes |  |
+| `products` | PublicProduct[] | yes | Visible products marked for the front page, in order. |
+| `socials` | PublicSocial[] | yes | Visible social links, in order. |
+| `updated_at` | string | yes | The latest change to anything this page shows, or to a product or social link taken off it. |
+
+**`PublicSocial`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `platform` | string | yes | One of the social platform codes. |
+| `title` | string | yes |  |
+| `url` | string | yes |  |
 
 **`PublicState`**
 
@@ -381,3 +460,39 @@ The children of one territory, name and id only, at most 200.
 | `channel` | string |  | Default `whatsapp`. |
 | `expires_in` | integer | yes | Seconds the code is valid. |
 | `resend_after` | integer | yes | Seconds before offering to send another. |
+
+**`WebsiteContact`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `toll_free` | string | yes | "Call us now": every product's "Want to buy?" calls it. |
+| `phone` | string \| null |  |  |
+| `whatsapp` | string \| null |  |  |
+| `email` | string \| null |  |  |
+| `address` | string \| null |  |  |
+| `map_url` | string \| null |  | A Google Maps link to the works. |
+
+**`WebsiteMedia`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `url` | string | yes | Its fixed address: a redirect to the file, cacheable, no sign-in. Never changes. |
+| `kind` | `image` \| `file` | yes | `image` when the content is a picture, else `file` (a PDF). |
+| `content_type` | string | yes |  |
+| `name` | string | yes | The file name as uploaded, cleaned. Shown on downloads. |
+| `size_bytes` | integer | yes |  |
+| `width` | integer \| null | yes | Pixels as shown (a phone photo's rotation applied); null for a PDF. |
+| `height` | integer \| null | yes |  |
+| `alt` | string \| null |  | Not editable yet: fall back to the item's title. |
+
+**`WebsiteSeo`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `title` | string | yes |  |
+| `description` | string |  | Default ``. |
+| `keywords` | string[] |  | Blank refused; repeats dropped. |
+| `site_url` | string \| null |  | The site's own https:// address, no path. |
+| `google_verification` | string \| null |  |  |
+| `share_image` | WebsiteMedia \| null | yes |  |

@@ -20,10 +20,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.predicate import Caller
+from api.domain import org_chart as chart
 from api.domain import reports as report_domain
 from api.domain import targets as domain
 from api.errors import ForbiddenError, NotFoundError, ValidationFailed
-from api.services import reports
+from api.services import reports, teams
 from api.services.clock import today_ist
 
 _MY_LEVEL = "(SELECT r2.level FROM app_user me JOIN role r2 ON r2.id = me.role_id WHERE me.id = CAST(:me AS uuid))"
@@ -117,7 +118,16 @@ async def set_targets(db: AsyncSession, caller: Caller, user_id: str, month_raw:
     return await get_targets(db, caller, user_id, month_raw)
 
 
-async def _people(db: AsyncSession, caller: Caller, user_id: str | None) -> list[Any]:
+PEOPLE_CAP = 500
+TEAM_PEOPLE_CAP = 5000   # by team only sums go out (FS-107 plan review 3)
+
+
+async def _people(db: AsyncSession, caller: Caller, user_id: str | None, *,
+                  team: list[str] | None = None, roles: list[str] | None = None,
+                  cap: int = PEOPLE_CAP) -> tuple[list[Any], bool]:
+    """The people the caller may see with targets, first `cap` by name, and whether
+    more matched. `team` narrows before the cap (FS-107 EC-1); None is no filter and
+    [] is nobody (plan review 1)."""
     scope = caller.scopes.get("targets")
     if scope is None:
         raise ForbiddenError("No targets permission.")
@@ -132,14 +142,46 @@ async def _people(db: AsyncSession, caller: Caller, user_id: str | None) -> list
         f"WHERE {where} AND u.user_type = 'staff' AND u.is_active AND u.deleted_at IS NULL "
         "AND EXISTS (SELECT 1 FROM role_permission rp WHERE rp.role_id = u.role_id AND rp.module = 'targets' "
         "AND rp.action = 'view' AND rp.deleted_at IS NULL AND rp.scope <> 'global') "
-        "AND (CAST(:only AS uuid) IS NULL OR u.id = CAST(:only AS uuid)) ORDER BY u.full_name LIMIT 500"),
-        {"me": caller.user_id, "only": user_id})).all()
-    return list(people)
+        "AND (CAST(:only AS uuid) IS NULL OR u.id = CAST(:only AS uuid)) "
+        "AND (CAST(:team AS uuid[]) IS NULL OR u.id = ANY(CAST(:team AS uuid[]))) "
+        "AND (CAST(:roles AS text[]) IS NULL OR lower(r.code::text) = ANY(CAST(:roles AS text[]))) "
+        "ORDER BY u.full_name, u.id LIMIT :lim"),
+        {"me": caller.user_id, "only": user_id, "team": team, "roles": roles, "lim": cap + 1})).all()
+    return list(people[:cap]), len(people) > cap
 
 
-async def achievement(db: AsyncSession, caller: Caller, month_raw: str, user_id: str | None) -> dict[str, Any]:
+def _sums(ids: Any, targets: dict[str, dict[str, Decimal]],
+          achieved: dict[str, dict[str, Decimal] | None]) -> dict[str, Any]:
+    """The metrics of a group, as the totals have always been worked out."""
+    out: dict[str, Any] = {}
+    for m in domain.METRICS:
+        t = sum((targets[i].get(m) or Decimal(0) for i in ids), Decimal(0))
+        got = achieved[m]
+        a = None if got is None else sum((got.get(i, Decimal(0)) for i in ids), Decimal(0))
+        out[m] = {"target": _fmt(m, t), "achieved": _fmt(m, a),
+                  "pct": None if not t or a is None else str(report_domain.pct(a, t))}
+    return out
+
+
+async def achievement(db: AsyncSession, caller: Caller, month_raw: str, user_id: str | None, *,
+                      team_of: str | None = None, roles: str | None = None,
+                      group_by: str = "person") -> dict[str, Any]:
     month = _month(month_raw)
-    people = await _people(db, caller, user_id)
+    # the user_id and partner checks before resolve, so the 422 names the right field
+    if user_id is not None and (team_of is not None or roles is not None or group_by == "team"):
+        raise ValidationFailed(fields={"user_id": "not with team_of, roles or group_by=team"})
+    if group_by == "team" and caller.user_type != "staff":
+        raise ValidationFailed(fields={"group_by": "team is for staff"})
+    team, lines = await teams.resolve(db, caller, team_of=team_of, roles=roles, owner_id=None)
+    # a chain narrows by its people; roles alone is a role filter on the targets
+    # scope, so nobody that scope shows is lost for being off the caller's chart line
+    # (code review 2)
+    chain = team is not None and team.team_of is not None
+    people, truncated = await _people(
+        db, caller, None if user_id is None else user_id.lower(),
+        team=team.owners if chain and team is not None else None,
+        roles=team.roles if team is not None and not chain else None,
+        cap=TEAM_PEOPLE_CAP if group_by == "team" else PEOPLE_CAP)
     ids = [p.id for p in people]
     targets: dict[str, dict[str, Decimal]] = {i: {} for i in ids}
     if ids:
@@ -166,13 +208,34 @@ async def achievement(db: AsyncSession, caller: Caller, month_raw: str, user_id:
             totals_t[m] += t or Decimal(0)
             metrics[m] = {"target": _fmt(m, t), "achieved": _fmt(m, a),
                           "pct": None if not t or a is None else str(report_domain.pct(a, t))}
-        rows.append({"user": {"id": p.id, "full_name": p.full_name}, "metrics": metrics})
+        if group_by == "person":
+            rows.append({"user": {"id": p.id, "full_name": p.full_name}, "metrics": metrics})
     totals = {m: {"target": _fmt(m, totals_t[m]),
                   "achieved": None if m in null_metrics else _fmt(m, totals_a[m]),
                   "pct": None if m in null_metrics or not totals_t[m] else str(report_domain.pct(totals_a[m], totals_t[m]))}
               for m in domain.METRICS}
-    return {"month": month_raw, "as_of": dt.datetime.now(dt.UTC).isoformat(), "rows": rows, "totals": totals,
-            "filters": {"sale_counted_at": f.sale_mode}}
+    filters = {"sale_counted_at": f.sale_mode, "team_of": None if team is None else team.team_of,
+               "roles": None if team is None else team.roles, "group_by": group_by}
+    base = {"month": month_raw, "as_of": dt.datetime.now(dt.UTC).isoformat(), "group_by": group_by,
+            "truncated": truncated, "filters": filters}
+    if group_by == "person":
+        return base | {"rows": rows, "totals": totals}
+    # by team (FS-107): reporting_lines() at most once (plan review 4)
+    if lines is None:
+        lines = await teams.lines(db)
+    subject_id = team.team_of if team is not None and team.team_of else caller.user_id
+    names = {p.id: p.full_name for p in people} | {p.id: p.full_name for p in lines}
+    groups = chart.group_teams(lines, subject_id, set(ids))
+    team_rows = [{
+        "kind": kind,
+        "lead": None if kind == "others" else {
+            "id": subject_id if lead is None else lead.id,
+            "full_name": names.get(subject_id, "") if lead is None else lead.full_name,
+            "role": None if lead is None or not lead.role_code else {"code": lead.role_code, "name": lead.role_name}},
+        "people": len(members), "metrics": _sums(members, targets, achieved)}
+        for kind, lead, members in groups]
+    return base | {"subject": {"id": subject_id, "full_name": names.get(subject_id, "")},
+                   "rows": team_rows, "totals": {"people": len(ids), "metrics": totals}}
 
 
 async def order_value_by_month(db: AsyncSession, caller: Caller,
@@ -181,7 +244,7 @@ async def order_value_by_month(db: AsyncSession, caller: Caller,
     as `achievement()` totals them, in three queries rather than seven a month
     (ISS-131): the people, their targets over the months, their sales by month."""
     days = [_month(m) for m in months]
-    ids = [p.id for p in await _people(db, caller, None)]
+    ids = [p.id for p in (await _people(db, caller, None))[0]]
     target = dict.fromkeys(days, Decimal(0))
     sold: dict[dt.date, Decimal] | None = dict.fromkeys(days, Decimal(0))
     if ids:

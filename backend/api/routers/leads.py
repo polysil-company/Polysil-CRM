@@ -44,6 +44,7 @@ from api.schemas.leads import (
     TerritoryPick,
     TimelineEvent,
     TimelinePage,
+    WinConfirmation,
 )
 from api.schemas.products import ProductCategoryItem, UomItem
 from api.services import exports, pricing
@@ -144,6 +145,8 @@ async def list_leads(
     deleted: Annotated[bool, Query(
         description="true: only deleted leads, to restore one. Needs leads.delete to "
                     "return anything. Deleted leads are never listed otherwise.")] = False,
+    win_pending: Annotated[bool, Query(
+        description="true: only leads waiting for the partner to confirm a win (FS-105).")] = False,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(description="From a previous page's next_cursor.")] = None,
     include_total: Annotated[bool, Query(
@@ -179,7 +182,7 @@ async def list_leads(
         owner=owner, territory_id=territory_id, owner_org_unit_id=owner_org_unit_id,
         assigned_partner_id=assigned_partner_id, source=source, inquiry_type=inquiry_type,
         created_from=created_from, created_to=created_to, q=q, campaign_id=campaign_id,
-        deleted=deleted, limit=limit, cursor=cursor,
+        deleted=deleted, win_pending=win_pending, limit=limit, cursor=cursor,
         include_total=include_total, sort=sort, order=order)
 
 
@@ -212,6 +215,8 @@ async def lead_stats(
         pattern=r"^(none|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
         description="Leads from this campaign, or `none` for leads with no campaign.")] = None,
     deleted: Annotated[bool, Query(description="true: count only deleted leads.")] = False,
+    win_pending: Annotated[bool, Query(
+        description="true: count only leads waiting for the partner to confirm a win.")] = False,
 ) -> LeadStats:
     """Counts for the pipeline board and the dashboard tiles: leads by stage, by
     priority, and unassigned. Same scope and same filters as the list, so a board
@@ -221,7 +226,7 @@ async def lead_stats(
         territory_id=territory_id, owner_org_unit_id=owner_org_unit_id,
         assigned_partner_id=assigned_partner_id, source=source, inquiry_type=inquiry_type,
         created_from=created_from, created_to=created_to, q=q, campaign_id=campaign_id,
-        deleted=deleted)
+        deleted=deleted, win_pending=win_pending)
 
 
 # Declared before the /{lead_id} routes so the literal path wins the match.
@@ -318,6 +323,11 @@ async def transition(
     All three answer `quotation_required` otherwise. Pass `expected_stage` to act only if
     the lead has not moved since you loaded it; if it has, you get `409 stage_changed`
     with the current stage in `fields.stage`.
+
+    **A partner's lead (FS-105).** Staff marking **won** on a lead with a dealer or
+    distributor (not a dealership inquiry) do not win it: the lead keeps its stage and
+    gets a `win_request`, and the partner confirms. A partner marking its own lead won
+    wins it at once. While a request waits, **lost** answers `409 win_request_open`.
     """
     payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
 
@@ -328,6 +338,63 @@ async def transition(
     outcome = await run_idempotent(
         db, key=idem, user_id=claims.sub, route=f"POST /api/v1/leads/{lead_id}/transition",
         payload_hash=payload_hash, work=work)
+    return JSONResponse(outcome.body, status_code=outcome.status_code)
+
+
+_STAFF_403 = "Staff: win_confirm_partner_only."
+_CONFIRM_409 = "no_win_request, win_request_changed, or the key reused."
+_PARTNER_403 = "A partner: decline instead."
+_WITHDRAW_409 = "no_win_request, or the key reused."
+
+
+@router.post("/{lead_id}/win-confirmation", response_model=Envelope[Lead],
+             responses={**_LEAD_ERRORS,
+                        403: {"model": ErrorResponse, "description": _STAFF_403},
+                        409: {"model": ErrorResponse, "description": _CONFIRM_409}},
+             dependencies=[Depends(require("leads", "edit"))])
+async def win_confirmation(
+    lead_id: LeadId, body: WinConfirmation, db: DbSession, caller: CallerDep,
+    claims: Claims, idem: IdemKey,
+) -> JSONResponse:
+    """The partner's answer to a win request (FS-105). For dealer and distributor users.
+
+    **confirm** wins the lead, whatever stage it is at. **decline** needs a `remark`;
+    the request is cleared and the staff member who asked, and the lead's owner, are
+    told why. Send `requested_at` exactly as you read it from `win_request`: if the
+    request was withdrawn or replaced since, you get `409 win_request_changed`.
+    """
+    payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
+
+    async def work() -> tuple[int, dict]:
+        lead = await service.confirm_win(db, caller, lead_id, body)
+        return status.HTTP_200_OK, {"data": lead.model_dump(mode="json")}
+
+    outcome = await run_idempotent(
+        db, key=idem, user_id=claims.sub, route=f"POST /api/v1/leads/{lead_id}/win-confirmation",
+        payload_hash=payload_hash, work=work)
+    return JSONResponse(outcome.body, status_code=outcome.status_code)
+
+
+@router.delete("/{lead_id}/win-request", status_code=status.HTTP_204_NO_CONTENT,
+               responses={**_LEAD_ERRORS,
+                          403: {"model": ErrorResponse, "description": _PARTNER_403},
+                          409: {"model": ErrorResponse, "description": _WITHDRAW_409}},
+               dependencies=[Depends(require("leads", "edit"))])
+async def withdraw_win_request(
+    lead_id: LeadId, db: DbSession, caller: CallerDep, claims: Claims, idem: IdemKey,
+) -> Response:
+    """Staff take back a win request that is waiting for the partner (FS-105). The
+    lead stays at its stage and can be worked again; the partner's notification is
+    cleared."""
+    async def work() -> tuple[int, dict]:
+        await service.withdraw_win(db, caller, lead_id)
+        return status.HTTP_204_NO_CONTENT, {}
+
+    outcome = await run_idempotent(
+        db, key=idem, user_id=claims.sub, route=f"DELETE /api/v1/leads/{lead_id}/win-request",
+        payload_hash=payload_digest({}), work=work)
+    if outcome.status_code == status.HTTP_204_NO_CONTENT:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
     return JSONResponse(outcome.body, status_code=outcome.status_code)
 
 

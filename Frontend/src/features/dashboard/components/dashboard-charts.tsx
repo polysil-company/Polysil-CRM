@@ -4,6 +4,13 @@ import { ProportionBar } from "@/components/patterns/proportion-bar";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { amount, type DashboardOverview } from "@/features/dashboard/api/dashboard.schemas";
+import {
+  STANDING_LABELS,
+  STANDING_TONES,
+  systemTone,
+  targetStanding,
+  type TargetStanding,
+} from "@/features/dashboard/lib/chart-tones";
 import { formatInrCompact, formatMonth, formatNumber, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -55,7 +62,7 @@ export function AreaBySystemCard({
           <>
             <ul
               className={cn(
-                "grid gap-x-6 gap-y-4",
+                "grid gap-x-6 gap-y-4 chart-stagger",
                 wide ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2 lg:grid-cols-1",
               )}
             >
@@ -70,7 +77,11 @@ export function AreaBySystemCard({
                       </span>
                     </span>
                   </div>
-                  <ProportionBar value={amount(row.hectares)} max={maxHectares} />
+                  <ProportionBar
+                    value={amount(row.hectares)}
+                    max={maxHectares}
+                    tone={systemTone(row.system)}
+                  />
                 </li>
               ))}
             </ul>
@@ -114,16 +125,38 @@ function MonthFigures({ month }: { month: MonthTarget }): React.JSX.Element {
   );
 }
 
-/** The key: what the bar and the line stand for. Identity never rests on colour alone. */
-function TargetsKey({ showSold }: { showSold: boolean }): React.JSX.Element {
+/** The fill's colour for each standing, as the key shows it. */
+const STANDING_SWATCHES: Readonly<Record<TargetStanding, string>> = {
+  met: "bg-success",
+  close: "bg-warning",
+  behind: "bg-danger",
+  in_progress: "bg-info",
+  no_target: "bg-primary",
+};
+
+/**
+ * The key: what the colours and the line stand for (only the standings on screen). Identity
+ * never rests on colour alone: each row also prints its share of the target.
+ */
+function TargetsKey({
+  standings,
+}: {
+  standings: readonly TargetStanding[] | null;
+}): React.JSX.Element {
   return (
-    <ul aria-label="Key" className="flex items-center gap-3 text-xs text-muted-foreground">
-      {showSold ? (
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2 w-3 rounded-full bg-primary" />
-          Sold
+    <ul
+      aria-label="Key"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground"
+    >
+      {(standings ?? []).map((standing) => (
+        <li key={standing} className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={cn("h-2 w-3 rounded-full", STANDING_SWATCHES[standing])}
+          />
+          {STANDING_LABELS[standing]}
         </li>
-      ) : null}
+      ))}
       <li className="flex items-center gap-1.5">
         <span aria-hidden="true" className="h-3 w-0.5 bg-foreground" />
         Target
@@ -150,6 +183,14 @@ export function TargetsCard({
     ...months.flatMap((month) => [amount(month.target), amount(month.achieved)]),
   );
   const lastMonth = months.at(-1)?.month;
+  const standingOf = (month: MonthTarget): TargetStanding =>
+    targetStanding(amount(month.achieved), amount(month.target), month.month === lastMonth);
+  // In the key's order, only those on screen: the colours mean nothing without the key.
+  const shown = showSold
+    ? (["met", "close", "behind", "in_progress", "no_target"] as const).filter((standing) =>
+        months.some((month) => standingOf(month) === standing),
+      )
+    : null;
 
   return (
     <Card className={className}>
@@ -162,7 +203,7 @@ export function TargetsCard({
               : "Your team's order value target each month"}
           </CardDescription>
         </div>
-        {max > 0 ? <TargetsKey showSold={showSold} /> : null}
+        {max > 0 ? <TargetsKey standings={shown} /> : null}
       </CardHeader>
       <CardContent>
         {max === 0 ? (
@@ -173,7 +214,7 @@ export function TargetsCard({
           </p>
         ) : (
           <>
-            <ul className="flex flex-col gap-4">
+            <ul className="flex flex-col gap-4 chart-stagger">
               {months.map((month) => (
                 <li key={month.month} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2 text-sm">
@@ -190,6 +231,7 @@ export function TargetsCard({
                   <ProportionBar
                     value={amount(month.achieved)}
                     max={max}
+                    tone={STANDING_TONES[standingOf(month)]}
                     {...(amount(month.target) > 0 ? { marker: amount(month.target) } : {})}
                   />
                 </li>

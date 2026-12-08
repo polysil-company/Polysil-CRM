@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.domain.pricing.types import price_sales_type
 from tests.api import test_order_endpoints as endpoints
 from tests.api.conftest import V1, Admin, _auth, _key
 from tests.api.test_order_endpoints import AS_OF, Shop
@@ -74,7 +75,7 @@ async def _preview(client: httpx.AsyncClient, h: dict[str, str], shop: Shop,
 
 @pytest.mark.parametrize(("sales_type", "rate"), [
     ("commercial", "90.00"), ("subsidised", "80.00"), ("industrial", "100.00"),
-    ("export", "100.00"), ("sample", "100.00"), (None, "100.00")])
+    ("export", "100.00"), ("sample", "90.00"), (None, "100.00")])
 async def test_the_preview_prices_from_the_sale_types_own_list_first(
         client: httpx.AsyncClient, typed: Typed, sales_type: str | None, rate: str) -> None:
     """Rules 2 to 4: a typed list beats the general one; another type's list never
@@ -84,7 +85,8 @@ async def test_the_preview_prices_from_the_sale_types_own_list_first(
     assert r.status_code == 200, r.text
     line = r.json()["data"]["lines"][0]
     assert line["rate"] == rate
-    expected_list = typed.lists.get(sales_type or "")
+    # FS-098 (ISS-245): a sample prices from the commercial list
+    expected_list = typed.lists.get(price_sales_type(sales_type) or "")
     if expected_list:
         assert line["price_list_id"] == expected_list
     else:
@@ -312,4 +314,7 @@ async def test_every_document_type_maps_to_a_list_type_or_to_general(
     assert {"commercial", "industrial", "subsidised", "export", "replacement"} <= set(values)
     for value in values:
         mapped = price_sales_type(value)
-        assert mapped == (value if value in PRICE_LIST_SALES_TYPES else None), value
+        # FS-098 (ISS-245): a replacement and a sample price from commercial lists
+        expected = ("commercial" if value in ("replacement", "sample")
+                    else value if value in PRICE_LIST_SALES_TYPES else None)
+        assert mapped == expected, value

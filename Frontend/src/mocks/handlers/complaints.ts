@@ -912,8 +912,12 @@ export const complaintHandlers = [
     }
     const body = parsed.data;
     const approve = body.decision === "approve";
-    if (!approve && (body.severity != null || body.owner_user_id != null)) {
-      return invalid({ severity: "with approve only" });
+    if (!approve && body.severity != null) {
+      return invalid({ decision: "severity only with approve" });
+    }
+    // FS-096 · An owner on a return only for a complaint that has none (raised on the website).
+    if (!approve && body.owner_user_id != null && complaint.owner !== null) {
+      return invalid({ owner_user_id: "an owner on a return only when there is none" });
     }
     const owner =
       body.owner_user_id == null
@@ -925,7 +929,7 @@ export const complaintHandlers = [
       ...complaint,
       status: approve ? "under_qc" : "draft",
       severity: approve ? (body.severity ?? complaint.severity) : complaint.severity,
-      owner: approve ? owner : complaint.owner,
+      owner: approve || complaint.owner === null ? owner : complaint.owner,
       check: {
         decision: body.decision,
         remark: body.remark.trim(),

@@ -53,7 +53,11 @@ import { seedMarketingOrders, seedMaterials, type MockMarketingOrder } from "./d
 import { generateConversations, generateGroups, type MockGroupMember } from "./data/messages";
 import { generateNotifications } from "./data/notifications";
 import { generateOrders } from "./data/orders";
-import { handLeadsToSessionPartners, sessionPartnerRecords } from "./data/partner-scope";
+import {
+  handLeadsToSessionPartners,
+  seedWinRequest,
+  sessionPartnerRecords,
+} from "./data/partner-scope";
 import type { MockPartnerBooks } from "./data/partner-stock";
 import { seedPartners, type MockPartnerRecord } from "./data/partners";
 import { seedPayments, seedSchedules, type MockInstalment } from "./data/payments";
@@ -85,6 +89,7 @@ import { generateTasks, seedMinutes, type MockMinutes, type MockTask } from "./d
 import type { MockAdminTerritory } from "./data/territories";
 import { seedOffices, seedUsers, type MockUserRecord } from "./data/users";
 import { seedWarrantyTerms } from "./data/warranty";
+import type { MockWebsite } from "./data/website";
 
 export interface MockDb {
   /** Newest first, in the backend's wire format. */
@@ -214,6 +219,8 @@ export interface MockDb {
   emailPreferences: { notices: boolean; morning_summary: boolean };
   /** ADMN-007 · Company settings, seeded on first use (`handlers/settings.ts`). */
   settings: SettingWire[] | null;
+  /** SITE-001 … SITE-012 · The website's content, seeded on first use (`handlers/website.ts`). */
+  website: MockWebsite | null;
   /** Each application's stage history, oldest first (SUBS-006). */
   subsidyEntries: Map<string, StageEntryWire[]>;
   /** Each application's calculation as stored at create (SUBS-006). */
@@ -289,6 +296,7 @@ function createMockDb(): MockDb {
   const warehouses = seedWarehouses();
   const leads = generateLeads();
   handLeadsToSessionPartners(leads);
+  seedWinRequest(leads);
   const customers = deriveCustomers(leads);
   const campaigns = seedCampaigns();
   tagLeadsWithCampaigns(leads, campaigns);
@@ -380,6 +388,7 @@ function createMockDb(): MockDb {
     territories: null,
     emailPreferences: { notices: true, morning_summary: true },
     settings: null,
+    website: null,
     subsidyEntries: new Map(),
     subsidyCalculations: new Map(),
     subsidyDocuments: new Map(),

@@ -67,7 +67,8 @@ export interface PolicyRequest {
   readonly consent_text: string;
 }
 
-export const VIEW_KINDS = ["route", "visits", "team"] as const;
+/** km_report (FS-106): someone opened the visits and km report, for `viewed_date` to `viewed_to`. */
+export const VIEW_KINDS = ["route", "visits", "team", "km_report"] as const;
 export type ViewKind = (typeof VIEW_KINDS)[number];
 
 const userRef = z.object({ id: z.string().min(1), full_name: z.string() });
@@ -76,8 +77,11 @@ const viewLogRowWireSchema = z.object({
   viewer: userRef,
   /** Null for the team map. */
   subject: userRef.nullable(),
-  what: z.enum(VIEW_KINDS),
+  /** A kind added later reads as `other`, so one new row never empties the log. */
+  what: z.enum(VIEW_KINDS).or(z.string().min(1)),
   viewed_date: z.string().nullable(),
+  /** RPT-007 · The km report's range ends here; absent on the other kinds. */
+  viewed_to: z.string().nullish(),
   viewed_at: isoDateTime,
 });
 export type ViewLogRowWire = z.input<typeof viewLogRowWireSchema>;
@@ -85,8 +89,9 @@ export type ViewLogRowWire = z.input<typeof viewLogRowWireSchema>;
 const viewLogRowSchema = viewLogRowWireSchema.transform((row) => ({
   viewer: { id: row.viewer.id, name: row.viewer.full_name },
   subject: row.subject === null ? null : { id: row.subject.id, name: row.subject.full_name },
-  what: row.what,
+  what: VIEW_KINDS.find((kind) => kind === row.what) ?? "other",
   viewedDate: row.viewed_date,
+  viewedTo: row.viewed_to ?? null,
   viewedAt: row.viewed_at,
 }));
 export type ViewLogRow = z.output<typeof viewLogRowSchema>;

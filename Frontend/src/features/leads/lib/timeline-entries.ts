@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import {
   LEAD_STAGES,
+  WIN_REQUEST_VIAS,
   type LeadStage,
   type TimelineEvent,
+  type WinRequestVia,
 } from "@/features/leads/api/leads.schemas";
 import { humanizeCode } from "@/features/lookups/lib/lookup-labels";
 
@@ -24,7 +26,15 @@ export type TimelineEntry =
       readonly to: LeadStage | null;
       readonly lostReasonId: string | null;
       readonly lostNote: string | null;
+      /** LEAD-021 · The partner confirmed a win staff asked for (FS-105). */
+      readonly confirmedByPartner: boolean;
     }
+  /** LEAD-021 · Staff marked a partner's lead won; it waits for the partner (FS-105). */
+  | { readonly type: "win-requested"; readonly via: WinRequestVia | null }
+  /** LEAD-021 · The partner said it is not won, and why. */
+  | { readonly type: "win-declined"; readonly remark: string | null }
+  /** LEAD-021 · The request ended without an answer: taken back, a new partner, and so on. */
+  | { readonly type: "win-withdrawn"; readonly reason: WinWithdrawnReason | null }
   | { readonly type: "reopened"; readonly to: LeadStage | null; readonly note: string | null }
   | {
       readonly type: "assigned";
@@ -66,6 +76,15 @@ export type TimelineEntry =
       readonly dispatchNo: string | null;
     }
   | { readonly type: "other"; readonly label: string };
+
+/** LEAD-021 · Why a win request ended without the partner's answer. */
+export const WIN_WITHDRAWN_REASONS = [
+  "withdrawn",
+  "partner_changed",
+  "won_by_partner",
+  "basis_cancelled",
+] as const;
+export type WinWithdrawnReason = (typeof WIN_WITHDRAWN_REASONS)[number];
 
 /** Another lead an event names, with its inquiry number when the reader may see it. */
 export interface LeadRef {
@@ -244,6 +263,22 @@ export function toTimelineEntry(event: TimelineEvent, leadId: string): TimelineE
         to: stage.parse(payload.to) ?? null,
         lostReasonId: optionalText.parse(payload.lost_reason_id) ?? null,
         lostNote: optionalText.parse(payload.lost_note) ?? null,
+        confirmedByPartner: payload.via === "win_confirmation",
+      };
+
+    case "lead.win_requested":
+      return {
+        type: "win-requested",
+        via: z.enum(WIN_REQUEST_VIAS).nullish().catch(null).parse(payload.via) ?? null,
+      };
+
+    case "lead.win_declined":
+      return { type: "win-declined", remark: optionalText.parse(payload.remark) ?? null };
+
+    case "lead.win_withdrawn":
+      return {
+        type: "win-withdrawn",
+        reason: z.enum(WIN_WITHDRAWN_REASONS).nullish().catch(null).parse(payload.reason) ?? null,
       };
 
     case "lead.reopened":

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { describe, afterEach, expect, it } from "vitest";
 
-import { isApiError } from "@/lib/api/errors";
+import { isApiError, readFieldErrors } from "@/lib/api/errors";
 import { buildApiUrl } from "@/lib/api/url";
 import { writeMockRole } from "@/lib/dev/mock-settings";
 import { resetMockDb } from "@/mocks/db";
@@ -83,12 +83,29 @@ describe("[APPR-002] approval limits", () => {
     expect(rows.filter((row) => row.docType === "sales_order" && row.territory === null)).toEqual([
       expect.objectContaining({ role: "district_manager", maxAmount: "100000.00", unit: "inr" }),
       expect.objectContaining({ role: "state_manager", maxAmount: "500000.00" }),
-      expect.objectContaining({ role: "regional_manager", maxAmount: null }),
+      // FS-094 · the Regional Manager's stand-in, then the MD / CEO with no ceiling.
+      expect.objectContaining({ role: "regional_manager", maxAmount: "2500000.00" }),
+      expect.objectContaining({ role: "md_ceo", maxAmount: null }),
     ]);
     expect(rows.find((row) => row.role === "field_officer")).toMatchObject({
       maxAmount: "5.00",
       unit: "pct",
     });
+  });
+
+  it("lets only the MD / CEO go without a sales-order limit (FS-094)", async () => {
+    writeMockRole("admin");
+    const refused = await put({
+      doc_type: "sales_order",
+      role: "regional_manager",
+      territory_id: null,
+      max_amount: null,
+    }).then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(isApiError(refused) && refused.status).toBe(422);
+    expect(readFieldErrors(refused)?.max_amount).toBe("only the MD may have no limit");
   });
 
   it("lets an administrator change a limit, keeping the levels in order", async () => {

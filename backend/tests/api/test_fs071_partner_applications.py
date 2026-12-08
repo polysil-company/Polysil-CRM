@@ -407,7 +407,8 @@ async def test_the_events_and_a_closed_applications_documents(
         "SELECT kind, payload FROM activity_event WHERE entity_type = 'dealer_application' "
         "AND entity_id = CAST(:a AS uuid)"), {"a": app["id"]})).all()}
     await s.close()
-    assert events["dealer_application.type_changed"] == {"from": "dealer", "to": "distributor", "deposit_set": "75000.00"}
+    assert events["dealer_application.type_changed"] == {"from": "dealer", "to": "distributor", "deposit_set": "75000.00",
+                                                          "deposit_rule": "default"}
     assert events["dealer_application.deposit_relaxed"] == {"from": "75000.00", "to": "70000.00"}
     paid = events["dealer_application.deposit_recorded"]
     assert paid["amount"] == "70000.00" and paid["previous_amount"] is None and paid["slip_id"] == slip

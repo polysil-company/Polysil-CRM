@@ -1,5 +1,6 @@
 import type { HttpHandler } from "msw";
 
+import { appUpdateHandlers } from "./app-update";
 import { approvalHandlers } from "./approvals";
 import { assistantHandlers } from "./assistant";
 import { authHandlers } from "./auth";
@@ -26,6 +27,7 @@ import { partnerHandlers } from "./partners";
 import { paymentHandlers } from "./payments";
 import { policyHandlers } from "./policy";
 import { consumerFenceHandlers, portalHandlers } from "./portal";
+import { priceListChoiceHandlers } from "./price-list-choice";
 import { productHandlers } from "./products";
 import { quotationHandlers } from "./quotations";
 import { ratingHandlers } from "./ratings";
@@ -47,15 +49,16 @@ import { trackingHandlers } from "./tracking";
 import { userHandlers } from "./users";
 import { visitHandlers } from "./visits";
 import { warrantyHandlers } from "./warranty";
+import { websiteHandlers } from "./website";
 
 /**
  * What the backend does not serve yet, so it stays mocked even against a real API
  * (NEXT_PUBLIC_API_MOCKING=partial). A module built before its endpoints exist goes here;
- * remove it the moment its screens are connected. CHNL-009 … CHNL-011, a partner's own stock and
- * invoices, wait on BE-046 (their invoice files go to the real documents API, which takes them
- * once BE-046 adds the `partner_invoice` record type).
+ * remove it the moment its screens are connected. The Android app's update check (APP-017) and
+ * the website (SITE-001 … SITE-012) were built before the backend's #280 (FS-101, FS-096, FS-097),
+ * and stay here until the dev API serves it.
  */
-export const unbuiltHandlers: readonly HttpHandler[] = [...partnerStockHandlers];
+export const unbuiltHandlers: readonly HttpHandler[] = [...appUpdateHandlers, ...websiteHandlers];
 
 /**
  * Every mock endpoint: the full mock backend (NEXT_PUBLIC_API_MOCKING=enabled) and the
@@ -71,6 +74,7 @@ export const handlers: readonly HttpHandler[] = [
   ...leadHandlers,
   ...leadCaptureHandlers,
   ...lookupHandlers,
+  ...priceListChoiceHandlers,
   ...quotationHandlers,
   ...productHandlers,
   ...importHandlers,
@@ -111,5 +115,6 @@ export const handlers: readonly HttpHandler[] = [
   ...subsidyReportHandlers,
   ...subsidyMasterHandlers,
   ...subsidySchemeHandlers,
+  ...partnerStockHandlers,
   ...unbuiltHandlers,
 ];

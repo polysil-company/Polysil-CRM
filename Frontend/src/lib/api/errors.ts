@@ -124,6 +124,18 @@ export function readFieldErrors(error: unknown): Readonly<Record<string, string>
 }
 
 /**
+ * The field paths on any refusal that names them: a 422, or a 409 that points at the line it
+ * refused (`negative_stock` on `lines.0.qty`, BE-046). Null when the error names no field.
+ */
+export function readRefusalFields(error: unknown): Readonly<Record<string, string>> | null {
+  if (!isApiError(error)) {
+    return null;
+  }
+  const parsed = fieldErrorsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data.fields : null;
+}
+
+/**
  * RFC 9457 "problem details" — the error format we propose to the backend.
  * `{ type, title, status, detail, instance, code?, errors? }`
  */

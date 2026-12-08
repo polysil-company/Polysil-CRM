@@ -34,6 +34,8 @@ import { formatInr } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
+import { MaterialPicture } from "./material-picture";
+
 const log = createLogger({
   file: "features/marketing/components/order-material.tsx",
   dataId: "MKT-003",
@@ -144,20 +146,23 @@ function MaterialCard({
         qty > 0 ? "border-primary" : "border-border",
       )}
     >
-      <div className="flex flex-col gap-1">
-        <span className="font-mono text-xs text-muted-foreground">{material.code}</span>
-        <span className="text-sm font-semibold text-foreground">{material.name}</span>
-        <span className="flex flex-wrap items-center gap-2 text-sm text-foreground tabular-nums">
-          {formatInr(material.price, { paise: true })} / {material.unit}
-          {material.provisional ? (
-            <Badge variant="outline" size="sm">
-              Indicative
-            </Badge>
-          ) : null}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          Company pays {percentText(material.companySharePct)}
-        </span>
+      <div className="flex items-start gap-3">
+        <MaterialPicture material={material} />
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="font-mono text-xs text-muted-foreground">{material.code}</span>
+          <span className="text-sm font-semibold text-foreground">{material.name}</span>
+          <span className="flex flex-wrap items-center gap-2 text-sm text-foreground tabular-nums">
+            {formatInr(material.price, { paise: true })} / {material.unit}
+            {material.provisional ? (
+              <Badge variant="outline" size="sm">
+                Indicative
+              </Badge>
+            ) : null}
+          </span>
+          <span className="text-xs text-muted-foreground">
+            Company pays {percentText(material.companySharePct)}
+          </span>
+        </div>
       </div>
       {qty === 0 ? (
         <Button

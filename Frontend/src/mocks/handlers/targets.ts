@@ -3,9 +3,11 @@ import { z } from "zod";
 
 import {
   TARGET_METRICS,
+  TARGET_MAX_ROLES,
   type AchievementWire,
   type PersonTargetsWire,
   type TargetMetric,
+  type TeamAchievementWire,
 } from "@/features/targets/api/targets.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { readMockRole } from "@/lib/dev/mock-settings";
@@ -27,6 +29,10 @@ import { errorResponse } from "./shared";
  *    Visits belong to a module the mock grants only Admin, so they are null for everyone else.
  *  - Setting: someone below you (Admin: anyone carrying targets), this month to twelve ahead;
  *    a past month only for Admin.
+ *
+ * TGT-003 (FS-107) · `team_of`, `roles` and `group_by=team`, on a fixed org chart (`LINES`):
+ * Asha and Nirav report to the signed-in manager; Bharat to Asha; Kajal to both Asha and
+ * Nirav (so she counts in two teams, once in the total); Ravi to no one (the others row).
  */
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -73,6 +79,99 @@ function carrier(userId: string): Person | undefined {
   return [me(), ...MOCK_TEAM].find((person) => person.id === userId);
 }
 
+/** FS-107 · Who reports to whom, by MOCK_TEAM index; -1 is the signed-in manager. */
+const LINES: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [4, -1],
+  [2, 0],
+  [3, 0],
+  [3, 4],
+];
+
+function teammateId(index: number): string | null {
+  return index === -1 ? me().id : (MOCK_TEAM[index]?.id ?? null);
+}
+
+/** The people directly below someone on the mock's org chart. */
+function directReports(personId: string): string[] {
+  return LINES.filter(([, boss]) => teammateId(boss) === personId)
+    .map(([member]) => teammateId(member))
+    .filter((member) => member !== null);
+}
+
+/** A person and everyone below them. */
+function chainOf(personId: string): Set<string> {
+  const seen = new Set<string>([personId]);
+  const queue = [personId];
+  while (queue.length > 0) {
+    const next = queue.shift();
+    if (next === undefined) break;
+    for (const member of directReports(next)) {
+      if (!seen.has(member)) {
+        seen.add(member);
+        queue.push(member);
+      }
+    }
+  }
+  return seen;
+}
+
+function roleOf(userId: string): { code: string; name: string } | null {
+  const role = mockDb.users.find((user) => user.id === userId)?.role;
+  return role == null ? null : { code: role.code, name: role.name };
+}
+
+interface Narrowing {
+  readonly teamOf: string | null;
+  readonly roles: readonly string[];
+  readonly groupByTeam: boolean;
+}
+
+/** FS-107 · Reads team_of, roles and group_by, refusing what the backend refuses. */
+function narrowingOf(params: URLSearchParams, scope: string): Narrowing | Response {
+  const teamOf = params.get("team_of");
+  const roles = (params.get("roles") ?? "")
+    .split(",")
+    .map((code) => code.trim().toLowerCase())
+    .filter((code) => code !== "");
+  const groupBy = params.get("group_by") ?? "person";
+  if (groupBy !== "person" && groupBy !== "team") {
+    return errorResponse(422, "validation_error", "Bad grouping.", { group_by: "person or team" });
+  }
+  const groupByTeam = groupBy === "team";
+  if (params.get("user_id") !== null && (teamOf !== null || roles.length > 0 || groupByTeam)) {
+    return errorResponse(422, "validation_error", "One person, or a team.", {
+      user_id: "not with team_of, roles or group_by=team",
+    });
+  }
+  const partner = mockMeFor(readMockRole()).data.user_type !== "staff";
+  if (partner && (teamOf !== null || roles.length > 0 || groupByTeam)) {
+    return errorResponse(422, "validation_error", "Teams are for staff.", {
+      [groupByTeam ? "group_by" : teamOf !== null ? "team_of" : "roles"]: "staff only",
+    });
+  }
+  if (roles.length > TARGET_MAX_ROLES) {
+    return errorResponse(422, "validation_error", "Too many roles.", { roles: "at most 10" });
+  }
+  if (teamOf !== null) {
+    const visible = people(scope).map((person) => person.id);
+    if (!visible.includes(teamOf)) {
+      return errorResponse(404, "not_in_your_line", "That person isn't in your line.");
+    }
+  }
+  return { teamOf, roles, groupByTeam };
+}
+
+/** The people a narrowing keeps, among those the caller may see. */
+function narrowed(scope: string, narrowing: Narrowing): Person[] {
+  const chain = narrowing.teamOf === null ? null : chainOf(narrowing.teamOf);
+  return people(scope).filter(
+    (person) =>
+      (chain === null || chain.has(person.id)) &&
+      (narrowing.roles.length === 0 || narrowing.roles.includes(roleOf(person.id)?.code ?? "")),
+  );
+}
+
 function current(userId: string, month: string): Partial<Record<string, string | number>> {
   const values: Partial<Record<string, string | number>> = {};
   for (const entry of mockDb.targets) {
@@ -112,8 +211,12 @@ function pct(achievedValue: number, target: number): string {
   return ((achievedValue / target) * 100).toFixed(1);
 }
 
-function achievement(month: string, scope: string, only: string | null): AchievementWire {
-  const rows = people(scope)
+function achievement(
+  month: string,
+  crowd: readonly Person[],
+  only: string | null,
+): AchievementWire {
+  const rows = crowd
     .filter((person) => only === null || person.id === only)
     .sort((left, right) => left.full_name.localeCompare(right.full_name));
   const totals: Record<TargetMetric, { target: number; achieved: number | null }> = {
@@ -165,6 +268,61 @@ function achievement(month: string, scope: string, only: string | null): Achieve
       leads_won: measure("leads_won", totals.leads_won.target, totals.leads_won.achieved),
       visits: measure("visits", totals.visits.target, totals.visits.achieved),
     },
+    filters: { sale_counted_at: "approval" },
+    truncated: false,
+  };
+}
+
+/**
+ * TGT-003 · By team: the subject's own row, a row per direct report's team, and the others.
+ * A team's sums come from the by-person figures of its members.
+ */
+function teamAchievement(
+  month: string,
+  crowd: readonly Person[],
+  subjectId: string,
+): TeamAchievementWire {
+  const ids = new Set(crowd.map((person) => person.id));
+  const sums = (members: readonly Person[]): AchievementWire["totals"] =>
+    achievement(month, members, null).totals;
+  const pick = (members: Iterable<string>): Person[] =>
+    crowd.filter((person) => new Set(members).has(person.id));
+  const subject = carrier(subjectId) ?? me();
+  const rows: TeamAchievementWire["rows"] = [];
+  const counted = new Set<string>();
+  if (ids.has(subjectId)) {
+    rows.push({
+      kind: "self",
+      lead: { id: subject.id, full_name: subject.full_name, role: null },
+      people: 1,
+      metrics: sums(pick([subjectId])),
+    });
+    counted.add(subjectId);
+  }
+  for (const leadId of directReports(subjectId)) {
+    const members = pick(chainOf(leadId));
+    if (members.length === 0) continue;
+    for (const member of members) counted.add(member.id);
+    const lead = carrier(leadId);
+    rows.push({
+      kind: "team",
+      lead: { id: leadId, full_name: lead?.full_name ?? "", role: roleOf(leadId) },
+      people: members.length,
+      metrics: sums(members),
+    });
+  }
+  const others = crowd.filter((person) => !counted.has(person.id));
+  if (others.length > 0) {
+    rows.push({ kind: "others", lead: null, people: others.length, metrics: sums(others) });
+  }
+  return {
+    month,
+    as_of: new Date().toISOString(),
+    group_by: "team",
+    truncated: false,
+    subject: { id: subject.id, full_name: subject.full_name },
+    rows,
+    totals: { people: crowd.length, metrics: sums(crowd) },
     filters: { sale_counted_at: "approval" },
   };
 }
@@ -235,7 +393,15 @@ export const targetHandlers = [
     const month = params.get("month") ?? "";
     if (!MONTH.test(month))
       return errorResponse(422, "validation_error", "Bad month.", { month: "YYYY-MM" });
-    return HttpResponse.json({ data: achievement(month, scope, params.get("user_id")) });
+    const narrowing = narrowingOf(params, scope);
+    if (narrowing instanceof Response) return narrowing;
+    const crowd = narrowed(scope, narrowing);
+    if (narrowing.groupByTeam) {
+      return HttpResponse.json({
+        data: teamAchievement(month, crowd, narrowing.teamOf ?? me().id),
+      });
+    }
+    return HttpResponse.json({ data: achievement(month, crowd, params.get("user_id")) });
   }),
 
   http.get(buildApiUrl("/targets"), async ({ request }) => {

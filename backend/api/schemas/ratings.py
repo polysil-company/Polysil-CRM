@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from api.schemas.leads import UUID_RE, PageMeta, PartnerRef, UserRef
 
 Target = Literal["installation", "service", "product"]
+# FS-096: a farmer's general feedback from the website; listed, never recorded by staff
+ListTarget = Literal["installation", "service", "product", "general"]
 RatedBy = Literal["customer", "dealer"]
 EnteredVia = Literal["staff", "portal", "dealer"]
 
@@ -55,9 +57,15 @@ class RatingLead(BaseModel):
     inquiry_no: str | None
 
 
+class RatingCustomer(BaseModel):
+    name: str
+    mobile: str | None
+
+
 class Rating(BaseModel):
     id: str
-    target: Target
+    target: ListTarget = Field(
+        description="general: a farmer's feedback from the website (FS-096), with `customer`.")
     score: int
     comment: str | None = Field(description="Null for a dealer reading a customer's rating "
                                             "(GAP-375), or when none was given.")
@@ -73,6 +81,8 @@ class Rating(BaseModel):
     order: RatingDoc | None
     complaint: RatingDoc | None
     product: RatingProduct | None
+    customer: RatingCustomer | None = Field(
+        default=None, description="General feedback only: the farmer as they gave it.")
     created_at: str
 
 

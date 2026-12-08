@@ -153,6 +153,11 @@ export interface PricingContext {
    * Left out (or domestic) for everything else.
    */
   readonly taxTreatment?: TaxTreatment;
+  /**
+   * QUOT-018 · The price list the user chose; every line prices from it, on the preview as on the
+   * save (FS-098). Null or left out: Automatic.
+   */
+  readonly chosenPriceListId?: string | null;
 }
 
 /**
@@ -204,6 +209,9 @@ export function previewRequestFor(
       ...(context.asOf === null ? {} : { as_of: context.asOf }),
       ...(context.partnerId === null ? {} : { partner_id: context.partnerId }),
       ...(context.salesType === null ? {} : { sales_type: context.salesType }),
+      ...(context.chosenPriceListId === undefined || context.chosenPriceListId === null
+        ? {}
+        : { chosen_price_list_id: context.chosenPriceListId }),
       ...(context.taxTreatment === undefined || context.taxTreatment === "domestic"
         ? {}
         : { tax_treatment: context.taxTreatment }),
@@ -384,6 +392,8 @@ const HEADER_FIELDS: Readonly<Record<string, string>> = {
   "party.address": "partyAddress",
   "party.gstin": "partyGstin",
   terms: "terms",
+  // QUOT-018 · The price list select (FS-098).
+  chosen_price_list_id: "priceList",
   // An order's header (SO-005).
   party: "partyName",
   order_type: "orderType",

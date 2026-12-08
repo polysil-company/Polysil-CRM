@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { apiDownload, apiRequest, type DownloadedFile, type ExportFormat } from "@/lib/api/client";
 import { createLogger } from "@/lib/logger";
 
@@ -65,6 +67,51 @@ export function createMaterial({
     body,
     idempotencyKey,
     schema: materialResponseSchema,
+  });
+}
+
+/**
+ * MKT-007 · PUT /marketing-materials/{id}/image — the item's picture, multipart `file`: JPEG,
+ * PNG or WebP up to 10 MB. Replaces any earlier one. A new key for each picked file: the same
+ * key with another file is 409. 413 `attachment_too_large`, 422 `attachment_type`,
+ * 503 `storage_unavailable`.
+ */
+export function uploadMaterialImage(
+  materialId: string,
+  {
+    file,
+    idempotencyKey,
+  }: { readonly file: Blob & { readonly name: string }; readonly idempotencyKey: string },
+): Promise<Material> {
+  const body = new FormData();
+  body.append("file", file, file.name);
+  return apiRequest({
+    dataId: "MKT-007",
+    logger: log,
+    fn: "uploadMaterialImage",
+    method: "PUT",
+    path: `/marketing-materials/${encodeURIComponent(materialId)}/image`,
+    body,
+    idempotencyKey,
+    // A picture over a field connection takes longer than a JSON call.
+    timeoutMs: 90_000,
+    schema: materialResponseSchema,
+  });
+}
+
+/** MKT-007 · DELETE /marketing-materials/{id}/image — 204, with or without a picture. */
+export function removeMaterialImage(
+  materialId: string,
+  { idempotencyKey }: { readonly idempotencyKey: string },
+): Promise<void> {
+  return apiRequest({
+    dataId: "MKT-007",
+    logger: log,
+    fn: "removeMaterialImage",
+    method: "DELETE",
+    path: `/marketing-materials/${encodeURIComponent(materialId)}/image`,
+    idempotencyKey,
+    schema: z.undefined(),
   });
 }
 

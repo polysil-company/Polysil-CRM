@@ -11,6 +11,7 @@ import { MOCK_TERRITORIES, type MockAdminTerritory } from "@/mocks/data/territor
 import { mockDb } from "@/mocks/db";
 
 import { applyScenario } from "./scenario";
+import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse } from "./shared";
 
 /**
@@ -37,10 +38,27 @@ function territories(): MockAdminTerritory[] {
   return mockDb.territories;
 }
 
-function codeLocked(territory: MockAdminTerritory): boolean {
+function leadsNumbered(territory: MockAdminTerritory): boolean {
   if (territory.level !== "state" || territory.code === null) return false;
   const prefix = `POL/${territory.code}/`;
   return mockDb.leads.some((lead) => lead.inquiry_no.startsWith(prefix));
+}
+
+/** ADMN-011 · FS-102: a state a deposit map lists keeps its code. */
+function inDepositSetting(territory: MockAdminTerritory): boolean {
+  if (territory.level !== "state" || territory.code === null) return false;
+  const code = territory.code.toUpperCase();
+  return mockSettings().some(
+    (setting) =>
+      setting.kind === "state_amounts" &&
+      typeof setting.value === "object" &&
+      setting.value !== null &&
+      Object.keys(setting.value).includes(code),
+  );
+}
+
+function codeLocked(territory: MockAdminTerritory): boolean {
+  return leadsNumbered(territory) || inDepositSetting(territory);
 }
 
 function toWire(territory: MockAdminTerritory): unknown {
@@ -200,8 +218,13 @@ export const territoryHandlers = [
     if (body.name === undefined && body.code === undefined)
       return invalid({ body: "nothing to change" });
     const code = body.code === undefined ? undefined : codeOf(body.code);
-    if (code !== undefined && code !== territory.code && codeLocked(territory)) {
+    if (code !== undefined && code !== territory.code && leadsNumbered(territory)) {
       return invalid({ code: "leads are numbered with this state's code: it can't change" });
+    }
+    if (code !== undefined && code !== territory.code && inDepositSetting(territory)) {
+      return invalid({
+        code: "cannot change: a deposit setting lists it; remove it there first",
+      });
     }
     const problem = clash(
       {

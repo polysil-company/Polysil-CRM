@@ -172,6 +172,73 @@ describe("[RPT-002] ReportView", () => {
     show(<ReportView name="follow-ups" />);
     expect(await screen.findByText("You can't run this report")).toBeInTheDocument();
   });
+  it("shows each dealer's rating today, with the window it uses (FS-103)", async () => {
+    signInAs("admin");
+    server.use(
+      http.get(buildApiUrl("/reports/dealer-performance"), () =>
+        HttpResponse.json({
+          data: {
+            rows: [
+              {
+                partner: { id: "p-1", name: "Shah Irrigation" },
+                orders: 4,
+                order_value: "120000.00",
+                dispatched_value: "60000.00",
+                leads_assigned: 3,
+                received: "50000.00",
+                balance: "70000.00",
+                complaints: 0,
+                rating: "4.5",
+                feedback_average: "4.33",
+                feedback_count: 0,
+              },
+              {
+                partner: { id: "p-2", name: "Patel Agro" },
+                orders: 1,
+                order_value: "10000.00",
+                dispatched_value: "0.00",
+                leads_assigned: 0,
+                received: "0.00",
+                balance: "10000.00",
+                complaints: 0,
+                rating: null,
+                feedback_average: null,
+                feedback_count: null,
+              },
+            ],
+            truncated: false,
+            totals: { orders: 5, order_value: "130000.00" },
+            filters: { from: "2026-11-09", to: "2026-12-08" },
+          },
+        }),
+      ),
+    );
+    show(<ReportView name="dealer-performance" />);
+
+    const table = await screen.findByRole("table", { name: "Dealer performance" });
+    expect(within(table).getByRole("columnheader", { name: "Rating (today)" })).toBeVisible();
+    const shah = within(table).getByRole("row", { name: /Shah Irrigation/ });
+    expect(within(shah).getByText("4.5")).toBeInTheDocument();
+    expect(within(shah).getByText("4.33")).toBeInTheDocument();
+    const patel = within(table).getByRole("row", { name: /Patel Agro/ });
+    expect(within(patel).queryByText("Not available to you")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Rating as of today: commercial and industrial orders in the last 365 days, in all territories.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("gives the dealer card's rating to those who see payments, and null to others", async () => {
+    signInAs("admin");
+    const seen = await getReport("dealer-performance", DEFAULTS);
+    expect(seen.rows[0]?.feedbackCount).toEqual(expect.any(Number));
+
+    signInAs("state_manager");
+    const hidden = await getReport("dealer-performance", DEFAULTS);
+    expect(hidden.rows[0]?.rating).toBeNull();
+    expect(hidden.rows[0]?.feedbackCount).toBeNull();
+  });
 });
 
 describe("[RPT-003] Lead360Card", () => {

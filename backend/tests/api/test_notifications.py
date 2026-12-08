@@ -70,26 +70,26 @@ async def test_an_order_step_notifies_its_approver_and_a_reject_does_not_move_on
     """Review B-1: a reject used to notify the next step's role."""
     fo = await endpoints._as(client, shop, "field_officer")
     order = await endpoints._submit(client, fo, (await endpoints._create(client, fo, endpoints._direct(shop)))["id"])
-    dm = await endpoints._as(client, shop, "district_manager")
-    (waiting,) = _about(await _bell(client, dm), order["id"])
-    assert waiting["kind"] == "approval_requested" and order["order_no"] in waiting["title"]
-    sm = await endpoints._as(client, shop, "state_manager")
-    assert _about(await _bell(client, sm), order["id"]) == [], "the step is the district manager's"
-    r = await endpoints._decide(client, dm, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
-    assert r.status_code == 200, r.text
+    # FS-094: Accounts decides first
     accounts = await endpoints._as(client, shop, "account_manager")
-    assert _about(await _bell(client, accounts), order["id"]) == [], "a reject moves nothing on"
+    (waiting,) = _about(await _bell(client, accounts), order["id"])
+    assert waiting["kind"] == "approval_requested" and order["order_no"] in waiting["title"]
+    dm = await endpoints._as(client, shop, "district_manager")
+    assert _about(await _bell(client, dm), order["id"]) == [], "the step is Accounts'"
+    r = await endpoints._decide(client, accounts, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
+    assert r.status_code == 200, r.text
+    assert _about(await _bell(client, dm), order["id"]) == [], "a reject moves nothing on"
     (back,) = _about(await _bell(client, fo), order["id"])
-    assert back["kind"] == "order_returned" and back["actor"]["id"] == shop.ids["district_manager"]
+    assert back["kind"] == "order_returned" and back["actor"]["id"] == shop.ids["account_manager"]
 
 
 async def test_an_approve_moves_the_notification_to_the_next_step(client: httpx.AsyncClient, shop: Shop) -> None:
     fo = await endpoints._as(client, shop, "field_officer")
     order = await endpoints._submit(client, fo, (await endpoints._create(client, fo, endpoints._direct(shop)))["id"])
-    dm = await endpoints._as(client, shop, "district_manager")
-    assert (await endpoints._decide(client, dm, order["approval"]["steps"][0]["id"])).status_code == 200
     accounts = await endpoints._as(client, shop, "account_manager")
-    (waiting,) = _about(await _bell(client, accounts), order["id"])
+    assert (await endpoints._decide(client, accounts, order["approval"]["steps"][0]["id"])).status_code == 200
+    dm = await endpoints._as(client, shop, "district_manager")
+    (waiting,) = _about(await _bell(client, dm), order["id"])
     assert waiting["kind"] == "approval_requested"
 
 
@@ -218,23 +218,23 @@ async def test_an_approve_clears_the_deciders_bell_and_the_next_step_stays_unrea
         client: httpx.AsyncClient, shop: Shop) -> None:
     fo = await endpoints._as(client, shop, "field_officer")
     order = await endpoints._submit(client, fo, (await endpoints._create(client, fo, endpoints._direct(shop)))["id"])
-    dm = await endpoints._as(client, shop, "district_manager")
-    assert len(_unread(await _bell(client, dm), order["id"])) == 1
-    assert (await endpoints._decide(client, dm, order["approval"]["steps"][0]["id"])).status_code == 200
-    (done,) = _about(await _bell(client, dm), order["id"])
-    assert done["read_at"] is not None, "the decided step no longer waits"
     accounts = await endpoints._as(client, shop, "account_manager")
-    (waiting,) = _about(await _bell(client, accounts), order["id"])
+    assert len(_unread(await _bell(client, accounts), order["id"])) == 1
+    assert (await endpoints._decide(client, accounts, order["approval"]["steps"][0]["id"])).status_code == 200
+    (done,) = _about(await _bell(client, accounts), order["id"])
+    assert done["read_at"] is not None, "the decided step no longer waits"
+    dm = await endpoints._as(client, shop, "district_manager")
+    (waiting,) = _about(await _bell(client, dm), order["id"])
     assert waiting["read_at"] is None, "settling ran before the next step was told"
 
 
 async def test_a_rejected_order_clears_the_bell_and_reads_not_approved(client: httpx.AsyncClient, shop: Shop) -> None:
     fo = await endpoints._as(client, shop, "field_officer")
     order = await endpoints._submit(client, fo, (await endpoints._create(client, fo, endpoints._direct(shop)))["id"])
-    dm = await endpoints._as(client, shop, "district_manager")
-    r = await endpoints._decide(client, dm, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
+    accounts = await endpoints._as(client, shop, "account_manager")
+    r = await endpoints._decide(client, accounts, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
     assert r.status_code == 200, r.text
-    assert _unread(await _bell(client, dm), order["id"]) == []
+    assert _unread(await _bell(client, accounts), order["id"]) == []
     (back,) = _about(await _bell(client, fo), order["id"])
     assert back["kind"] == "order_returned", "the kind code is unchanged for the frontend"
     assert back["title"].endswith(" was not approved"), back["title"]
@@ -243,11 +243,11 @@ async def test_a_rejected_order_clears_the_bell_and_reads_not_approved(client: h
 async def test_a_cancelled_order_clears_its_approvers_bell(client: httpx.AsyncClient, shop: Shop) -> None:
     fo = await endpoints._as(client, shop, "field_officer")
     order = await endpoints._submit(client, fo, (await endpoints._create(client, fo, endpoints._direct(shop)))["id"])
-    dm = await endpoints._as(client, shop, "district_manager")
-    assert len(_unread(await _bell(client, dm), order["id"])) == 1
+    accounts = await endpoints._as(client, shop, "account_manager")   # FS-094: first
+    assert len(_unread(await _bell(client, accounts), order["id"])) == 1
     r = await client.post(f"{V1}/orders/{order['id']}/cancel", json={"remark": "Wrong lead"}, headers={**fo, **_key()})
     assert r.status_code == 200, r.text
-    assert _unread(await _bell(client, dm), order["id"]) == [], "nobody is waited on after a cancel"
+    assert _unread(await _bell(client, accounts), order["id"]) == [], "nobody is waited on after a cancel"
 
 
 async def test_a_discount_names_its_percent_and_an_edit_clears_the_request(

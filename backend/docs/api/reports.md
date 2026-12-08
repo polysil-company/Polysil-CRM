@@ -370,6 +370,39 @@ Per district or taluka: leads, won, conversion, orders and value. Staff only.
 
 ---
 
+## `GET /api/v1/reports/visits-km`
+
+**Visits Km**
+
+Per field person: days on duty, duty hours, visits and km travelled, for a month
+(send its first and last day) or any range up to a year. Km is the phone's GPS track,
+the same figure as the day's route; today's is provisional. People you may track
+only; people who left or moved still show for the days they worked. `team_of` and
+`roles` cover current staff. Staff only, and needs tracking.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `from` | query | date \| null |  | IST date, inclusive. Default: 30 days before `to`. |
+| `to` | query | date \| null |  | IST date, inclusive. Default: today. |
+| `owner_id` | query | string \| null |  | One person. |
+| `team_of` | query | string \| null |  | FS-082: this person and everyone below them on the org chart. You, someone below you, or anyone with users.view at global scope; `404 not_in_your_line` otherwise. Not with `owner_id`. Leads with no owner, or an owner who has left, are outside every team. |
+| `roles` | query | string \| null |  | FS-082: up to 10 role codes, comma-separated (`field_officer,district_manager`). Only people holding one of these roles now. Staff only. |
+| `format` | query | `json` \| `xlsx` \| `csv` \| `pdf` |  | `xlsx`, `csv` or `pdf`: the same rows as a file, with a Total line and a note when only the first 1,000 rows were kept. A figure you may not see is an empty cell. `pdf` answers `503 busy` while two PDFs are being made. Lower case. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | - | The report as JSON; with `format=xlsx`, `csv` or `pdf`, the same rows as an attachment. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | No reports.view, or not the report's base module, or a dealer on a staff report. |
+| `422` | `ErrorResponse` | A bad window or filter. |
+| `503` | `ErrorResponse` | `busy`: two PDFs are being made, try again in a moment; `pdf_unavailable`. |
+
+---
+
 ## Models
 
 **`ErrorBody`**

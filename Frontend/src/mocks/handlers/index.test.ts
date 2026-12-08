@@ -16,6 +16,8 @@ describe("[APP-004] mock handler sets", () => {
       "/notifications",
       "/conversations",
       "/staff-directory",
+      "/partner-stock",
+      "/partner-invoices",
     ]) {
       expect(
         paths(unbuiltHandlers).some((path) => path.includes(fragment)),
@@ -28,13 +30,25 @@ describe("[APP-004] mock handler sets", () => {
     }
   });
 
-  it("mocks only a partner's own stock and invoices in partial mode, until BE-046 ships", () => {
+  it("mocks only the app's update check and the website in partial mode, until the dev API serves #280", () => {
     const unbuilt = paths(unbuiltHandlers);
     expect(unbuilt.length).toBeGreaterThan(0);
     for (const path of unbuilt) {
-      expect(path.includes("/partner-stock") || path.includes("/partner-invoices"), path).toBe(
-        true,
-      );
+      const allowed = [
+        "/app/android/latest",
+        // SITE-001 … SITE-012: the website's content, and the farmer's new requests from it.
+        "/public/site",
+        "/portal/site",
+        "/portal/profile",
+        "/portal/complaints",
+        "/portal/enquiries",
+        "/portal/feedback",
+        "/website/",
+      ];
+      expect(
+        allowed.some((fragment) => path.includes(fragment)),
+        path,
+      ).toBe(true);
     }
   });
 });

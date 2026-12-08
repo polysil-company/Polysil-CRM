@@ -2,11 +2,13 @@
 
 import { ArrowLeft01Icon, ArrowRight01Icon, Target02Icon } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
-import { createParser, useQueryState } from "nuqs";
+import { createParser, parseAsArrayOf, useQueryStates } from "nuqs";
 import { useState } from "react";
 import type * as React from "react";
 
 import { EmptyState } from "@/components/patterns/empty-state";
+import { FilterPill, SingleFilterPill } from "@/components/patterns/filter-pill";
+import { Notice } from "@/components/patterns/notice";
 import { ProportionBar } from "@/components/patterns/proportion-bar";
 import { QueryView } from "@/components/patterns/query-view";
 import { Button } from "@/components/ui/button";
@@ -14,24 +16,55 @@ import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCan, useSession } from "@/features/session/hooks/use-session";
-import { achievementQueryOptions } from "@/features/targets/api/targets.queries";
+import { useCan, useIsStaff, useSession } from "@/features/session/hooks/use-session";
 import {
+  achievementQueryOptions,
+  teamAchievementQueryOptions,
+} from "@/features/targets/api/targets.queries";
+import {
+  TARGET_MAX_ROLES,
   TARGET_METRICS,
   type Achievement,
+  type AchievementParams,
   type Measure,
   type TargetMetric,
 } from "@/features/targets/api/targets.schemas";
 import { formatMeasure, formatShare, METRIC_LABELS } from "@/features/targets/lib/target-labels";
+import { staffAssigneesQueryOptions } from "@/features/tasks/api/tasks.queries";
+import { roleListQueryOptions } from "@/features/users/api/users.queries";
 import { formatDateTime, formatMonthLong, shiftMonth, todayInIndia } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 import { SetTargetsDialog } from "./set-targets-dialog";
+import { Achieved, CompactMeasure, progressOf } from "./target-measures";
+import { TeamTargetsBody } from "./team-targets-body";
 
 const parseAsMonth = createParser({
   parse: (value: string) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : null),
   serialize: (value: string) => value,
 });
+
+const parseAsId = createParser({
+  parse: (value: string) => (/^[\w-]{1,64}$/.test(value) ? value : null),
+  serialize: (value: string) => value,
+});
+
+const parseAsRole = createParser({
+  parse: (value: string) => (/^[a-z_]{1,40}$/.test(value) ? value : null),
+  serialize: (value: string) => value,
+});
+
+const parseAsGrouping = createParser({
+  parse: (value: string) => (value === "team" ? value : null),
+  serialize: (value: string) => value,
+});
+
+/** The month, a team, roles and the grouping live in the URL, so a view can be sent on. */
+const targetSearchParams = {
+  month: parseAsMonth,
+  team: parseAsId,
+  roles: parseAsArrayOf(parseAsRole).withDefault([]),
+  by: parseAsGrouping,
+};
 
 /**
  * TGT-001, TGT-002 · Targets: your month against its targets, live, then a card per person
@@ -39,12 +72,27 @@ const parseAsMonth = createParser({
  */
 export function TargetsView(): React.JSX.Element {
   const thisMonth = todayInIndia().slice(0, 7);
-  const [chosen, setChosen] = useQueryState("month", parseAsMonth);
-  const month = chosen ?? thisMonth;
-  const query = useQuery(achievementQueryOptions(month));
+  const [values, setValues] = useQueryStates(targetSearchParams, {
+    history: "replace",
+    clearOnDefault: true,
+  });
+  // TGT-003 · A team, roles and the team grouping are for staff who see more than themselves
+  // (FS-107): a field officer's own scope has no team to split.
+  const isStaff = useIsStaff();
+  const { data: session } = useSession();
+  const targetsScope =
+    session?.permissions.find((permission) => permission.module === "targets")?.scope ?? null;
+  const staff = isStaff && targetsScope !== null && targetsScope !== "own";
+  const month = values.month ?? thisMonth;
+  const params: AchievementParams = {
+    month,
+    teamOf: staff ? values.team : null,
+    roles: staff ? [...new Set(values.roles)].slice(0, TARGET_MAX_ROLES) : [],
+  };
+  const byTeam = staff && values.by === "team";
 
   const go = (next: string): void => {
-    void setChosen(next === thisMonth ? null : next);
+    void setValues({ month: next === thisMonth ? null : next });
   };
 
   return (
@@ -88,22 +136,193 @@ export function TargetsView(): React.JSX.Element {
           </Button>
         )}
       </div>
-      <QueryView
-        query={query}
-        pending={<TargetsSkeleton />}
-        isEmpty={(data) => data.rows.length === 0}
-        empty={
-          <EmptyState
-            icon={Target02Icon}
-            title="No one here carries targets"
-            description="Targets are set for staff who work leads and orders."
-            className="rounded-xl border border-dashed border-border"
+      {staff ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <TeamFilter
+            selected={params.teamOf}
+            onChange={(team) => {
+              void setValues({ team });
+            }}
           />
-        }
-      >
-        {(data) => <TargetsBody data={data} month={month} pastMonth={month < thisMonth} />}
-      </QueryView>
+          <RolesFilter
+            selected={params.roles}
+            onChange={(roles) => {
+              void setValues({ roles: roles.length === 0 ? null : roles });
+            }}
+          />
+          <div role="group" aria-label="Group by" className="flex items-center gap-1">
+            <GroupingButton
+              pressed={!byTeam}
+              onClick={() => {
+                void setValues({ by: null });
+              }}
+            >
+              By person
+            </GroupingButton>
+            <GroupingButton
+              pressed={byTeam}
+              onClick={() => {
+                void setValues({ by: "team" });
+              }}
+            >
+              By team
+            </GroupingButton>
+          </div>
+          {params.teamOf !== null || params.roles.length > 0 ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void setValues({ team: null, roles: null });
+              }}
+            >
+              Everyone
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {byTeam ? (
+        <TeamTargets
+          params={params}
+          onOpenTeam={(leadId) => {
+            void setValues({ team: leadId, by: null });
+          }}
+        />
+      ) : (
+        <PersonTargets params={params} pastMonth={month < thisMonth} />
+      )}
     </div>
+  );
+}
+
+function PersonTargets({
+  params,
+  pastMonth,
+}: {
+  params: AchievementParams;
+  pastMonth: boolean;
+}): React.JSX.Element {
+  const query = useQuery(achievementQueryOptions(params));
+  return (
+    <QueryView
+      query={query}
+      pending={<TargetsSkeleton />}
+      isEmpty={(data) => data.rows.length === 0}
+      empty={
+        <EmptyState
+          icon={Target02Icon}
+          title="No one here carries targets"
+          description={
+            params.teamOf === null && params.roles.length === 0
+              ? "Targets are set for staff who work leads and orders."
+              : "No one in this team or these roles carries targets. Pick another, or Everyone."
+          }
+          className="rounded-xl border border-dashed border-border"
+        />
+      }
+    >
+      {(data) => <TargetsBody data={data} month={params.month} pastMonth={pastMonth} />}
+    </QueryView>
+  );
+}
+
+/** A "By person" or "By team" choice, pressed when it is the one shown. */
+function GroupingButton({
+  pressed,
+  onClick,
+  children,
+}: {
+  pressed: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <Button
+      variant={pressed ? "secondary" : "ghost"}
+      size="sm"
+      aria-pressed={pressed}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** FS-107 · One person and everyone below them: you, then the staff below you. */
+function TeamFilter({
+  selected,
+  onChange,
+}: {
+  selected: string | null;
+  onChange: (team: string | null) => void;
+}): React.JSX.Element {
+  const people = useQuery(staffAssigneesQueryOptions());
+  return (
+    <SingleFilterPill
+      label="Team"
+      options={(people.data ?? []).map((person) => ({ value: person.id, label: person.name }))}
+      selected={selected}
+      emptyMessage={people.isPending ? "Loading people…" : "The people couldn't be loaded."}
+      onChange={onChange}
+    />
+  );
+}
+
+/** FS-107 · Only people holding one of these roles now: the staff roles. */
+function RolesFilter({
+  selected,
+  onChange,
+}: {
+  selected: readonly string[];
+  onChange: (roles: string[]) => void;
+}): React.JSX.Element {
+  const roles = useQuery(roleListQueryOptions());
+  return (
+    <FilterPill
+      label="Roles"
+      options={(roles.data ?? [])
+        .filter((role) => !role.portal)
+        .map((role) => ({ value: role.code, label: role.name }))}
+      selected={selected}
+      emptyMessage={roles.isPending ? "Loading roles…" : "The roles couldn't be loaded."}
+      onChange={(next) => {
+        onChange(next.slice(0, TARGET_MAX_ROLES));
+      }}
+    />
+  );
+}
+
+/**
+ * TGT-003 · By team (FS-107): the subject's own row, a row per direct report's team (open it
+ * by person), and the others. Rows can overlap, so there is no sum line: the totals count
+ * each person once.
+ */
+function TeamTargets({
+  params,
+  onOpenTeam,
+}: {
+  params: AchievementParams;
+  onOpenTeam: (leadId: string) => void;
+}): React.JSX.Element {
+  const query = useQuery(teamAchievementQueryOptions(params));
+  return (
+    <QueryView
+      query={query}
+      pending={<TargetsSkeleton />}
+      isEmpty={(data) => data.rows.length === 0}
+      empty={
+        <EmptyState
+          icon={Target02Icon}
+          title="No teams here"
+          description="No one in this team or these roles carries targets."
+          className="rounded-xl border border-dashed border-border"
+        />
+      }
+    >
+      {(data) => (
+        <TeamTargetsBody data={data} picked={params.teamOf !== null} onOpenTeam={onOpenTeam} />
+      )}
+    </QueryView>
   );
 }
 
@@ -125,6 +344,11 @@ function TargetsBody({
 
   return (
     <div className="flex flex-col gap-6">
+      {data.truncated ? (
+        <Notice tone="info">
+          More people matched than are counted here. Pick a team or roles to narrow it.
+        </Notice>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         As of {formatDateTime(data.asOf)}.
         {data.saleCountedAt === null
@@ -218,32 +442,6 @@ function TargetsBody({
   );
 }
 
-/** Achieved, read out as "not available" when withheld. */
-function Achieved({
-  metric,
-  measure,
-}: {
-  metric: TargetMetric;
-  measure: Measure;
-}): React.ReactNode {
-  return measure.achieved === null ? (
-    <>
-      <span aria-hidden className="text-muted-foreground">
-        —
-      </span>
-      <span className="sr-only">Not available to you</span>
-    </>
-  ) : (
-    formatMeasure(metric, measure.achieved)
-  );
-}
-
-function progressOf(measure: Measure): { value: number; done: boolean } | null {
-  if (measure.pct === null) return null;
-  const pct = Number(measure.pct);
-  return { value: pct, done: pct >= 100 };
-}
-
 function MeasureCard({
   metric,
   measure,
@@ -271,44 +469,6 @@ function MeasureCard({
         />
       )}
     </Card>
-  );
-}
-
-function CompactMeasure({
-  metric,
-  measure,
-}: {
-  metric: TargetMetric;
-  measure: Measure;
-}): React.JSX.Element {
-  const progress = progressOf(measure);
-  const target = measure.target === null || Number(measure.target) === 0 ? null : measure.target;
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{METRIC_LABELS[metric]}</dt>
-      <dd className="text-sm text-foreground tabular-nums">
-        <Achieved metric={metric} measure={measure} />
-        <span className="text-muted-foreground">
-          {target === null ? " · no target" : ` of ${formatMeasure(metric, target)}`}
-        </span>
-      </dd>
-      {progress === null ? null : (
-        <dd
-          className={cn(
-            "flex items-center gap-2 text-xs tabular-nums",
-            progress.done ? "text-success" : "text-muted-foreground",
-          )}
-        >
-          <ProportionBar
-            value={progress.value}
-            max={100}
-            tone={progress.done ? "success" : "primary"}
-            className="h-1.5"
-          />
-          {formatShare(measure.pct ?? "0")}
-        </dd>
-      )}
-    </div>
   );
 }
 

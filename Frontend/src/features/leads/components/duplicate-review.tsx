@@ -62,6 +62,14 @@ function mergeRefusal(error: unknown): { title: string; description: string } {
         "A won, lost or merged lead can't be merged. Reopen it first, or dismiss the pair.",
     };
   }
+  // LEAD-021 · Either lead waits for its partner to confirm a win (FS-105).
+  if (isApiError(error) && error.code === "merge_win_pending") {
+    return {
+      title: "Waiting for the partner",
+      description:
+        "One of them waits for its partner to confirm a win. Merge once they answer, or withdraw the request.",
+    };
+  }
   const view = toUserFacingError(error);
   return { title: view.title, description: view.description };
 }

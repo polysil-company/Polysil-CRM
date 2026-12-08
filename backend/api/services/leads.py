@@ -33,6 +33,7 @@ from api.domain import leads as domain
 from api.domain import tasks as task_domain
 from api.domain.orders import actor_hidden_from_partner
 from api.errors import (
+    ApiError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
@@ -76,6 +77,8 @@ from api.schemas.leads import (
     TimelineEvent,
     TimelinePage,
     UserRef,
+    WinConfirmation,
+    WinRequest,
 )
 from api.services import people
 from api.services.clock import today_ist
@@ -109,6 +112,7 @@ lead_t = sa.table(
     sa.column("campaign_id", _UUID),
     sa.column("mis_system_id", _UUID),
     sa.column("land_hectares", sa.Numeric()),
+    sa.column("win_requested_at", _TS),
 )
 
 # Every field the Lead shape needs that is not a person. The masters (territory,
@@ -142,6 +146,8 @@ SELECT l.id, l.inquiry_no, l.stage, l.inquiry_type,
        CASE WHEN (SELECT app_current_partner()) IS NULL THEN l.campaign_id END AS campaign_id,
        cmp.name::text AS campaign_name, l.customer_id,
        l.deleted_at,
+       l.win_requested_at, l.win_requested_by, l.win_requested_via,
+       wr.full_name AS win_requested_by_name,
        -- FS-073 (BE-033): who deleted it, from the newest lead.deleted event. The
        -- name is the one the event recorded, so a deleter outside the reader's
        -- office still has one (EC-9).
@@ -161,6 +167,7 @@ SELECT l.id, l.inquiry_no, l.stage, l.inquiry_type,
   LEFT JOIN lead mi ON mi.id = l.merged_into_id
   LEFT JOIN app_user cb ON cb.id = l.created_by
   LEFT JOIN campaign cmp ON cmp.id = l.campaign_id
+  LEFT JOIN app_user wr ON wr.id = l.win_requested_by
 """
 
 
@@ -512,6 +519,9 @@ async def get_lead(db: AsyncSession, caller: Caller, lead_id: str) -> Lead:
                 id=str(p.id), name=p.name, partner_type=p.detail)
         elif p.kind == "merged_into":
             lead.merged_into = MergedRef(id=str(p.id), inquiry_no=p.detail)
+        elif p.kind == "win_requested_by" and lead.win_request is not None:
+            # FS-105 code review F-1: a field officer cannot read an admin's user row
+            lead.win_request.requested_by = UserRef(id=str(p.id), full_name=p.name)
     return lead
 
 
@@ -523,6 +533,8 @@ def _partner_view(lead: Lead) -> Lead:
     lead.duplicates = []
     lead.lost_reason = None
     lead.lost_note = None
+    if lead.win_request is not None:
+        lead.win_request.requested_by = None   # question 15.14 (FS-105 EC-8)
     return lead
 
 
@@ -542,7 +554,8 @@ async def _duplicates(db: AsyncSession, lead_id: str) -> list[DuplicateRef]:
                          state=r.state) for r in rows]
 
 
-_LEAD_PEOPLE = [("owner_user_id", "owner_name"), ("created_by", "created_by_name")]
+_LEAD_PEOPLE = [("owner_user_id", "owner_name"), ("created_by", "created_by_name"),
+                ("win_requested_by", "win_requested_by_name")]
 _LEAD_PARTNERS = [("assigned_partner_id", "partner_name")]
 
 
@@ -647,6 +660,11 @@ def _row_to_lead(row: Any, *, duplicates: list[DuplicateRef],
         customer_id=str(row.customer_id) if row.customer_id else None,
         deleted_at=_iso(row.deleted_at),
         deleted_by=_deleted_by(row.deleted_by_json),
+        win_request=WinRequest(
+            requested_at=row.win_requested_at.isoformat(),
+            requested_by=names.user(row.win_requested_by, row.win_requested_by_name),
+            via=row.win_requested_via) if row.win_requested_at is not None else None,
+        win_pending=row.win_requested_at is not None,
         duplicates=duplicates)
 
 
@@ -675,7 +693,7 @@ async def _lock(db: AsyncSession, lead_id: str) -> Any:
         "dormant_from_stage::text AS dormant_from, "
         "lost_reason_id, lost_note, territory_id, owner_user_id, owner_org_unit_id, "
         "assigned_partner_id, deleted_at, crops::text[] AS crops, campaign_id, "
-        "inquiry_type::text AS inquiry_type, farmer_name, mobile "
+        "inquiry_type::text AS inquiry_type, farmer_name, mobile, win_requested_at "
         "FROM lead WHERE id = :id FOR UPDATE"),
         {"id": lead_id})).one_or_none()
 
@@ -723,6 +741,19 @@ async def transition_lead(db: AsyncSession, caller: Caller, lead_id: str,
                 "This stage needs an accepted quotation on the lead.",
                 code="quotation_required", fields={"to_stage": body.to_stage})
 
+    if body.to_stage == "lost" and row.win_requested_at is not None:
+        raise ConflictError(
+            "This lead is waiting for the partner to confirm the win. "
+            + ("Say it is not won instead." if caller.partner_id is not None
+               else "Withdraw the request first."),
+            code="win_request_open")
+    if body.to_stage == "won" and _needs_partner(caller, row):
+        # FS-105: a staff win on a partner's lead waits for the partner; the stage stays
+        await _win_call(db, "SELECT lead_win_request(CAST(:id AS uuid), 'stage_change')",
+                        {"id": lead_id})
+        await _rescore(db, lead_id)
+        return await get_lead(db, caller, lead_id)
+
     payload: dict[str, Any] = {"from": current, "to": body.to_stage}
     if body.to_stage == "lost":
         if not body.lost_reason_id:
@@ -737,7 +768,7 @@ async def transition_lead(db: AsyncSession, caller: Caller, lead_id: str,
     actor = await _actor_name(db)
     await _emit(db, lead_id=lead_id, kind="lead.stage_changed", actor_id=caller.user_id,
                 actor_name=actor, **payload)
-    await db.execute(text("""
+    await _win_call(db, """
         UPDATE lead SET
             stage = CAST(:to AS lead_stage),
             first_contacted_at = COALESCE(first_contacted_at,
@@ -747,7 +778,7 @@ async def transition_lead(db: AsyncSession, caller: Caller, lead_id: str,
             lost_from_stage = CASE WHEN :to = 'lost'
                                    THEN COALESCE(dormant_from_stage, CAST(:frm AS lead_stage))
                                    ELSE lost_from_stage END
-         WHERE id = :id"""),
+         WHERE id = :id""",
         {"to": body.to_stage, "lr": body.lost_reason_id, "ln": body.lost_note,
          "frm": current, "id": lead_id})
     await _rescore(db, lead_id)
@@ -759,6 +790,90 @@ async def transition_lead(db: AsyncSession, caller: Caller, lead_id: str,
             db, caller, lead_id=lead_id, firm=row.farmer_name, mobile=row.mobile,
             territory_id=str(row.territory_id))
     return lead
+
+
+# ── FS-105: a partner's lead is won only when the partner confirms ──────────
+
+_WIN_ERRORS: dict[str, tuple[type[ApiError], str, str]] = {
+    "LEADN": (NotFoundError, "not_found", "No such lead."),
+    "LWPND": (ConflictError, "win_needs_partner", "Only the lead's partner can mark it won."),
+    "LWNRQ": (ConflictError, "no_win_request", "No win is waiting for confirmation on this lead."),
+    "LWCHG": (ConflictError, "win_request_changed",
+              "The request changed since you read it. Reload the lead."),
+    "LWPRT": (ForbiddenError, "win_confirm_partner_only",
+              "Only the lead's partner confirms a win."),
+    "LWRMK": (ValidationFailed, "remark_required", "Say why it is not won."),
+    "LWBAS": (ValidationFailed, "quotation_required",
+              "This stage needs an accepted quotation on the lead."),
+    "LWNNP": (ConflictError, "no_partner_to_ask", "This lead has no partner to ask."),
+    "LWOPN": (ConflictError, "win_request_open",
+              "This lead is waiting for the partner to confirm the win."),
+    "LWMRG": (ValidationFailed, "merge_win_pending",
+              "A lead waiting for its partner to confirm a win cannot be merged."),
+}
+
+
+def win_error(exc: DBAPIError) -> Exception | None:
+    """The FS-105 SQLSTATEs as API errors; None for anything else."""
+    code = getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", None)
+    if code == "23514" and "ck_lead_win_request_stage" in str(exc.orig):
+        code = "LWOPN"
+    if code not in _WIN_ERRORS:
+        return None
+    cls, api_code, message = _WIN_ERRORS[code]
+    if cls is NotFoundError:
+        return NotFoundError(message)
+    if cls is ValidationFailed and code == "LWRMK":
+        return ValidationFailed(message, code=api_code, fields={"remark": "required on decline"})
+    return cls(message, code=api_code)
+
+
+async def _win_call(db: AsyncSession, sql: str, params: dict[str, Any]) -> Any:
+    try:
+        return await db.execute(text(sql), params)
+    except DBAPIError as exc:
+        mapped = win_error(exc)
+        if mapped is None:
+            raise
+        raise mapped from exc
+
+
+def _needs_partner(caller: Caller, row: Any) -> bool:
+    """Rule 1: staff, a partner on the lead, not a dealership inquiry (GAP-651). A
+    partner user who can see the lead is in its chain, so it wins directly."""
+    return (caller.partner_id is None and row.assigned_partner_id is not None
+            and row.inquiry_type != domain.DEALERSHIP)
+
+
+async def confirm_win(db: AsyncSession, caller: Caller, lead_id: str,
+                      body: WinConfirmation) -> Lead:
+    """The partner's answer (FS-105 rules 1 and 3). lead_win_confirm() locks the row,
+    checks the chain and the request the partner read, and wins from the request."""
+    if caller.partner_id is None:
+        raise ForbiddenError("Only the lead's partner confirms a win.",
+                             code="win_confirm_partner_only")
+    try:
+        at = dt.datetime.fromisoformat(body.requested_at)
+    except ValueError as exc:
+        raise ValidationFailed(fields={"requested_at": "not the value read"}) from exc
+    if body.decision == "decline" and not (body.remark or "").strip():
+        raise ValidationFailed("Say why it is not won.", code="remark_required",
+                               fields={"remark": "required on decline"})
+    got = (await _win_call(db, "SELECT lead_win_confirm(CAST(:id AS uuid), :at, :d, :r)",
+                           {"id": lead_id, "at": at, "d": body.decision,
+                            "r": body.remark})).scalar_one()
+    if got == "won":
+        await _rescore(db, lead_id)
+    return await get_lead(db, caller, lead_id)
+
+
+async def withdraw_win(db: AsyncSession, caller: Caller, lead_id: str) -> None:
+    """Staff take back a win request (FS-105 rule 5). A partner declines instead."""
+    if caller.partner_id is not None:
+        raise ForbiddenError("Say it is not won instead.", code="win_withdraw_staff_only")
+    # under the leads UPDATE policy first: a lead the caller may see but not edit is 404 (F-7)
+    await _lock_live(db, lead_id)
+    await _win_call(db, "SELECT lead_win_withdraw(CAST(:id AS uuid))", {"id": lead_id})
 
 
 async def reopen_lead(db: AsyncSession, caller: Caller, lead_id: str,
@@ -1164,6 +1279,10 @@ async def patch_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadP
         sets.append("village = :village")
         params["village"] = body.village
         changed["village"] = body.village
+    if "inquiry_type" in fields and row.win_requested_at is not None \
+            and body.inquiry_type == domain.DEALERSHIP:
+        raise ConflictError("This lead is waiting for the partner to confirm the win.",
+                            code="win_request_open")
     if "inquiry_type" in fields:
         sets.append("inquiry_type = CAST(:it AS inquiry_type)")
         params["it"] = body.inquiry_type
@@ -1270,6 +1389,9 @@ async def delete_lead(db: AsyncSession, caller: Caller, lead_id: str) -> None:
         raise NotFoundError("No such lead.")
     if row.deleted_at is not None:
         return
+    if row.win_requested_at is not None:
+        raise ConflictError("This lead is waiting for the partner to confirm the win. "
+                            "Withdraw the request first.", code="win_request_open")
     await db.execute(text("SELECT lead_close_links(CAST(:id AS uuid), 'dismissed')"),
                      {"id": lead_id})
     await _emit(db, lead_id=lead_id, kind="lead.deleted", actor_id=caller.user_id,
@@ -1470,6 +1592,10 @@ async def merge_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadM
                                    code="merge_terminal", fields={"stage": "terminal"}) from exc
         if code == "LEADM":
             raise ValidationFailed("A lead cannot merge into itself.", code="merge_self") from exc
+        if code == "LWMRG":
+            raise ValidationFailed(
+                "A lead waiting for its partner to confirm a win cannot be merged.",
+                code="merge_win_pending") from exc
         raise
     # FS-040 edge case 10: a survivor with no campaign takes the loser's, so a QR
     # lead merged into a hand-entered one keeps its attribution
@@ -1653,13 +1779,15 @@ async def _lead_filters(db: AsyncSession, caller: Caller, *, stage: str | None =
                         source: str | None = None, inquiry_type: str | None = None,
                         created_from: str | None = None, created_to: str | None = None,
                         q: str | None = None, campaign_id: str | None = None,
-                        deleted: bool = False) -> list[Any]:
+                        deleted: bool = False, win_pending: bool = False) -> list[Any]:
     """The scope and every filter of the lead list, shared with the counts so the
     two can never disagree about which leads a filter means. Deleted leads are left
     out unless `deleted` asks for them alone: a deleter could read them, so the list
     and its count once disagreed with the dashboard (walk F-7)."""
     where = [scope_predicate(_LEADS, caller, lead_t),
              lead_t.c.deleted_at.is_not(None) if deleted else lead_t.c.deleted_at.is_(None)]
+    if win_pending:   # FS-105: awaiting the partner
+        where.append(lead_t.c.win_requested_at.is_not(None))
 
     if stage:
         wanted = [s.strip() for s in stage.split(",") if s.strip()]
@@ -1793,7 +1921,7 @@ async def list_leads(db: AsyncSession, caller: Caller, *, stage: str | None = No
                      source: str | None = None, inquiry_type: str | None = None,
                      created_from: str | None = None, created_to: str | None = None,
                      q: str | None = None, campaign_id: str | None = None,
-                     deleted: bool = False,
+                     deleted: bool = False, win_pending: bool = False,
                      limit: int = 50,
                      cursor: str | None = None,
                      include_total: bool = False,
@@ -1811,7 +1939,7 @@ async def list_leads(db: AsyncSession, caller: Caller, *, stage: str | None = No
         territory_id=territory_id, owner_org_unit_id=owner_org_unit_id,
         assigned_partner_id=assigned_partner_id, source=source, inquiry_type=inquiry_type,
         created_from=created_from, created_to=created_to, q=q, campaign_id=campaign_id,
-        deleted=deleted)
+        deleted=deleted, win_pending=win_pending)
     filters = list(where)
     legacy = (sort, order) == ("created_at", "desc")
     if cursor:
@@ -1859,10 +1987,11 @@ _PRIORITIES = ("hot", "warm", "cold")
 
 
 async def lead_stats(db: AsyncSession, caller: Caller, *, deleted: bool = False,
+                     win_pending: bool = False,
                      **filters: str | None) -> LeadStats:
     """Counts under the list's own scope and filters (API review B2). One pass
     over the matching rows; no ceiling, because a count per stage is the point."""
-    where = await _lead_filters(db, caller, deleted=deleted, **filters)
+    where = await _lead_filters(db, caller, deleted=deleted, win_pending=win_pending, **filters)
     stage = sa.cast(lead_t.c.stage, sa.Text)
     priority = sa.cast(lead_t.c.priority, sa.Text)
     inquiry = sa.cast(lead_t.c.inquiry_type, sa.Text)

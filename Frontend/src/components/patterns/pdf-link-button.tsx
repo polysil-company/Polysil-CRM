@@ -26,6 +26,8 @@ export interface PdfLinkButtonProps {
   logger: Logger;
   dataId: DataId;
   label?: string;
+  /** What the button says while the PDF is being prepared. */
+  pendingLabel?: string;
 }
 
 /** What a refusal of the PDF link means to the person who asked. */
@@ -38,6 +40,19 @@ function pdfErrorMessage(error: unknown): { title: string; description: string }
   }
   if (isApiError(error) && error.code === "pdf_failed") {
     return { title: "The PDF couldn't be made", description: error.message };
+  }
+  // A draft or pending order's PDF is made on the click; the server makes two at a time.
+  if (isApiError(error) && error.code === "busy") {
+    return {
+      title: "Busy making other PDFs",
+      description: "Try again in a moment.",
+    };
+  }
+  if (isApiError(error) && error.code === "pdf_unavailable") {
+    return {
+      title: "PDFs can't be made right now",
+      description: "Try again later. If it keeps happening, tell your administrator.",
+    };
   }
   const view = toUserFacingError(error);
   return { title: view.title, description: view.description };
@@ -55,6 +70,7 @@ export function PdfLinkButton({
   logger,
   dataId,
   label = "Open PDF",
+  pendingLabel = "Preparing PDF…",
 }: PdfLinkButtonProps): React.JSX.Element {
   const open = useAsyncAction({
     action: async (tab: Window | null) => {
@@ -108,7 +124,7 @@ export function PdfLinkButton({
       }}
     >
       <Icon icon={Pdf01Icon} />
-      {pdfState === "pending" ? "Preparing PDF…" : label}
+      {pdfState === "pending" ? pendingLabel : label}
     </Button>
   );
 }

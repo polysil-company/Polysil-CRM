@@ -81,6 +81,8 @@ export interface PricedLines {
   readonly previewFailed: boolean;
   /** QUOT-017 · The preview refused the document as a whole, in words; null when it didn't. */
   readonly documentError: string | null;
+  /** QUOT-018 · The preview refused the chosen price list, in words; null when it didn't. */
+  readonly priceListError: string | null;
   readonly preview: UseQueryResult<QuotePreview>;
   readonly rowsWithIssues: number;
   readonly rowsReady: number;
@@ -204,9 +206,11 @@ export function usePricedLines(
     previewFailed:
       previewRefusal !== null &&
       Object.keys(previewErrors).length === 0 &&
+      previewRefusal.header.priceList === undefined &&
       CHARGE_KINDS.every((kind) => previewRefusal.charges[kind] === null) &&
       previewRefusal.document === null,
     documentError: previewRefusal?.document ?? null,
+    priceListError: previewRefusal?.header.priceList ?? null,
     preview,
     rowsWithIssues: lines.filter((line) => lineIssue(line) !== null).length,
     rowsReady,

@@ -49,6 +49,7 @@ export function seedPartnerBooks(products: readonly MockProductRecord[]): MockPa
     const scale = 10 ** (PARTNER_ROLES.length - index - 1);
     picked.forEach((product, position) => {
       const ref = { id: product.id, code: product.item_code ?? null, name: product.description };
+      const uom = product.uom;
       const base = (position + 1) * 50 * scale;
       movements.push(
         {
@@ -56,6 +57,7 @@ export function seedPartnerBooks(products: readonly MockProductRecord[]): MockPa
           partner: partnerRef,
           product: ref,
           qty: String(-Math.round(base / 5)),
+          uom,
           kind: "sale",
           reference: position === 0 ? `INV-${String(100 + index)}` : null,
           note: position === 0 ? "Sold to Ramesh Patel, Gondal" : null,
@@ -69,6 +71,7 @@ export function seedPartnerBooks(products: readonly MockProductRecord[]): MockPa
           partner: partnerRef,
           product: ref,
           qty: String(base),
+          uom,
           kind: "receipt",
           reference: null,
           note: null,
@@ -82,6 +85,7 @@ export function seedPartnerBooks(products: readonly MockProductRecord[]): MockPa
           partner: partnerRef,
           product: ref,
           qty: String(Math.round(base / 2)),
+          uom,
           kind: "adjustment",
           reference: "Opening",
           note: null,

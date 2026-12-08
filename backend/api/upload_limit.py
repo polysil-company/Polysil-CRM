@@ -37,6 +37,9 @@ from api.domain.complaints import MAX_UPLOAD_BYTES
 # the file itself may be up to 10 MB; the multipart framing around it is not
 BODY_LIMIT = MAX_UPLOAD_BYTES + 64 * 1024
 WEBHOOK_LIMIT = 64 * 1024
+# FS-097: a website file is up to 20 MB, plus the framing
+WEBSITE_LIMIT = 20 * 1024 * 1024 + 64 * 1024
+_WEBSITE_MESSAGE = "Up to 20 MB."
 _UPLOAD_MESSAGE = "Up to 10 MB."
 _WEBHOOK_MESSAGE = "Up to 64 KB."
 
@@ -47,6 +50,12 @@ _LIMITS: list[tuple[re.Pattern[str], frozenset[str] | None, int, str]] = [
                 r"|visits/[^/]+/photos)/?$"), frozenset({"POST"}), BODY_LIMIT, _UPLOAD_MESSAGE),
     # FS-050: documents on records
     (re.compile(r"^/api/v1/documents/?$"), frozenset({"POST"}), BODY_LIMIT, _UPLOAD_MESSAGE),
+    # FS-100: a marketing item's picture
+    (re.compile(r"^/api/v1/marketing-materials/[^/]+/image/?$"), frozenset({"PUT"}), BODY_LIMIT,
+     _UPLOAD_MESSAGE),
+    # FS-097: the website's pictures and files
+    (re.compile(r"^/api/v1/website/media/?$"), frozenset({"POST"}), WEBSITE_LIMIT,
+     _WEBSITE_MESSAGE),
     # FS-062: Excel imports
     (re.compile(r"^/api/v1/imports/?$"), frozenset({"POST"}), BODY_LIMIT, _UPLOAD_MESSAGE),
     # FS-051: the applicant's documents, on both public mounts
@@ -58,7 +67,8 @@ _LIMITS: list[tuple[re.Pattern[str], frozenset[str] | None, int, str]] = [
 
 
 def _envelope(message: str) -> dict[str, Any]:
-    code = "attachment_too_large" if message == _UPLOAD_MESSAGE else "body_too_large"
+    code = {_UPLOAD_MESSAGE: "attachment_too_large",
+            _WEBSITE_MESSAGE: "file_too_large"}.get(message, "body_too_large")
     return {"error": {"code": code, "message": message}}
 
 

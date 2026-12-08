@@ -158,6 +158,7 @@ for another eleven minutes with nothing being sent.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `mobile` | string | yes | E.164 without the leading plus, e.g. 919876543210. |
+| `purpose` | string \| null |  | `website` (FS-096): from the public website. A number new to the CRM (an Indian mobile with no account) gets a code too, and verifying it makes a farmer account. Staff numbers get no website code: staff sign in with email. Leave it out everywhere else; nothing changes then. Send the same value to /otp/verify. |
 
 **Responses**
 
@@ -196,6 +197,7 @@ would be told a correct code was wrong, and the code would already be spent.
 |---|---|---|---|
 | `mobile` | string | yes | Same number the code was requested for. |
 | `code` | string | yes | The six digits from the message. |
+| `purpose` | string \| null |  | `website` (FS-096): from the public website. A number new to the CRM (an Indian mobile with no account) gets a code too, and verifying it makes a farmer account. Staff numbers get no website code: staff sign in with email. Leave it out everywhere else; nothing changes then. Send the same value to /otp/verify. |
 
 **Responses**
 
@@ -430,6 +432,7 @@ the switches while `email_available` on `GET /auth/me` is true.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `mobile` | string | yes | E.164 without the leading plus, e.g. 919876543210. |
+| `purpose` | string \| null |  | `website` (FS-096): from the public website. A number new to the CRM (an Indian mobile with no account) gets a code too, and verifying it makes a farmer account. Staff numbers get no website code: staff sign in with email. Leave it out everywhere else; nothing changes then. Send the same value to /otp/verify. |
 
 **`OtpRequestResponse`**
 
@@ -446,6 +449,7 @@ the switches while `email_available` on `GET /auth/me` is true.
 |---|---|---|---|
 | `mobile` | string | yes | Same number the code was requested for. |
 | `code` | string | yes | The six digits from the message. |
+| `purpose` | string \| null |  | `website` (FS-096): from the public website. A number new to the CRM (an Indian mobile with no account) gets a code too, and verifying it makes a farmer account. Staff numbers get no website code: staff sign in with email. Leave it out everywhere else; nothing changes then. Send the same value to /otp/verify. |
 
 **`OwnPasswordChange`**
 

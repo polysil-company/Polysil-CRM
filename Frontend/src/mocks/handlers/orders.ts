@@ -65,6 +65,7 @@ import {
 } from "./export-sample";
 import { MOCK_CREATOR, newMockEvent } from "./lead-events";
 import { paymentsBlockFor } from "./payments";
+import { chosenListRef, chosenListRefusal, otherSaleTypeWarning } from "./price-list-choice";
 import {
   extraChargesInSchema,
   extraChargesRefusal,
@@ -73,6 +74,7 @@ import {
   gstChoiceRefusal,
   lineInSchema,
   priceLines,
+  pricingRefusal,
   pricedExtras,
   pricedFreight,
   rateChanges,
@@ -118,6 +120,10 @@ function settle(order: OrderWire): OrderWire {
   }
   // ACCT-004 · worked out on every read, as the backend does.
   order.payments = paymentsBlockFor(order);
+  // SO-014 · the internal copy follows the customer copy; a dealer never sees it (FS-091).
+  order.pdf_internal_state = isStaff() ? order.pdf_state : null;
+  // RWD-005 · expected, then earned, points for the reader (FS-104).
+  order.points = pointsFor(order);
   // DISP-003 · each open line's stock in the order's warehouse, for those who may see stock.
   orderStockFor(order);
   return order;
@@ -476,6 +482,8 @@ const createSchema = z.object({
   warehouse_id: z.string().min(1).nullish(),
   /** SO-010 · Required on an export, refused on any other type. */
   export_country: z.string().trim().max(100).nullish(),
+  /** QUOT-018 · Staff only; from quotations, omit it or send theirs. */
+  chosen_price_list_id: z.string().min(1).nullish(),
 });
 
 const linesSchema = z.object({
@@ -500,6 +508,8 @@ const patchSchema = z.object({
   warehouse_id: z.string().min(1).nullish(),
   /** SO-010 · Omit to keep; required on an export. */
   export_country: z.string().trim().max(100).nullish(),
+  /** QUOT-018 · Omit to keep; null for Automatic. Fixed on an order from quotations. */
+  chosen_price_list_id: z.string().min(1).nullish(),
   expected_status: expectedStatus,
 });
 
@@ -591,6 +601,39 @@ function applySubsidy(order: OrderWire): void {
 
 function isStaff(): boolean {
   return mockMeFor(readMockRole()).data.user_type === "staff";
+}
+
+/** Mock rule for FS-104: a point per ₹1,000 of goods to the dealer, one per ₹5,000 to staff. */
+const PARTNER_RUPEES_PER_POINT = 1000;
+const STAFF_RUPEES_PER_POINT = 5000;
+
+/**
+ * RWD-005 · The order's reward points as this reader may see them: null on a draft, a cancelled
+ * order or a type other than commercial or industrial; a dealer sees only its own.
+ */
+function pointsFor(order: OrderWire): OrderWire["points"] {
+  if (order.status === "draft" || order.status === "cancelled") return null;
+  if (order.order_type !== "commercial" && order.order_type !== "industrial") return null;
+  const goods = Number(order.totals.taxable) - Number(order.totals.freight ?? "0");
+  const earned = order.status === "dispatched" || order.status === "closed_short";
+  const lastDispatch = order.dispatches
+    .map((dispatch) => dispatch.dispatched_at.slice(0, 10))
+    .sort()
+    .at(-1);
+  const holders: NonNullable<OrderWire["points"]>["holders"] = [];
+  const partnerPoints = Math.floor(goods / PARTNER_RUPEES_PER_POINT);
+  if (order.partner !== null && partnerPoints > 0) {
+    holders.push({ holder: "partner", name: order.partner.name, points: partnerPoints });
+  }
+  const staffPoints = Math.floor(goods / STAFF_RUPEES_PER_POINT);
+  if (isStaff() && order.owner !== null && staffPoints > 0) {
+    holders.push({ holder: "staff", name: order.owner.full_name, points: staffPoints });
+  }
+  return {
+    kind: earned ? "earned" : "expected",
+    holders,
+    as_of: earned ? (lastDispatch ?? null) : new Date().toISOString().slice(0, 10),
+  };
 }
 
 /** FS-054 rule 3: each named lead seen by the caller and qualified or later. */
@@ -718,9 +761,18 @@ function createDirect(
   if (Object.keys(changed).length > 0) {
     return errorResponse(409, "rate_changed", "Prices or tax changed since the preview.", changed);
   }
-  const domestic = priceLines(body.lines);
+  // QUOT-018 · staff may price every line from one list
+  const chosenId = body.chosen_price_list_id ?? null;
+  const listRefusal = chosenListRefusal(chosenId, {
+    placeId: place.id,
+    partnerId: body.partner_id ?? lead?.assigned_partner?.id ?? null,
+    asOf: new Date().toISOString().slice(0, 10),
+    salesType: body.order_type,
+  });
+  if (listRefusal !== null) return listRefusal;
+  const domestic = priceLines(body.lines, chosenId);
   if (!domestic.ok) {
-    return validation(domestic.fields);
+    return pricingRefusal(domestic);
   }
   // SO-010 · a sample is worth at most the setting at list price; an export is taxed by its own
   const sample = body.order_type === "sample";
@@ -768,6 +820,8 @@ function createDirect(
     remarks: body.remarks ?? null,
     createdAt: new Date().toISOString(),
   });
+  order.chosen_price_list = chosenListRef(chosenId);
+  order.warnings = [...order.warnings, ...otherSaleTypeWarning(chosenId, body.order_type)];
   order.tax_treatment = treatment;
   order.export_country = treatment === "domestic" ? null : (body.export_country ?? null);
   order.sample_pricing = pricing;
@@ -954,25 +1008,39 @@ export const orderHandlers = [
     });
   }),
 
-  http.get(buildApiUrl("/orders/:orderId/pdf"), async ({ params }) => {
+  http.get(buildApiUrl("/orders/:orderId/pdf"), async ({ params, request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
 
     const found = findOrder(String(params.orderId));
-    if (found === undefined || found.approved_at === null) {
-      return errorResponse(404, "not_found", "An order has a PDF once it is approved.");
+    if (found === undefined || !partnerInScope(found.partner)) {
+      return errorResponse(404, "not_found", "No such order.");
     }
     const order = settle(found);
+    // SO-014 · the internal copy carries names and remarks: staff only (FS-091).
+    const internal = new URL(request.url).searchParams.get("copy") === "internal";
+    if (internal && !isStaff()) {
+      return errorResponse(403, "forbidden", "The internal copy is for staff only.");
+    }
     if (order.status === "cancelled") {
       return errorResponse(409, "order_cancelled", "The order was cancelled.");
     }
-    if (order.pdf_state === "pending") {
-      return errorResponse(409, "pdf_pending", "The PDF is still being prepared.");
+    // FS-095 · a draft or submitted order's PDF is made on the click, marked as not approved.
+    const stage =
+      order.status === "draft" ? "-draft" : order.status === "submitted" ? "-pending" : "";
+    if (stage === "") {
+      if (order.pdf_state === "pending") {
+        return errorResponse(409, "pdf_pending", "The PDF is still being prepared.");
+      }
+      if (order.pdf_state === "failed") {
+        return errorResponse(409, "pdf_failed", order.pdf_error ?? "The PDF could not be made.");
+      }
     }
-    if (order.pdf_state === "failed") {
-      return errorResponse(409, "pdf_failed", order.pdf_error ?? "The PDF could not be made.");
-    }
-    const filename = `${(order.order_no ?? "order").replace(/\//g, "-")}.pdf`;
+    const base =
+      order.order_no === null
+        ? `order-draft-${order.id.slice(0, 8)}`
+        : order.order_no.replace(/\//g, "-");
+    const filename = `${base}${stage}${internal ? "-internal" : ""}.pdf`;
     const body: PdfLinkWire = {
       data: {
         // TODO(SO-002): the mock has no PDFs; the real link is a signed storage URL.
@@ -1164,6 +1232,31 @@ export const orderHandlers = [
         [field]: "differs",
       });
     }
+    // QUOT-018 · the order takes the quotations' list; they must agree, and so must the body
+    const theirs = [...new Set(found.map((item) => item.chosen_price_list?.id ?? null))];
+    const sentChoice = body.chosen_price_list_id;
+    if (
+      theirs.length > 1 ||
+      (sentChoice !== undefined && (sentChoice ?? null) !== (theirs[0] ?? null))
+    ) {
+      const named = found
+        .map(
+          (item) =>
+            `${item.quote_no ?? "a draft"} uses ${item.chosen_price_list?.name ?? "Automatic"}`,
+        )
+        .join("; ");
+      return errorResponse(
+        422,
+        "quotations_disagree",
+        "The quotations are priced from different lists.",
+        {
+          chosen_price_list_id:
+            theirs.length > 1
+              ? named
+              : `the quotations use ${found[0]?.chosen_price_list?.name ?? "Automatic"}`,
+        },
+      );
+    }
     if (new Set(found.map((item) => item.lead?.id)).size > 1 && first.partner === null) {
       return errorResponse(422, "partner_required", "Orders from several leads need their dealer.");
     }
@@ -1179,6 +1272,7 @@ export const orderHandlers = [
     });
     const me = mockMeFor(readMockRole()).data;
     order.owner = { id: me.id, full_name: me.full_name };
+    order.chosen_price_list = first.chosen_price_list ?? null;
     // SO-010 · an order from export quotations is taxed as they are
     order.tax_treatment = first.tax_treatment ?? "domestic";
     order.export_country = first.export_country ?? null;
@@ -1251,6 +1345,23 @@ export const orderHandlers = [
       if (warehouse instanceof Response) return warehouse;
       order.warehouse = warehouse;
     }
+    // QUOT-018 · omitted keeps the choice; the lines are priced from it when they are saved
+    if (body.chosen_price_list_id !== undefined) {
+      const next = body.chosen_price_list_id;
+      if (order.quotations.length > 0 && next !== (order.chosen_price_list?.id ?? null)) {
+        return errorResponse(422, "fixed_by_quotation", "The quotations fix the price list.", {
+          chosen_price_list_id: "fixed by the quotations",
+        });
+      }
+      const listRefusal = chosenListRefusal(next, {
+        placeId: order.place_of_supply.id,
+        partnerId: order.partner?.id ?? null,
+        asOf: order.price_effective_date,
+        salesType: order.order_type,
+      });
+      if (listRefusal !== null) return listRefusal;
+      order.chosen_price_list = chosenListRef(next);
+    }
     if (body.party != null) {
       if (order.quotations.length > 0) {
         return errorResponse(422, "fixed_by_quotation", "The quotations fix the party.", {
@@ -1303,9 +1414,22 @@ export const orderHandlers = [
         changed,
       );
     }
-    const domestic = priceLines(parsed.data.lines);
+    // QUOT-018 · the stored choice prices the lines; a list that stopped applying is refused
+    const storedChoice = order.chosen_price_list?.id ?? null;
+    const listRefusal = chosenListRefusal(
+      storedChoice,
+      {
+        placeId: order.place_of_supply.id,
+        partnerId: order.partner?.id ?? null,
+        asOf: order.price_effective_date,
+        salesType: order.order_type,
+      },
+      { sentByUser: false },
+    );
+    if (listRefusal !== null) return listRefusal;
+    const domestic = priceLines(parsed.data.lines, storedChoice);
     if (!domestic.ok) {
-      return validation(domestic.fields);
+      return pricingRefusal(domestic);
     }
     if (order.order_type === "sample" && listValue(domestic.lines) > sampleMaxValue()) {
       return sampleOverLimit();

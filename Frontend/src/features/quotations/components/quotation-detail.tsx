@@ -244,12 +244,16 @@ function QuotationDetailView({ quotation }: { quotation: Quotation }): React.JSX
                 </DetailItem>
                 <DetailItem label="Prices as of">
                   {formatFullDate(quotation.priceEffectiveDate)}
-                  {quotation.priceList === null ? null : (
+                  {quotation.priceList === null || quotation.chosenPriceList !== null ? null : (
                     <span className="block text-xs text-muted-foreground">
                       {quotation.priceList.name}
                     </span>
                   )}
                 </DetailItem>
+                {/* QUOT-018 · FS-098: the list chosen for every line. */}
+                {quotation.chosenPriceList === null ? null : (
+                  <DetailItem label="Price list">{quotation.chosenPriceList.name}</DetailItem>
+                )}
                 <DetailItem label="Valid until">
                   {quotation.validUntil === null
                     ? "Set when sent"

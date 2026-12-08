@@ -19,7 +19,7 @@ import { mockMeFor } from "@/mocks/data/sessions";
 import { mockDb } from "@/mocks/db";
 
 import { applyScenario } from "./scenario";
-import { errorResponse, mockWorkbook } from "./shared";
+import { errorResponse, mockWorkbook, readMultipart, type MockUploadedFile } from "./shared";
 
 /**
  * MKT-002 … MKT-004 · Marketing material (FS-034, `docs/api/marketing-material.md`). Each call
@@ -170,6 +170,21 @@ const dispatchSchema = z.object({
 /** Materials whose price was changed today, once (the mock's stand-in for the price history). */
 const changedToday = new Set<string>();
 
+/** MKT-007 · What the backend takes, and how long its links last. */
+const PICTURE_MAX_BYTES = 10 * 1024 * 1024;
+const PICTURE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const PICTURE_LINK_MS = 60 * 60 * 1000;
+
+/** The mock has no file store: the picture travels inside its own link. */
+function dataUrlOf(file: MockUploadedFile): string {
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let start = 0; start < file.bytes.length; start += CHUNK) {
+    binary += String.fromCharCode(...file.bytes.subarray(start, start + CHUNK));
+  }
+  return `data:${file.type};base64,${btoa(binary)}`;
+}
+
 function findOrder(orderId: string): MockMarketingOrder | undefined {
   return mockDb.marketingOrders.find((order) => order.id === orderId && inScope(order));
 }
@@ -253,6 +268,45 @@ export const marketingHandlers = [
     if (body.unit !== undefined) material.unit = body.unit;
     if (body.is_active !== undefined) material.is_active = body.is_active;
     return HttpResponse.json({ data: material });
+  }),
+
+  // MKT-007 · FS-100: a picture per item, multipart `file`, replacing any earlier one.
+  http.put(buildApiUrl("/marketing-materials/:materialId/image"), async ({ params, request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!allowed("edit") || me().partner !== null) return forbidden();
+    const material = mockDb.materials.find((item) => item.id === params.materialId);
+    if (material === undefined) return errorResponse(404, "not_found", "Not found in your scope.");
+    const file = (await readMultipart(request)).get("file");
+    if (file === undefined || typeof file === "string") {
+      return invalid({ file: "Attach a picture." });
+    }
+    if (file.size > PICTURE_MAX_BYTES) {
+      return errorResponse(413, "attachment_too_large", "Up to 10 MB.");
+    }
+    if (!PICTURE_TYPES.has(file.type)) {
+      return errorResponse(422, "attachment_type", "Not a JPEG, PNG or WebP picture.");
+    }
+    const url = dataUrlOf(file);
+    const now = new Date();
+    material.image_url = url;
+    material.image_thumb_url = url;
+    material.image_updated_at = now.toISOString();
+    material.image_expires_at = new Date(now.getTime() + PICTURE_LINK_MS).toISOString();
+    return HttpResponse.json({ data: material });
+  }),
+
+  http.delete(buildApiUrl("/marketing-materials/:materialId/image"), async ({ params }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!allowed("edit") || me().partner !== null) return forbidden();
+    const material = mockDb.materials.find((item) => item.id === params.materialId);
+    if (material === undefined) return errorResponse(404, "not_found", "Not found in your scope.");
+    material.image_url = null;
+    material.image_thumb_url = null;
+    material.image_updated_at = null;
+    material.image_expires_at = null;
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get(buildApiUrl("/marketing-orders"), async ({ request }) => {

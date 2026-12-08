@@ -693,7 +693,7 @@ async def route(db: AsyncSession, caller: Caller, user_id: str, day: dt.date) ->
         stops.append(sch.Stop.model_validate({"from": s.start.isoformat(), "to": s.end.isoformat(),
                                               "minutes": s.minutes, "lat": round(s.lat, 6),
                                               "lng": round(s.lng, 6), "visit_id": hit}))
-    km = Decimal(str(domain.distance_m(kept) / 1000)).quantize(Decimal("0.1"))
+    km = domain.km(domain.distance_m(kept))
     await _log_view(db, caller, "route", user_id, day)
     return sch.Route(
         user=UserRef(id=str(subject.id), full_name=subject.full_name), date=day.isoformat(),
@@ -738,6 +738,7 @@ async def view_log(db: AsyncSession, *, subject_user_id: str | None, limit: int,
             subject=None if r.subject_user_id is None else UserRef(id=str(r.subject_user_id),
                                                                    full_name=r.subject_name or ""),
             what=r.what, viewed_date=None if r.viewed_date is None else r.viewed_date.isoformat(),
+            viewed_to=None if r.viewed_to is None else r.viewed_to.isoformat(),
             viewed_at=r.viewed_at.isoformat()) for r in page],
         meta=PageMeta(limit=limit, next_cursor=next_cursor))
 

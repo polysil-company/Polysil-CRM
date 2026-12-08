@@ -29,7 +29,7 @@ from api.schemas.products import (
     TaxTreatment,
     _places,
 )
-from api.schemas.quotations import Quotation, QuotationLineIn, Totals
+from api.schemas.quotations import PriceListRef, Quotation, QuotationLineIn, Totals
 from api.schemas.schemes import OrderBenefit
 from api.schemas.stock import LineStock, WarehouseRef
 
@@ -131,6 +131,13 @@ class OrderCreate(BaseModel):
         default=None, min_length=2, max_length=60,
         description="The buyer's country. Required on an export, refused on any other type.")]
     remarks: Annotated[str | None, Field(default=None, max_length=2000)]
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="FS-098: price every line from this list alone; pick it from "
+                    "GET /pricing/price-list-choices. Staff only (403 "
+                    "price_list_staff_only). From quotations the order takes theirs: omit "
+                    "it or send the same id (anything else is 422 quotations_disagree). A "
+                    "list that does not apply is 422 price_list_not_applicable.")]
     lines: Annotated[list[QuotationLineIn], Field(
         default_factory=list, max_length=MAX_LINES,
         description="A direct order's lines, as on a quotation.")]
@@ -180,6 +187,12 @@ class OrderPatch(BaseModel):
         description="\"Order to\" (FS-023): staff only. Null means the default "
                     "warehouse.")]
     remarks: Annotated[str | None, Field(default=None, max_length=2000)]
+    chosen_price_list_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="FS-098: omit to keep; null for the automatic resolution; an id to "
+                    "choose (staff only). Fixed on an order from quotations. A change of "
+                    "place of supply, date, partner, type or seller that takes the order out "
+                    "of the list's scope is refused naming that field too.")]
     freight: FreightIn | None = Field(
         default=None, description="FS-069: omit to keep, null to remove. A change to a type "
                                   "other than commercial or industrial clears the freight and "
@@ -279,11 +292,13 @@ class ThresholdPut(BaseModel):
         description="`industrial_order` (FS-089): the ladder an industrial order climbs.")
     role: Literal["field_officer", "district_manager", "state_manager", "regional_manager",
                   "admin_sales", "md_ceo"] = Field(
-        description="An order's rows are for the three managers, and so are a refund's "
-                    "(`complaint`, rupees). A quotation's are for any of the five: the field "
-                    "officer's is the officer's own limit. An industrial order's are for the "
-                    "State Manager, the Regional Manager and the MD (`md_ceo`); only the MD "
-                    "may have no limit.")
+        description="A sales order's rows are for the District, State and Regional Managers "
+                    "and the MD (`md_ceo`, FS-094); only the MD may have no limit, and the MD "
+                    "sees only orders above the Regional Manager's. A refund's (`complaint`, "
+                    "rupees) are for the three managers. A quotation's are for any of the "
+                    "five: the field officer's is the officer's own limit. An industrial "
+                    "order's are for the State Manager, the Regional Manager and the MD "
+                    "(`md_ceo`); only the MD may have no limit.")
     territory_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE, description="Null for the company-wide row.")]
     max_amount: Annotated[Decimal | None, Field(
@@ -394,6 +409,25 @@ class DispatchOrderRef(BaseModel):
     party_name: str
 
 
+class PointsHolder(BaseModel):
+    holder: Literal["partner", "staff"] = Field(
+        description="partner: the order's dealer or distributor; staff: the order's staff owner.")
+    name: str
+    points: int = Field(description="Whole points, above 0.")
+
+
+class OrderPoints(BaseModel):
+    """FS-104: reward points for a commercial or industrial order past draft."""
+    kind: Literal["expected", "earned"] = Field(
+        description="expected: what today's rules would give, before the order is fully "
+                    "dispatched or closed short. earned: the points credited for it.")
+    holders: list[PointsHolder] = Field(
+        description="Only holders you may see points for. May be empty.")
+    as_of: str | None = Field(
+        description="expected: today in India. earned: the India date of the last dispatch not "
+                    "voided; null when nothing was sent or you cannot see dispatches.")
+
+
 class Dispatch(BaseModel):
     id: str
     order: DispatchOrderRef = Field(description="The order this dispatch shipped against.")
@@ -462,6 +496,10 @@ class Order(BaseModel):
         "On a sample only. free: every line 100 % off, total 0, and the approval runs on "
         "the gross."))
     price_effective_date: str
+    chosen_price_list: PriceListRef | None = Field(
+        default=None, description="FS-098: the list the user chose; every line prices from "
+                                  "it. Null for the automatic resolution, or when the reader "
+                                  "cannot see the list.")
     tax_date: str | None = Field(description="The date GST was taken at: today on a draft, "
                                              "the submit date after.")
     is_provisional: bool = Field(description="A line uses stand-in prices or tax data.")
@@ -513,6 +551,11 @@ class Order(BaseModel):
     payments: OrderPayments | None = Field(
         default=None, description="Payable, received, balance, instalments and receipts (FS-022). "
                                   "Null for a caller who may not see payments.")
+    points: OrderPoints | None = Field(
+        default=None, description="FS-104: reward points, expected then earned. Null for a draft, "
+                                  "a cancelled order, a type other than commercial or industrial, "
+                                  "or a caller without rewards.view. Expected is an estimate: the "
+                                  "rules on the day of dispatch and the quantity sent decide.")
     submitted_at: str | None
     approved_at: str | None
     fully_dispatched_at: str | None = Field(
@@ -589,6 +632,11 @@ class QueueDocument(BaseModel):
     gst_changed_lines: int = Field(
         default=0, description="FS-069: lines whose GST slab was picked rather than taken "
                                "from the HSN. Show \"GST changed on n lines\" when above 0.")
+    chosen_price_list: PriceListRef | None = Field(
+        default=None, description="FS-098: the price list the user chose for the document, "
+                                  "so the approver sees it. A cheaper list carries no "
+                                  "discount and asks no approval of its own (GAP-627). Null "
+                                  "when automatic, on a refund, or when unreadable.")
 
 
 class QueueRow(BaseModel):
@@ -601,6 +649,11 @@ class QueueRow(BaseModel):
     document: QueueDocument
     waiting_since: str = Field(description="When the step before it was decided, or the "
                                            "submit time for the first.")
+    waiting_on_person: UserRef | None = Field(
+        default=None,
+        description="FS-099: who this step waits on when the named chain picks a person; it "
+                    "may be you, whatever your role. Null when the role decides. `role` stays "
+                    "the step's role code.")
 
 
 class QueuePage(BaseModel):

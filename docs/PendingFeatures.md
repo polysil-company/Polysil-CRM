@@ -4,7 +4,7 @@ Four things not built yet, each planned enough to start:
 
 1. **The web app's backlog** (§1): what the backend already serves and the CRM has no screen for.
 2. **The field mobile app** (§2), with location tracking.
-3. **The Polysil website** (§3): a landing page, WhatsApp-verified access to the product range, and a request form.
+3. **The Polysil website** (§3): a landing page, WhatsApp-verified access to the product range, and a request form. **Built on mocks on 4 Dec 2026** (SITE-001…013), waiting on BE-049…051.
 4. **An in-app help assistant** (§4) that answers "where is…?" and "how do I…?" questions about the CRM.
 5. **Pending in DMS** (§5): what is left of the client's DMS sheet, and the questions that block it.
 
@@ -103,6 +103,8 @@ The backend has **none** of these yet. These are proposed asks.
 ---
 
 ## 3. The Polysil website: landing page, catalogue and requests
+
+> **Status, 4 Dec 2026: built on mocks** (SITE-001…013, [changelog entry](../Frontend/changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md)). The client's sheet *Customer relationship app flow* settled the open points. Everything in the sheet is visible only after sign-in; the public front page shows the hero, who we are, the front-page products and the contact details. Any mobile may sign in, and a new number becomes a website lead, then gives a name and place. Content is edited by the admin in **Admin → Public website** rather than in code. English first. The backend asks are BE-049 (content API, uploads, settings), BE-050 (sign-in for any number and the profile) and BE-051 (complaint, request, feedback). The plan below is kept for its reasoning.
 
 ### What it is for
 

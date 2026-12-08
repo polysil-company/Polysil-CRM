@@ -106,6 +106,18 @@ async def salesperson_performance(db: DbSession, caller: CallerDep, from_: From 
     return await _answer(await service.salesperson_performance(db, caller, await _filters(db, from_, to, territory_id, owner_id, caller, team_of, roles)), fmt, "salesperson-performance", caller, db)
 
 
+@router.get("/visits-km", responses=_ERRORS)
+async def visits_km(db: DbSession, caller: CallerDep, from_: From = None, to: To = None,
+                    owner_id: Owner = None, team_of: TeamOf = None, roles: Roles = None,
+                    fmt: Format = "json") -> Response:
+    """Per field person: days on duty, duty hours, visits and km travelled, for a month
+    (send its first and last day) or any range up to a year. Km is the phone's GPS track,
+    the same figure as the day's route; today's is provisional. People you may track
+    only; people who left or moved still show for the days they worked. `team_of` and
+    `roles` cover current staff. Staff only, and needs tracking."""
+    return await _answer(await service.visits_km(db, caller, await _filters(db, from_, to, None, owner_id, caller, team_of, roles)), fmt, "visits-km", caller, db)
+
+
 @router.get("/lost-leads", responses=_ERRORS)
 async def lost_leads(db: DbSession, caller: CallerDep, from_: From = None, to: To = None,
                      territory_id: Territory = None, owner_id: Owner = None, team_of: TeamOf = None, roles: Roles = None, fmt: Format = "json",

@@ -65,6 +65,18 @@ describe("[SUBS-002] SubsidyCalculator", () => {
     ).toBeInTheDocument();
   });
 
+  it("asks for the head unit before the field unit (client ask, 3 Dec 2026)", async () => {
+    signInAs("employee");
+    show();
+
+    await screen.findByRole("textbox", { name: /^Area/ });
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const head = headings.indexOf("Head unit");
+    const crop = headings.findIndex((text) => text === "Crop" || text?.startsWith("Crop block"));
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(crop).toBeGreaterThan(head);
+  });
+
   it("shows the spacing the subsidy uses when the inter-crop's standard is wider", async () => {
     signInAs("employee");
     const user = show();

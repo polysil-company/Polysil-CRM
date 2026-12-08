@@ -27,6 +27,11 @@ function reportQuery(name: ReportName, params: ReportParams): Record<string, str
   };
 }
 
+/** RPT-007 · The visits and km report has its own Data ID (FS-106); the rest are RPT-002. */
+export function reportDataId(name: ReportName): "RPT-002" | "RPT-007" {
+  return name === "visits-km" ? "RPT-007" : "RPT-002";
+}
+
 function fetchReport<TSchema extends z.ZodType>(
   name: ReportName,
   schema: TSchema,
@@ -34,7 +39,7 @@ function fetchReport<TSchema extends z.ZodType>(
   signal?: AbortSignal,
 ): Promise<z.output<TSchema>> {
   return apiRequest({
-    dataId: "RPT-002",
+    dataId: reportDataId(name),
     logger: log,
     fn: "getReport",
     path: `/reports/${name}`,
@@ -95,6 +100,8 @@ const FETCHERS: { readonly [N in ReportName]: ReportFetcher<N> } = {
     ),
   insights: (params, signal) =>
     fetchReport("insights", REPORT_SCHEMAS.insights, params, signal).then(({ data }) => data),
+  "visits-km": (params, signal) =>
+    fetchReport("visits-km", REPORT_SCHEMAS["visits-km"], params, signal).then(({ data }) => data),
 };
 
 /** RPT-002 · GET /reports/{name}: its rows, totals and the filters the figures used. */
@@ -114,7 +121,7 @@ export function downloadReport(
   format: ExportFormat = "xlsx",
 ): Promise<DownloadedFile> {
   return apiDownload({
-    dataId: "RPT-002",
+    dataId: reportDataId(name),
     logger: log,
     fn: "downloadReport",
     path: `/reports/${name}`,

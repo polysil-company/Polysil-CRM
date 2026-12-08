@@ -136,6 +136,10 @@ The registry file is the source of truth; this snapshot helps reading.
 | APP-011 | Downloads as Excel, CSV or PDF — every list's file in CSV too, and a report as PDF (`format` on every export and report) | shared | in-progress |
 | APP-012 | Downloads on 24 more lists — masters, stock, payments, schemes, rewards and the rest (`GET <list>/export`, FS-081) | shared | in-progress |
 | APP-013 | The software's name, Polysil Sarthi · Your Digital Business Partner, and the client's vision on sign-in | frontend | in-progress |
+| APP-014 | A nudge on Schemes and Rewards in the menu: a passing light, and the gift opening | frontend | in-progress |
+| APP-015 | The app's panes keep their scrolling: nothing bounces past the end of the page | frontend | in-progress |
+| APP-016 | Downloads in the Android app: Download Excel and every exported report save to the phone | frontend | in-progress |
+| APP-017 | Android app updates: a check on launch, an update banner, the version in the menu, and a required update when a release says so (`GET /app/android/latest`) | shared | in-progress |
 | OBS-001 | Logger utility with runtime log level | frontend | in-progress |
 | OBS-002 | API client — request IDs, error normalisation, response contract validation | shared | in-progress |
 | DS-001 | Design tokens and component library | frontend | in-progress |
@@ -170,6 +174,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | LEAD-018 | Edit a customer and record or withdraw consent: staff with leads edit (`PATCH /customers/{id}`) | shared | in-progress |
 | LEAD-019 | Deleted leads: the list of soft-deleted leads, for `leads.delete` holders (`GET /leads?deleted=true`, `GET /leads/export?deleted=true`) | shared | in-progress |
 | LEAD-020 | Restore a deleted lead, and say when and by whom it was deleted (`POST /leads/{id}/restore`) | shared | in-progress |
+| LEAD-021 | A partner confirms a won lead — staff ask, the dealer or distributor confirms or says not won | shared | in-progress |
 | RATE-001 | Rate an installation, a shipped product or a closed complaint's service (`POST /ratings`) | shared | in-progress |
 | RATE-002 | Ratings on an order or complaint, and the list with the low ones (`GET /ratings`) | shared | in-progress |
 | RATE-003 | Ratings by dealer, product or kind (`GET /ratings/summary`) | shared | in-progress |
@@ -180,8 +185,10 @@ The registry file is the source of truth; this snapshot helps reading.
 | RPT-004 | Sales forecast — the open pipeline weighted by each stage's win rate, by month (`GET /reports/sales-forecast`) | shared | in-progress |
 | RPT-005 | Insights — plain sentences about the period against the one before (`GET /reports/insights`) | shared | in-progress |
 | RPT-006 | Team and role filters on the reports, and every team member on salesperson performance (`team_of`, `roles` on `GET /reports/{name}`, FS-082) | shared | in-progress |
+| RPT-007 | Visits and km — per field person: days on duty, duty hours, visits and GPS km | shared | in-progress |
 | TGT-001 | Targets — the month's achievement, yours and your team's (`GET /targets/achievement`) | shared | in-progress |
 | TGT-002 | Set a person's monthly targets, with their history (`GET /targets`, `PUT /targets`) | shared | in-progress |
+| TGT-003 | Team targets — achievement narrowed to a team or roles, and grouped by team | shared | in-progress |
 | TRK-001 | The team map: where each person on duty was last seen (`GET /tracking/team/latest`) | shared | in-progress |
 | TRK-002 | One person's day: path, stops, visits, duty and distance (`GET /tracking/users/{id}/route`) | shared | in-progress |
 | TRK-003 | Check in at a lead, a dealer or a place, with consent first (`POST /visits`, `GET /me/tracking-config`, `POST /tracking/consent`) | shared | in-progress |
@@ -208,6 +215,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | QUOT-015 | A GST slab per line, and freight, on a commercial or industrial quotation or order (`GET /pricing/gst-slabs`; `gst_slab` and `freight` on the preview, the saves and the lines) | shared | in-progress |
 | QUOT-016 | Installation and fittings material charges, each with its GST, on a commercial or industrial quotation or order (`installation` and `fittings` beside `freight`, FS-088) | shared | in-progress |
 | QUOT-017 | An item or a document over the backend's money ceiling, said in rupees, with no figures left from before (`line_total_too_large`, `document_total_too_large`) | frontend | in-progress |
+| QUOT-018 | A price list chosen on a quotation or an order: every line prices from it (`GET /pricing/price-list-choices`, `chosen_price_list_id`, FS-098) | shared | in-progress |
 | SO-001 | Sales orders list (`GET /orders`) | shared | in-progress |
 | SO-002 | A sales order — the document, its approval chain, PDF and history (`GET /orders/{orderId}`, `GET /orders/{orderId}/pdf`, `GET /orders/{orderId}/timeline`) | shared | in-progress |
 | SO-003 | New order from accepted quotations, and a draft's header (`POST /orders`, `PATCH /orders/{orderId}`, `DELETE /orders/{orderId}`) | shared | in-progress |
@@ -221,6 +229,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SO-011 | A consolidated order: one draft from several accepted quotations of one dealer (`POST /orders` with several `quotation_ids`) | shared | in-progress |
 | SO-012 | An order for a dealer or distributor, typed in by staff: the dealer picked, their rates and details (`POST /orders` with `partner_id`) | shared | in-progress |
 | SO-013 | An order from a lead goes through the dealer or distributor staff pick, starting at the lead's channel partner (`POST /orders` with `lead_id` and `partner_id`) | shared | in-progress |
+| SO-014 | An order's PDF at every stage (draft, pending approval) and staff's internal copy (`GET /orders/{id}/pdf?copy=internal`) | shared | in-progress |
 | APPR-001 | Approval inbox — amount-based escalation (`GET /approvals/pending`, `POST /approvals/steps/{stepId}/decision`) | shared | in-progress |
 | APPR-002 | Approval limits — order value and discount per role (`GET /approvals/thresholds`, `PUT /approvals/thresholds`) | shared | in-progress |
 | APPR-003 | Industrial orders' own approval ladder: State Manager, Regional Manager, then the MD / CEO (`doc_type: industrial_order`, FS-089) | shared | in-progress |
@@ -263,6 +272,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | MKT-004 | Marketing material order decisions: approve, reject, cancel, dispatch (`/marketing-orders/{id}/approve`, `/reject`, `/cancel`, `/dispatch`) | shared | in-progress |
 | MKT-005 | Campaigns: the list with lead counts and cost, a campaign's summary; Marketing adds, changes, switches off and deletes (`/campaigns`) | shared | in-progress |
 | MKT-006 | A campaign on a lead and a QR code: the picker, the name on the lead, the lead list's campaign filter (`campaign_id`) | shared | in-progress |
+| MKT-007 | A marketing item's picture: upload, replace and remove (`PUT`/`DELETE /marketing-materials/{id}/image`), the thumbnail in the list and the order dialog | shared | in-progress |
 | SCHM-001 | Schemes — the list and a scheme (`GET /schemes`, `GET /schemes/{id}`) | shared | in-progress |
 | SCHM-002 | Create and change a scheme (`POST /schemes`, `PATCH /schemes/{id}`) | shared | in-progress |
 | SCHM-003 | A period scheme's standing (`GET /schemes/{id}/standing`) | shared | in-progress |
@@ -272,6 +282,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | RWD-002 | The gift desk: fulfil or reject (`/rewards/gift-redemptions/{id}/fulfil`, `/reject`) | shared | in-progress |
 | RWD-003 | Reward admin: rules, settings, gifts, adjustments (`/reward-rules`, `/reward-settings`, `/gifts`, `/rewards/adjustments`) | shared | in-progress |
 | RWD-004 | Reward points on a dealer's draft order (`POST`/`DELETE /orders/{id}/reward-redemption`) | shared | in-progress |
+| RWD-005 | Reward points on a sales order, expected then earned (`points` on `GET /orders/{id}`) | shared | in-progress |
 | MSTR-001 | Masters — the Admin → Masters area: lists, lead scoring and offices (`/masters`) | shared | in-progress |
 | MSTR-002 | Lead lookups — sources, irrigation systems, lost reasons and the territory picker (`GET /lookups/*`) | shared | in-progress |
 | MSTR-003 | Product picker — search the catalogue (`GET /products`) | shared | in-progress |
@@ -291,6 +302,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | MSTR-017 | Warranty periods: the default and each category's months, from a date (`GET`/`POST /warranty-terms`) | shared | in-progress |
 | MSTR-018 | Seller GSTINs and LUTs: our registrations, and each one's LUT by financial year (`/seller-gstins`) | shared | in-progress |
 | MSTR-019 | Holidays: the days complaint targets skip, by year; add one ahead, remove a future one (`/holidays`) | shared | in-progress |
+| MSTR-020 | Stock import: a warehouse's stock from Excel, adding what came in or setting it to a count (`POST /imports` kind=stock) | shared | in-progress |
 | DOC-001 | Documents on a lead, quotation, order or dispatch — the list, the types and opening one (`GET /documents`, `/leads/{id}/documents`, `/documents/types`, `/documents/{id}/link`) | shared | in-progress |
 | DOC-002 | Attach a document to a record (`POST /documents`) | shared | in-progress |
 | DOC-003 | Remove a document (`DELETE /documents/{id}`) | shared | in-progress |
@@ -330,7 +342,21 @@ The registry file is the source of truth; this snapshot helps reading.
 | ADMN-007 | Company settings — how amended orders are re-approved, and complaint reopening (`GET /settings`, `PATCH /settings`) | shared | in-progress |
 | ADMN-008 | Org chart — who reports to whom, my team, or the whole company (`GET /users/org-chart`) | shared | in-progress |
 | ADMN-009 | Setup check — people and partners set up so that leads, dealers or approvals go astray (`GET /users/setup-check`, FS-082) | shared | in-progress |
-| SITE-001 | Public website — information, Product Master, phone-number entry | shared | planned |
+| ADMN-010 | Reports to: a staff member's named manager (`GET /users/reports-to-choices`, `reports_to_user_id`), and who a step or check waits on (FS-099) | shared | in-progress |
+| ADMN-011 | Deposit per state: a new dealer's and distributor's deposit for each state (`PATCH /settings`, kind `state_amounts`, FS-102) | shared | in-progress |
+| SITE-001 | Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`) | shared | mocked |
+| SITE-002 | Website sign-in for any mobile number: a new number becomes a website lead automatically (`POST /auth/otp/request`, `POST /auth/otp/verify` with `purpose: website`) | shared | mocked |
+| SITE-003 | A new website visitor gives their name and place once, completing their lead (`POST /portal/profile`) | shared | mocked |
+| SITE-004 | The signed-in website: welcome, vision, mission, values, milestones, story, certifications, team, services, products, gallery, downloads, CSR, contact (`GET /portal/site`) | shared | mocked |
+| SITE-005 | A farmer raises a complaint from the website (`POST /portal/complaints`) | shared | mocked |
+| SITE-006 | A farmer sends a new request, which becomes a lead (`POST /portal/enquiries`) | shared | mocked |
+| SITE-007 | A farmer sends general feedback about Polysil (`POST /portal/feedback`) | shared | mocked |
+| SITE-008 | Admin · Public website: every section's items, hidden ones included, and the settings (`GET /website/content`) | shared | mocked |
+| SITE-009 | Admin · Add, edit, hide or delete a website item (`POST /website/items`, `PATCH`/`DELETE /website/items/{itemId}`) | shared | mocked |
+| SITE-010 | Admin · Reorder a section's items (`PUT /website/items/order`) | shared | mocked |
+| SITE-011 | Admin · Upload a website image or file — photos, certificates, QR codes, brochures (`POST /website/media`) | shared | mocked |
+| SITE-012 | Admin · Website settings — front page, welcome message, contact details and SEO (`PATCH /website/settings`) | shared | mocked |
+| SITE-013 | Search engines — metadata, Open Graph, structured data, sitemap and robots.txt | frontend | in-progress |
 | NOTIF-001 | In-app notifications — bell, latest notifications and unread count | shared | in-progress |
 | NOTIF-002 | Mark notifications as read — one or all | shared | in-progress |
 | MSG-001 | Conversation list with unread counts | shared | in-progress |

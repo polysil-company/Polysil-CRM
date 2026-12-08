@@ -1,3 +1,4 @@
+import type { ImportKind } from "@/features/imports/api/imports.schemas";
 import { toUserFacingError } from "@/lib/api/error-messages";
 import { isApiError, readFieldErrors } from "@/lib/api/errors";
 
@@ -10,6 +11,13 @@ export interface ImportRefusal {
   readonly message: string | null;
   /** `mapping.<key>` errors, by field key: shown on that field's dropdown. */
   readonly mapping: Readonly<Record<string, string>>;
+  /** MSTR-020 · `options.<key>` errors on a stock import's check: shown on that option. */
+  readonly options: Readonly<Record<string, string>>;
+  /**
+   * MSTR-020 · A stock import's commit found the stock or the catalogue changed since the
+   * check: go back and check again; the upload still stands.
+   */
+  readonly stale: boolean;
   /** `rows[<row>].<field>` errors on a commit: the rows changed since the check. */
   readonly rows: readonly {
     readonly row: number;
@@ -30,11 +38,14 @@ export interface ImportRefusal {
 }
 
 const MAPPING_PATH = /^mapping\.(.+)$/;
+const OPTION_PATH = /^options\.(.+)$/;
 const ROW_PATH = /^rows\[(\d+)\]\.(.+)$/;
 
 const NO_FIELDS: ImportRefusal = {
   message: null,
   mapping: {},
+  options: {},
+  stale: false,
   rows: [],
   finished: false,
   upload: {},
@@ -47,7 +58,13 @@ const UPLOAD_FIELDS: Readonly<Record<string, keyof ImportRefusal["upload"]>> = {
   header_row: "headerRow",
 };
 
-export function importRefusal(error: unknown): ImportRefusal {
+/** Where the refusal came from: a stock import's commit reads `import_wrong_state` as stale. */
+export interface ImportRefusalContext {
+  readonly kind: ImportKind;
+  readonly at: "upload" | "check" | "commit";
+}
+
+export function importRefusal(error: unknown, context?: ImportRefusalContext): ImportRefusal {
   if (!isApiError(error)) {
     return { ...NO_FIELDS, message: toUserFacingError(error).title };
   }
@@ -62,10 +79,23 @@ export function importRefusal(error: unknown): ImportRefusal {
       return { ...NO_FIELDS, upload: { file: onFile ?? error.message } };
     }
     case "import_wrong_state":
+      if (context?.kind === "stock" && context.at === "commit") {
+        return {
+          ...NO_FIELDS,
+          message: "The stock or the catalogue changed since the check. Check again.",
+          stale: true,
+        };
+      }
       return {
         ...NO_FIELDS,
         message: "This import is finished. Upload the file again.",
         finished: true,
+      };
+    case "warehouse_inactive":
+      return {
+        ...NO_FIELDS,
+        message: "That warehouse is switched off. Choose another.",
+        options: { warehouse_id: "Switched off." },
       };
     case "price_list_published":
       return {
@@ -82,15 +112,18 @@ export function importRefusal(error: unknown): ImportRefusal {
   const fields = readFieldErrors(error);
   if (fields !== null) {
     const mapping: Record<string, string> = {};
+    const options: Record<string, string> = {};
     const rows: { row: number; field: string; reason: string }[] = [];
     const rest: string[] = [];
     const upload: { file?: string; sheet?: string; headerRow?: string } = {};
     for (const [path, reason] of Object.entries(fields)) {
       const onMapping = MAPPING_PATH.exec(path);
+      const onOption = OPTION_PATH.exec(path);
       const onRow = ROW_PATH.exec(path);
       const onUpload = UPLOAD_FIELDS[path];
       if (onUpload !== undefined) upload[onUpload] = reason;
       else if (onMapping?.[1] !== undefined) mapping[onMapping[1]] = reason;
+      else if (onOption?.[1] !== undefined) options[onOption[1]] = reason;
       else if (onRow?.[1] !== undefined && onRow[2] !== undefined)
         rows.push({ row: Number(onRow[1]), field: onRow[2], reason });
       else rest.push(reason);
@@ -103,7 +136,7 @@ export function importRefusal(error: unknown): ImportRefusal {
           : Object.keys(mapping).length > 0
             ? "Match the columns named below, then check again."
             : null;
-    return { message, mapping, rows, finished: false, upload };
+    return { message, mapping, options, stale: false, rows, finished: false, upload };
   }
   return { ...NO_FIELDS, message: toUserFacingError(error).title };
 }

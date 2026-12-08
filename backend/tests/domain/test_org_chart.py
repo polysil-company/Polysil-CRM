@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 
+from api.domain import org_chart as chart
 from api.domain.org_chart import Person, build, team
 
 
@@ -107,3 +108,46 @@ def test_a_team_is_the_person_and_everyone_below_them() -> None:
 def test_an_unplaced_person_is_in_nobodys_team() -> None:
     rows = [*ROWS, _p("lost", "Lost", 1, ("dma",), relation="unplaced")]
     assert "lost" not in team(rows, "dma")
+
+
+# ── FS-107: teams under a subject ────────────────────────────────────────────
+
+def _tp(pid: str, *managers: str, relation: str = "below", name: str | None = None) -> chart.Person:
+    return chart.Person(id=pid, full_name=name or pid.upper(), role_code="r", role_name="R", level=1,
+                        org_unit_id="o", org_unit_name="O", manager_ids=tuple(managers), relation=relation)
+
+
+def test_group_teams_overlaps_drops_empty_rows_and_keeps_others() -> None:
+    """Rule 4: a person under two leads is in both rows; a lead with nobody counted
+    is left out; the unplaced and the counted outside every team go to others; a
+    person with no reports is a team of one."""
+    rows = [_tp("s", relation="self"), _tp("a", "s"), _tp("b", "s"), _tp("c", "s"), _tp("x", "a", "b"),
+            _tp("y", "a"), _tp("u", relation="unplaced"), _tp("z", "elsewhere")]
+    got = chart.group_teams(rows, "s", {"s", "a", "b", "x", "y", "u", "z"})
+    assert [(k, None if lead is None else lead.id, sorted(m)) for k, lead, m in got] == [
+        ("self", "s", ["s"]), ("team", "a", ["a", "x", "y"]), ("team", "b", ["b", "x"]),
+        ("others", None, ["u", "z"])], "c counted nobody; x is in both"
+
+
+def test_group_teams_never_puts_the_subject_in_its_own_team() -> None:
+    """EC-9: a loop through the subject; and no self row when the subject is not counted."""
+    rows = [_tp("s", "a", relation="self"), _tp("a", "s")]
+    got = chart.group_teams(rows, "s", {"s", "a"})
+    assert [(k, sorted(m)) for k, _, m in got] == [("self", ["s"]), ("team", ["a"])]
+    assert [k for k, _, _ in chart.group_teams(rows, "s", {"a"})] == ["team"]
+
+
+def test_group_teams_orders_leads_by_name_then_id() -> None:
+    rows = [_tp("s", relation="self"), _tp("b2", "s", name="Same"), _tp("b1", "s", name="Same"), _tp("a", "s", name="Alpha")]
+    got = chart.group_teams(rows, "s", {"a", "b1", "b2"})
+    assert [lead.id for _, lead, _ in got if lead is not None] == ["a", "b1", "b2"]
+
+
+def test_a_loop_through_the_subject_never_joins_two_teams() -> None:
+    """Code review 1: s reports to a (a stale level), and s manages a and b. a's row
+    must not walk back through s into b's team."""
+    rows = [_tp("s", "a", relation="self"), _tp("a", "s"), _tp("b", "s"), _tp("y", "b")]
+    got = chart.group_teams(rows, "s", {"s", "a", "b", "y"})
+    assert [(k, None if lead is None else lead.id, sorted(m)) for k, lead, m in got] == [
+        ("self", "s", ["s"]), ("team", "a", ["a"]), ("team", "b", ["b", "y"])]
+

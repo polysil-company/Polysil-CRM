@@ -549,10 +549,17 @@ function ReviseForm({ quotation, onClose }: FormProps): React.JSX.Element {
   const router = useRouter();
   const { refusal, handle, clear } = useRefusal(quotation.id, onClose);
   const next = quotation.version + 1;
+  // QUOT-018 · FS-098: keep the chosen list (checked again at today's date), or go Automatic.
+  const chosen = quotation.chosenPriceList;
+  const [priceList, setPriceList] = useState<"keep" | "automatic">("keep");
 
   const submit = useAsyncAction({
     action: () => {
-      const body = { price_effective_date: null, expected_status: quotation.status };
+      const body = {
+        price_effective_date: null,
+        ...(chosen !== null && priceList === "automatic" ? { chosen_price_list_id: null } : {}),
+        expected_status: quotation.status,
+      };
       return revise.mutateAsync({
         quotationId: quotation.id,
         input: { body, idempotencyKey: idempotency.keyFor({ id: quotation.id, ...body }) },
@@ -594,6 +601,30 @@ function ReviseForm({ quotation, onClose }: FormProps): React.JSX.Element {
           <li>Sending version {next} marks this one as replaced.</li>
           <li>Any item whose rate or tax changed is pointed out on the new draft.</li>
         </ul>
+        {chosen === null ? null : (
+          <Field>
+            <FieldLabel id="revise-price-list-label">Price list</FieldLabel>
+            <RadioGroup<"keep" | "automatic">
+              aria-labelledby="revise-price-list-label"
+              value={priceList}
+              onValueChange={setPriceList}
+              className="flex flex-col gap-2"
+            >
+              <label className="flex items-center gap-2 text-sm text-foreground">
+                <RadioGroupItem value="keep" />
+                Keep {chosen.name}
+              </label>
+              <label className="flex items-center gap-2 text-sm text-foreground">
+                <RadioGroupItem value="automatic" />
+                Automatic
+              </label>
+            </RadioGroup>
+            <FieldDescription>
+              A kept list is checked again at today&apos;s date. If it no longer applies, the
+              refusal names a list that does.
+            </FieldDescription>
+          </Field>
+        )}
         <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
       <DialogFooter>

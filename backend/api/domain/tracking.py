@@ -12,6 +12,7 @@ import datetime as dt
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import pairwise
 from typing import Final
 
@@ -127,6 +128,13 @@ def route_fixes(fixes: Sequence[Fix], *, max_accuracy_m: float = ROUTE_ACCURACY_
                 continue
         kept.append(f)
     return kept, dropped
+
+
+def km(metres: float) -> Decimal:
+    """Metres as km to one decimal, half up: the route and the saved day use this one
+    rounding, so the report's km is the route's (FS-106 EC-13). From repr, so the
+    float division is not rounded first."""
+    return (Decimal(repr(float(metres))) / 1000).quantize(Decimal("0.1"), ROUND_HALF_UP)
 
 
 def distance_m(fixes: Sequence[Fix]) -> float:

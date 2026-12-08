@@ -267,6 +267,24 @@ async def intake_session(mobile: str, code_hash: str) -> AsyncIterator[Intake]:
         yield Intake("ok", session=session, challenge_id=str(row.challenge_id))
 
 
+@asynccontextmanager
+async def as_intake(db: AsyncSession, caller_id: str) -> AsyncIterator[AsyncSession]:
+    """FS-096 §5.2: a farmer's request becomes a lead the way the public form makes
+    one, as the intake principal, inside the request's own transaction. The claim
+    is transaction-local (SET LOCAL through set_config), so it never leaves this
+    transaction under PgBouncer.
+
+    The farmer's claim comes back on the success path only. On an error the
+    caller's savepoint rollback (run_idempotent) restores it; a restore inside an
+    aborted transaction would raise and mask the real error (plan review R-1)."""
+    settings = get_settings()
+    await db.execute(text("SELECT set_config('app.current_user_id', :u, true)"),
+                     {"u": settings.intake_user_id})
+    yield db
+    await db.execute(text("SELECT set_config('app.current_user_id', :u, true)"),
+                     {"u": caller_id})
+
+
 async def assert_runtime_role(settings: Settings | None = None) -> None:
     """Rule 5, at startup. Outside `local`, refuse to serve if the runtime role is
     unset, missing, or not granted to the login: a policy migration on a cluster

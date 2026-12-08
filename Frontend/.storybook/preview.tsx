@@ -4,7 +4,7 @@ import { withThemeByClassName } from "@storybook/addon-themes";
 import type { Preview } from "@storybook/nextjs-vite";
 import { MotionConfig } from "motion/react";
 
-import { fontVariables } from "@/app/fonts";
+import { displayFontVariable, fontVariables } from "@/app/fonts";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +27,8 @@ const preview: Preview = {
     (Story) => (
       <MotionConfig reducedMotion="user">
         <TooltipProvider>
-          <div className={cn(fontVariables, "font-sans text-foreground")}>
+          {/* The display face is loaded on the website only; stories of its blocks need it too. */}
+          <div className={cn(fontVariables, displayFontVariable, "font-sans text-foreground")}>
             <Story />
           </div>
         </TooltipProvider>

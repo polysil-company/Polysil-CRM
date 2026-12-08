@@ -226,7 +226,8 @@ async def request_otp(
     for another eleven minutes with nothing being sent.
     """
     settings = get_settings()
-    await service.request_otp(db, mobile=body.mobile, ip=_client_ip(request))
+    await service.request_otp(db, mobile=body.mobile, ip=_client_ip(request),
+                              purpose=body.purpose)
     return Envelope(data=OtpRequestResponse(
         expires_in=int(settings.otp_ttl.total_seconds()),
         resend_after=int(settings.otp_ttl.total_seconds()),
@@ -253,7 +254,7 @@ async def verify_otp(
     """
     result = await service.verify_otp(
         db, mobile=body.mobile, code=body.code,
-        user_agent=user_agent, ip=_client_ip(request),
+        user_agent=user_agent, ip=_client_ip(request), purpose=body.purpose,
     )
     if isinstance(result, service.Failure):
         return error_response(result.error)

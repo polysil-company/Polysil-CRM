@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
+import { checkImport, commitImport, uploadImport } from "@/features/imports/api/imports.api";
 import {
   createWarehouse,
   getAvailability,
@@ -215,6 +216,132 @@ describe("[MSTR-014] Stock labels", () => {
   });
 });
 
+/** MSTR-020 · On hand in a warehouse, from the mock's ledger. */
+function heldIn(warehouseId: string, productId: string): number {
+  return mockDb.stockMovements
+    .filter((row) => row.warehouse.id === warehouseId && row.product.id === productId)
+    .reduce((sum, row) => sum + Number(row.qty), 0);
+}
+
+function productCoded(code: string): { id: string; uom: string } {
+  const product = mockDb.products.find((item) => item.item_code === code);
+  if (product === undefined) throw new Error(`No product ${code}`);
+  return { id: product.id, uom: product.uom };
+}
+
+/** A count sheet: PL-1001 up by 5, PL-1002 down by 2, PL-1003 as it is, and an unknown code. */
+function countSheet(): File {
+  const up = productCoded("PL-1001");
+  const down = productCoded("PL-1002");
+  const same = productCoded("PL-1003");
+  const csv = [
+    "Item Code,Closing Stock",
+    `PL-1001,${String(heldIn(AHMEDABAD, up.id) + 5)}`,
+    `PL-1002,${String(heldIn(AHMEDABAD, down.id) - 2)}`,
+    `PL-1003,${String(heldIn(AHMEDABAD, same.id))}`,
+    "PL-9999,10",
+  ].join("\n");
+  return new File([csv], "count.csv", { type: "text/csv" });
+}
+
+describe("[MSTR-020] Stock import (contract)", () => {
+  afterEach(() => {
+    reset();
+  });
+
+  async function uploaded(): Promise<string> {
+    const batch = await uploadImport({ kind: "stock", file: countSheet(), idempotencyKey: key() });
+    return batch.id;
+  }
+
+  const MAPPING = { item_code: 0, qty: 1 };
+
+  it("counts what a count changes, and writes only those rows", async () => {
+    reset("dispatch_manager");
+    const batchId = await uploaded();
+    const check = await checkImport({
+      batchId,
+      body: {
+        mapping: MAPPING,
+        options: { warehouse_id: AHMEDABAD, stock_mode: "count", reference: null, as_of: null },
+      },
+      idempotencyKey: key(),
+    });
+    expect(check.stock).toMatchObject({ changes: 2, unchanged: 1, decreases: 1 });
+    expect(check.stock?.reference).toBe("Import count.csv");
+    expect(check.errors).toBe(1);
+    // The fall comes first.
+    expect(check.preview[0]?.values.change).toBe("-2");
+    const done = await commitImport({ batchId, skipInvalid: true, idempotencyKey: key() });
+    expect(done).toEqual({ created: 2, unchanged: 1, skipped: 1 });
+    const up = productCoded("PL-1001");
+    expect(mockDb.stockMovements[0]?.note).toBe("Imported from count.csv");
+    expect(
+      mockDb.stockMovements.some(
+        (row) => row.product.id === up.id && row.kind === "adjustment" && row.qty === "5",
+      ),
+    ).toBe(true);
+  });
+
+  it("refuses options the backend refuses, and a commit after the stock moved", async () => {
+    reset("dispatch_manager");
+    const batchId = await uploaded();
+    const options = { warehouse_id: AHMEDABAD, reference: null, as_of: null };
+    const refused = async (body: Parameters<typeof checkImport>[0]["body"]): Promise<unknown> =>
+      checkImport({ batchId, body, idempotencyKey: key() }).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+    const future = await refused({
+      mapping: MAPPING,
+      options: { ...options, stock_mode: "count", as_of: "2999-01-01" },
+    });
+    expect(isApiError(future) && future.details).toEqual({
+      fields: { "options.as_of": "today or earlier" },
+    });
+    expect(
+      (
+        await failureOf(
+          checkImport({
+            batchId,
+            body: {
+              mapping: MAPPING,
+              options: { ...options, warehouse_id: CLOSED, stock_mode: "add" },
+            },
+            idempotencyKey: key(),
+          }),
+        )
+      ).code,
+    ).toBe("warehouse_inactive");
+
+    await checkImport({
+      batchId,
+      body: { mapping: MAPPING, options: { ...options, stock_mode: "count" } },
+      idempotencyKey: key(),
+    });
+    const moved = mockDb.stockMovements[0];
+    if (moved === undefined) throw new Error("No stock seeded");
+    mockDb.stockMovements.unshift({
+      ...moved,
+      id: "moved-since-the-check",
+      warehouse: { id: AHMEDABAD, code: "AHD-1", name: "Ahmedabad depot" },
+      product: { id: productCoded("PL-1001").id, code: "PL-1001", name: "PL-1001" },
+      qty: "1",
+    });
+    expect(
+      (await failureOf(commitImport({ batchId, skipInvalid: true, idempotencyKey: key() }))).code,
+    ).toBe("import_wrong_state");
+  });
+
+  it("is for those who record stock: others get 403", async () => {
+    reset("employee");
+    expect(
+      (await failureOf(uploadImport({ kind: "stock", file: countSheet(), idempotencyKey: key() })))
+        .status,
+    ).toBe(403);
+  });
+});
+
 describe("[MSTR-014] StockPage", () => {
   afterEach(() => {
     reset();
@@ -263,6 +390,82 @@ describe("[MSTR-014] StockPage", () => {
       await within(form).findByRole("button", { name: "Record" }, { timeout: 4000 }),
     );
     expect(await screen.findByText("Stock received recorded")).toBeInTheDocument();
+  });
+
+  it("imports a count from Excel: asks what the sheet is, shows the falls, then opens the ledger", async () => {
+    reset("dispatch_manager");
+    const user = show();
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Import from Excel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import stock from Excel" });
+    await user.upload(within(dialog).getByTestId("import-file-input"), countSheet());
+    await user.click(within(dialog).getByRole("button", { name: "Upload" }));
+    await within(dialog).findByRole("list", { name: "Columns in your file" });
+    expect(await within(dialog).findByRole("combobox", { name: "Warehouse" })).toHaveTextContent(
+      "Ahmedabad depot (default)",
+    );
+
+    // No default for what the sheet lists: the check waits for it.
+    await user.click(within(dialog).getByRole("button", { name: "Check the rows" }));
+    expect(await within(dialog).findByText("Say what the sheet lists.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("radio", { name: /Set to the count/ }));
+    expect(within(dialog).getByLabelText(/Count date/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Check the rows" }));
+
+    expect(
+      await within(dialog).findByText("2 changes, 1 unchanged, 1 goes down"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Set 3 products in Ahmedabad depot to the count?"),
+    ).toBeInTheDocument();
+    const preview = within(dialog).getByRole("table", { name: /Ready rows/ });
+    expect(within(preview).getByText("−2")).toHaveClass("text-danger");
+    expect(within(dialog).getByRole("button", { name: "Yes, set to the count" })).toBeDisabled();
+    await user.click(within(dialog).getByRole("button", { name: "Import good rows only" }));
+
+    expect(
+      await within(dialog).findByText("2 movements written to Ahmedabad depot."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("1 row skipped; those products keep their stock."),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "See them in the ledger" }));
+    const ledger = await screen.findByRole("list", { name: "Stock movements" });
+    expect(within(ledger).getAllByText("Imported from count.csv").length).toBe(2);
+  });
+
+  it("sends a stock import back to checking when the stock moved since", async () => {
+    reset("dispatch_manager");
+    const user = show();
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Import from Excel" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import stock from Excel" });
+    await user.upload(within(dialog).getByTestId("import-file-input"), countSheet());
+    await user.click(within(dialog).getByRole("button", { name: "Upload" }));
+    await within(dialog).findByRole("list", { name: "Columns in your file" });
+    await user.click(within(dialog).getByRole("radio", { name: /Add to stock/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Check the rows" }));
+    expect(
+      await within(dialog).findByText("Add 3 receipts to Ahmedabad depot?"),
+    ).toBeInTheDocument();
+
+    const moved = mockDb.stockMovements[0];
+    if (moved === undefined) throw new Error("No stock seeded");
+    mockDb.stockMovements.unshift({
+      ...moved,
+      id: "moved-since-the-check",
+      warehouse: { id: AHMEDABAD, code: "AHD-1", name: "Ahmedabad depot" },
+      product: { id: productCoded("PL-1001").id, code: "PL-1001", name: "PL-1001" },
+      qty: "1",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Import good rows only" }));
+    expect(
+      await within(dialog).findByText(
+        "The stock or the catalogue changed since the check. Check again.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Add to stock/ })).toBeChecked();
+    expect(within(dialog).getByRole("list", { name: "Columns in your file" })).toBeInTheDocument();
   });
 
   it("lists the ledger, and lets Admin keep the warehouses", async () => {

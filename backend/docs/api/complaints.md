@@ -502,7 +502,7 @@ raiser with the remark. With approve, optionally a new severity and an owner fro
 | `decision` | `approve` \| `return` | yes |  |
 | `remark` | string | yes | Shown to the raiser, a dealer included. |
 | `severity` | `low` \| `medium` \| `high` \| null |  | With approve only. |
-| `owner_user_id` | string \| null |  | With approve only, when the complaint has no owner. From GET /complaints/{id}/assignees. |
+| `owner_user_id` | string \| null |  | When the complaint has no owner (a website complaint), on approve or return. From GET /complaints/{id}/assignees. |
 | `internal_note` | string \| null |  | Staff only; never shown to a dealer. |
 
 **Responses**
@@ -831,6 +831,7 @@ The complaint's events, newest first. A dealer never sees who decided.
 | `remark` | string \| null | yes | Null for a dealer, always. |
 | `decided_at` | string \| null | yes |  |
 | `stalled` | boolean |  | True on the step waiting now when nobody of its own role can decide it (none covers the document, or the only one raised it). A higher manager decides it instead and sees it in their inbox. Show "No <role> to decide; with the next manager up" rather than "Waiting on <role>". Always false for a dealer. Default `False`. |
+| `waiting_on_person` | UserRef \| null |  | FS-099: the person the step waiting now waits on, when the document owner's named chain (Reports to) picks one. Show "Waiting on <name>". Null when decided, not yet reached, stalled, or when anyone holding the role may decide. Null for a dealer, always. |
 
 **`Attachment`**
 
@@ -898,7 +899,7 @@ The complaint's events, newest first. A dealer never sees who decided.
 | `decision` | `approve` \| `return` | yes |  |
 | `remark` | string | yes | Shown to the raiser, a dealer included. |
 | `severity` | `low` \| `medium` \| `high` \| null |  | With approve only. |
-| `owner_user_id` | string \| null |  | With approve only, when the complaint has no owner. From GET /complaints/{id}/assignees. |
+| `owner_user_id` | string \| null |  | When the complaint has no owner (a website complaint), on approve or return. From GET /complaints/{id}/assignees. |
 | `internal_note` | string \| null |  | Staff only; never shown to a dealer. |
 
 **`Complaint`**
@@ -941,6 +942,7 @@ The complaint's events, newest first. A dealer never sees who decided.
 | `reopen_reason` | string \| null |  | Why it was last reopened. Staff only. |
 | `response_escalated_at` | string \| null |  | When the missed response target was escalated (FS-028); null otherwise. Staff only. |
 | `resolution_escalated_at` | string \| null |  | When the missed resolution target was escalated (FS-028); null otherwise. Staff only. |
+| `checker` | UserRef \| null |  | FS-099: while submitted, the manager the check waits on when the owner's named chain (Reports to) picks one. Show "Check by <name>". Null otherwise, and for a dealer. |
 | `can` | Can | yes |  |
 | `created_at` | string | yes |  |
 | `updated_at` | string | yes |  |

@@ -45,7 +45,7 @@ A person's targets for the month, with who changed what and when.
 | `200` | - | Successful Response |
 | `401` | `ErrorResponse` | Not signed in. |
 | `403` | `ErrorResponse` | `not_your_team`, or no targets permission. |
-| `404` | `ErrorResponse` | No such person in your scope. |
+| `404` | `ErrorResponse` | No such person in your scope. `not_in_your_line`: `team_of` is not you or someone below you. |
 | `422` | `ErrorResponse` | `month_closed`, `user_inactive`, or a bad value. |
 
 ---
@@ -80,7 +80,7 @@ Set a person's targets for a month: someone below you in office and rank
 | `200` | - | Successful Response |
 | `401` | `ErrorResponse` | Not signed in. |
 | `403` | `ErrorResponse` | `not_your_team`, or no targets permission. |
-| `404` | `ErrorResponse` | No such person in your scope. |
+| `404` | `ErrorResponse` | No such person in your scope. `not_in_your_line`: `team_of` is not you or someone below you. |
 | `422` | `ErrorResponse` | `month_closed`, `user_inactive`, or a bad value. |
 
 ---
@@ -91,13 +91,20 @@ Set a person's targets for a month: someone below you in office and rank
 
 Target, achieved so far and percentage per metric, for you and everyone below
 you, with or without a target. `achieved` is null for a module you may not see.
+Narrow to one manager's chain with `team_of`, or to roles with `roles`. With
+`group_by=team`, one row per team under you (or under `team_of`): tap a row to open
+it by person with `team_of` set to its lead. `truncated` is true when more people
+matched than are counted.
 
 **Parameters**
 
 | Name | In | Type | Required | Notes |
 |---|---|---|---|---|
 | `month` | query | string | yes | YYYY-MM |
-| `user_id` | query | string \| null |  |  |
+| `user_id` | query | string \| null |  | One person. Not with team_of, roles or group_by=team. |
+| `team_of` | query | string \| null |  | FS-107: only this person and everyone below them on the org chart, among the people you may see. You, someone below you, or anyone with users.view at global scope; `404 not_in_your_line` otherwise. Staff only. |
+| `roles` | query | string \| null |  | FS-107: up to 10 role codes, comma-separated. Only people holding one of these roles now. With `group_by=team`, that role's figures split by team. Staff only. |
+| `group_by` | query | `person` \| `team` |  | `person`: a row per person (default). `team`: your own row, a row per direct report's team, and `others`. Rows can overlap; `totals` count each person once. Staff only. |
 
 **Responses**
 
@@ -106,7 +113,7 @@ you, with or without a target. `achieved` is null for a module you may not see.
 | `200` | - | Successful Response |
 | `401` | `ErrorResponse` | Not signed in. |
 | `403` | `ErrorResponse` | `not_your_team`, or no targets permission. |
-| `404` | `ErrorResponse` | No such person in your scope. |
+| `404` | `ErrorResponse` | No such person in your scope. `not_in_your_line`: `team_of` is not you or someone below you. |
 | `422` | `ErrorResponse` | `month_closed`, `user_inactive`, or a bad value. |
 
 ---

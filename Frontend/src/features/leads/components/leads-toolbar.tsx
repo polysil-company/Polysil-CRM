@@ -1,5 +1,6 @@
 "use client";
 
+import { Clock01Icon } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import type * as React from "react";
@@ -10,6 +11,7 @@ import { Notice } from "@/components/patterns/notice";
 import { SearchField } from "@/components/patterns/search-field";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { activeCampaignsQueryOptions } from "@/features/campaigns/api/campaigns.queries";
 import { exportLeads } from "@/features/leads/api/leads.api";
@@ -23,6 +25,7 @@ import {
 import { lookupListQueryOptions } from "@/features/lookups/api/lookups.queries";
 import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
 import { createLogger } from "@/lib/logger";
+import { cn } from "@/lib/utils";
 
 import { LeadAreaFilter } from "./lead-area-filter";
 import { NewLeadDialog } from "./new-lead-dialog";
@@ -133,6 +136,25 @@ export function LeadsToolbar(): React.JSX.Element {
                 setFilters({ type });
               }}
             />
+            {/* LEAD-021 · Leads whose win waits for the partner to confirm (FS-105). */}
+            {deletedView ? null : (
+              <button
+                type="button"
+                aria-pressed={params.winPending === true}
+                className={cn(
+                  "inline-flex h-control-sm press-scale items-center gap-1.5 rounded-full border px-3 text-sm font-medium whitespace-nowrap",
+                  params.winPending === true
+                    ? "border-border-strong bg-accent text-foreground"
+                    : "border-dashed border-border-strong text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+                onClick={() => {
+                  setFilters({ winPending: params.winPending !== true });
+                }}
+              >
+                <Icon icon={Clock01Icon} size="sm" />
+                Awaiting the partner
+              </button>
+            )}
             {staff ? (
               <SingleFilterPill
                 label="Campaign"

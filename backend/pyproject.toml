@@ -27,6 +27,9 @@ dependencies = [
     "boto3>=1.35",
     # FS-009: the PIMS sheet is built by the API (review B-1)
     "openpyxl>=3.1",
+    # FS-097: the size and orientation of a website picture, read from its header.
+    # Already installed for WeasyPrint; named here because the domain imports it
+    "pillow>=10.1",  # Image.has_transparency_data (FS-100)
 ]
 
 [project.optional-dependencies]
@@ -105,4 +108,9 @@ markers = [
     "rls: asserts a row-level security property, including the negative cases",
     "concurrency: needs two genuinely simultaneous connections",
 ]
-filterwarnings = ["error::DeprecationWarning"]
+filterwarnings = [
+    "error::DeprecationWarning",
+    # FastAPI 0.165 imports opentelemetry._logs, deprecated in opentelemetry 1.46;
+    # theirs to fix, and it broke every test's import (later entries win)
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]

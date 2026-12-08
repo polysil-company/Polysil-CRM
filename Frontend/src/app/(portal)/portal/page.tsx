@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import type * as React from "react";
 
-import { PortalHome } from "@/features/portal/components/portal-home";
+import { MemberHome } from "@/features/website/components/member-home";
 
-export const metadata: Metadata = { title: "Your record" };
+export const metadata: Metadata = { title: "My page" };
 
-/** FARM-001 · A farmer's own enquiries, quotations, orders and complaints. */
+/** FARM-001, SITE-004 · The farmer's own page: welcome, actions, their record, the website. */
 export default function PortalPage(): React.JSX.Element {
-  return <PortalHome />;
+  return <MemberHome />;
 }

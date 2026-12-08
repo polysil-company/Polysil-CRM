@@ -232,8 +232,9 @@ async def test_a_returned_order_holds_its_quotation_and_a_deleted_draft_frees_it
     lead = q["lead"]["id"]
     order = await endpoints._submit(client, ho, (await endpoints._create(
         client, ho, {"quotation_ids": [q["id"]]}))["id"])
+    _, dm_step = await endpoints._until(client, shop, order)
     hm = await endpoints._as(client, shop, "district_manager")
-    r = await endpoints._decide(client, hm, order["approval"]["steps"][0]["id"], "reject", "Rate too low")
+    r = await endpoints._decide(client, hm, dm_step["id"], "reject", "Rate too low")
     assert r.status_code == 200, r.text
     assert await _orderable(client, ho, lead) == set(), "a returned order still holds it"
     r = await client.post(f"{V1}/orders/{order['id']}/cancel", json={"remark": "Start again"},

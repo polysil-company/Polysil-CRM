@@ -1,6 +1,7 @@
 "use client";
 
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -20,17 +21,19 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRecordPartnerMovement } from "@/features/partner-stock/api/partner-stock.mutations";
+import { partnerOnHandQueryOptions } from "@/features/partner-stock/api/partner-stock.queries";
 import {
   PARTNER_RECORDABLE_KINDS,
   type PartnerRecordableKind,
 } from "@/features/partner-stock/api/partner-stock.schemas";
 import { PARTNER_RECORDABLE_LABELS } from "@/features/partner-stock/lib/partner-stock-labels";
 import { ProductSearchPicker } from "@/features/schemes/components/record-pickers";
+import { quantityText } from "@/features/stock/lib/stock-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCloseAfterSuccess } from "@/hooks/use-close-after-success";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
-import { isApiError, readFieldErrors } from "@/lib/api/errors";
+import { isApiError, readRefusalFields } from "@/lib/api/errors";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({
@@ -57,12 +60,30 @@ function lineProblem(line: Line, kind: PartnerRecordableKind): string | null {
   return null;
 }
 
+/**
+ * What the partner holds of a product now, beside its line. Stock from dispatches since the
+ * release is already counted, so an opening balance types only the difference (BE-046).
+ */
+function OnHand({ productId }: { productId: string }): React.JSX.Element | null {
+  const onHand = useQuery(partnerOnHandQueryOptions(productId));
+  if (onHand.isPending) {
+    return <span className="text-xs text-subtle-foreground">Checking what you hold…</span>;
+  }
+  if (onHand.isError) return null;
+  const row = onHand.data;
+  return (
+    <span className="text-xs text-muted-foreground">
+      {row === null ? "You hold none yet." : `You hold ${quantityText(row.onHand, row.uom)}.`}
+    </span>
+  );
+}
+
 /** The backend's refusals, in words. */
 function refusalText(error: unknown): string {
   if (isApiError(error)) {
     if (error.code === "negative_stock") return "That is more than you hold of a product.";
     if (error.code === "product_inactive")
-      return "A product is switched off. Remove it and try again.";
+      return "A product is switched off, so stock can't go in. Remove it, or record a minus.";
   }
   return toUserFacingError(error).title;
 }
@@ -111,14 +132,18 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
       closeSoon();
     },
     onError: (error) => {
-      const fields = readFieldErrors(error) ?? {};
+      // A refusal is stored against its key (BE-046): the next try, say once a dispatch has
+      // arrived, must go with a new one or it replays the same 409.
+      if (isApiError(error) && error.status === 409) idempotency.reset();
+      const fields = readRefusalFields(error) ?? {};
       const byLine: Record<number, string> = {};
       for (const [path, reason] of Object.entries(fields)) {
-        const match = /^lines\.(\d+)\.qty$/.exec(path);
+        const match = /^lines\.(\d+)\.(qty|product_id)$/.exec(path);
         if (match?.[1] !== undefined) byLine[Number(match[1])] = reason;
       }
       if (Object.keys(byLine).length > 0) {
         setServerLines(byLine);
+        if (isApiError(error) && error.status === 409) setRefusal(refusalText(error));
         return;
       }
       setRefusal(refusalText(error));
@@ -218,9 +243,12 @@ export function RecordPartnerMovementForm({ onClose }: { onClose: () => void }):
                     key={line.productId}
                     className="flex flex-col gap-1 py-2 sm:flex-row sm:items-start sm:justify-between"
                   >
-                    <label htmlFor={id} className="pt-2 text-sm text-foreground">
-                      {line.name}
-                    </label>
+                    <div className="flex flex-col pt-2">
+                      <label htmlFor={id} className="text-sm text-foreground">
+                        {line.name}
+                      </label>
+                      <OnHand productId={line.productId} />
+                    </div>
                     <div className="flex items-start gap-2">
                       <div className="flex flex-col gap-1">
                         <Input

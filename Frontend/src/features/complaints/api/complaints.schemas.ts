@@ -217,6 +217,11 @@ export const complaintWireSchema = z.object({
   resolution_escalated_at: isoDateTime.nullish(),
   submit_count: z.number().int().nonnegative(),
   owner: userRef.nullable(),
+  /**
+   * ADMN-010 · FS-099: who checks it while it is submitted, when the owner's named chain
+   * (Reports to) picks one. Null otherwise. `can.check` still says whether you may.
+   */
+  checker: userRef.nullish(),
   owner_org_unit: ref,
   raised_by: userRef.nullable(),
   remedy: remedyWireSchema.nullish(),
@@ -320,6 +325,7 @@ export const complaintSchema = complaintWireSchema.transform((wire) => ({
         },
   submitCount: wire.submit_count,
   owner: wire.owner,
+  checker: wire.checker ?? null,
   ownerOrgUnit: wire.owner_org_unit,
   raisedBy: wire.raised_by,
   remedy:

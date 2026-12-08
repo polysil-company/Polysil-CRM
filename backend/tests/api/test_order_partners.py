@@ -89,9 +89,10 @@ async def test_a_dealer_reads_that_its_order_was_returned_but_not_why_or_by_whom
         await owner.close()
     order = await endpoints._submit(client, ho, (await endpoints._create(
         client, ho, {"quotation_ids": [q["id"]]}))["id"])
+    _, dm_step = await endpoints._until(client, shop, order)   # FS-094: Accounts first
     hm = await endpoints._as(client, shop, "district_manager")
     remark = "Dealer owes 2 lakh from March"
-    r = await endpoints._decide(client, hm, order["approval"]["steps"][0]["id"], "reject", remark)
+    r = await endpoints._decide(client, hm, dm_step["id"], "reject", remark)
     assert r.status_code == 200 and r.json()["data"]["last_rejection"]["remark"] == remark, r.text
 
     s, dealer = await _as_dealer(sessions, shop)
@@ -108,7 +109,7 @@ async def test_a_dealer_reads_that_its_order_was_returned_but_not_why_or_by_whom
     assert seen.approval is not None
     for step in seen.approval.steps:
         assert step.by is None and step.remark is None, step
-    assert seen.approval.steps[0].decision == "reject"
+    assert [st.decision for st in seen.approval.steps] == ["approve", "reject", None]
     for where, evs in (("order", events), ("lead", on_lead)):
         kinds = {e.kind for e in evs}
         assert {"approval.decided", "order.returned"} <= kinds, (where, kinds)

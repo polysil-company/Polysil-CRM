@@ -113,8 +113,13 @@ describe("[CHNL-007] The printed sheets on the screens (FS-071)", () => {
         ),
       ),
     );
-    await user.click(screen.getByRole("button", { name: /Download PDF|Downloaded/ }));
-    expect(await screen.findByText("The PDF maker is busy")).toBeInTheDocument();
+    // saveFile runs as the button leaves "Preparing…": wait for it rather than read it at once.
+    await user.click(
+      await screen.findByRole("button", { name: /Download PDF|Downloaded/ }, { timeout: 3000 }),
+    );
+    expect(
+      await screen.findByText("The PDF maker is busy", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
   });
 
   it("offers a blank form for each type from the list", async () => {

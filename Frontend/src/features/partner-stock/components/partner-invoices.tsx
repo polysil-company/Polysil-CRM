@@ -40,6 +40,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCloseAfterSuccess } from "@/hooks/use-close-after-success";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
+import { isApiError } from "@/lib/api/errors";
 import { formatCalendarDay, formatIndianPhone, formatInr } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 
@@ -333,6 +334,8 @@ function VoidInvoiceForm({
       closeSoon();
     },
     onError: (error) => {
+      // BE-046: the server keeps a refusal against its key, so a retry needs a new one.
+      if (isApiError(error) && error.status === 409) idempotency.reset();
       setRefusal(toUserFacingError(error).title);
     },
   });

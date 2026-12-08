@@ -147,8 +147,29 @@ class DealerApplicationStarted(BaseModel):
     id: str | None = Field(description="Null when none was started; see `not_started`.")
     apply_url: str | None = Field(description="The link to send the applicant. Shown only here.")
     not_started: str | None = Field(
-        description="mobile_in_use, application_open or mobile_invalid: why winning started "
+        description="mobile_in_use, application_open, mobile_invalid or staff_only "
+                    "(a partner won it; staff start the application): why winning started "
                     "no application.")
+
+
+class WinRequest(BaseModel):
+    """FS-105: a staff win on a partner's lead, waiting for the partner."""
+    requested_at: str = Field(description="Send it back exactly as received, as a string, "
+                                          "in the confirmation. Do not parse and re-format it.")
+    requested_by: UserRef | None = Field(description="Who asked. Null for a partner reader.")
+    via: Literal["stage_change", "quotation", "subsidy_application"] = Field(
+        description="stage_change: the Won button; quotation: an accepted quotation; "
+                    "subsidy_application: a subsidy file was started.")
+
+
+class WinConfirmation(BaseModel):
+    """The partner's answer to a win request (FS-105)."""
+    decision: Literal["confirm", "decline"] = Field(
+        description="confirm: the lead is won. decline: not won; the request is cleared.")
+    requested_at: str = Field(description="The request's `requested_at`, exactly as read. "
+                                          "409 win_request_changed when it no longer matches.")
+    remark: str | None = Field(default=None, max_length=500,
+                               description="Why it is not won. Required on decline.")
 
 
 class Lead(BaseModel):
@@ -190,6 +211,12 @@ class Lead(BaseModel):
         default=None, description="Its name. Null for a dealer, who does not read campaigns.")
     customer_id: str | None = Field(
         default=None, description="The customer (FS-041), set when the lead reached qualified.")
+    win_request: WinRequest | None = Field(
+        default=None, description="FS-105: set while a staff win waits for the partner to "
+                                  "confirm. The stage has not changed. Null otherwise.")
+    win_pending: bool = Field(default=False,
+                              description="True while `win_request` is set: for the list's "
+                                          "\"Awaiting the partner\" marker.")
     dealer_application: DealerApplicationStarted | None = Field(
         default=None, description="Only on the response that wins a dealership lead (FS-053): "
                                   "the dealer application it started and its link, shown once, "

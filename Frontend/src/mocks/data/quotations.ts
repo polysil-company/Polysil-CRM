@@ -90,10 +90,12 @@ export function mockLine(
   priceVersion = 0,
   /** QUOT-015 · A slab picked over the product's HSN slab; null follows the HSN. */
   chosenSlab: number | null = null,
+  /** QUOT-018 · A chosen list's rate for the product, in paise; null resolves as usual. */
+  chosenList: { readonly id: string; readonly rate: number } | null = null,
 ): QuotationLineWire {
   const slab = chosenSlab ?? product.slab;
   // A later price version moves the rate 5% a step, as a newly published list would.
-  const rate = Math.round(product.rate * (1 + 0.05 * priceVersion));
+  const rate = chosenList?.rate ?? Math.round(product.rate * (1 + 0.05 * priceVersion));
   const gross = Math.round(rate * qty);
   const d1 = percentOf(gross, discounts[0]);
   const after1 = gross - d1;
@@ -133,7 +135,7 @@ export function mockLine(
     sgst: paise(sgst),
     igst: "0.00",
     total: paise(taxable + cgst + sgst),
-    price_list_id: PRICE_LIST.id,
+    price_list_id: chosenList?.id ?? PRICE_LIST.id,
     price_list_item_id: priceListItemId(product, priceVersion),
     gst_rate_id: mockUuid(MOCK_ID_SPACE.quotation, 300 + product.slab),
     provisional_fields: provisional ? ["rate"] : [],

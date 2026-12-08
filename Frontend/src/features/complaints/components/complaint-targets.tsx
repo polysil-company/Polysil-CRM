@@ -69,14 +69,29 @@ const HOURS_MAX = 8760;
 /** The Select's value for a target that covers every complaint type. */
 const ALL_TYPES = "all";
 
-/** "4 working hours", "27 working hours (3 days)". */
-function describeHours(hours: number, businessOnly: boolean): string {
-  const unit = businessOnly ? "working hours" : "hours";
-  const perDay = businessOnly ? WORKING_HOURS_PER_DAY : 24;
-  const days = hours / perDay;
-  const word = hours === 1 ? unit.replace(/s$/, "") : unit;
-  if (hours < perDay || !Number.isInteger(days)) return `${String(hours)} ${word}`;
-  return `${String(hours)} ${word} (${String(days)} ${days === 1 ? "day" : "days"})`;
+/** Hours in one day of a target: a working day, or a whole day round the clock. */
+function hoursPerDay(businessOnly: boolean): number {
+  return businessOnly ? WORKING_HOURS_PER_DAY : 24;
+}
+
+/**
+ * CMPL-008 · Targets are set and read in days (the client, 3 Dec); the backend keeps hours, so
+ * a day is nine working hours, or 24 round the clock. "3 working days", "1 day". A target set
+ * in hours before that, which isn't whole days, still reads in hours: "4 working hours".
+ */
+function describeTarget(hours: number, businessOnly: boolean): string {
+  const days = hours / hoursPerDay(businessOnly);
+  if (Number.isInteger(days) && days >= 1) {
+    const unit = days === 1 ? "day" : "days";
+    return `${String(days)} ${businessOnly ? `working ${unit}` : unit}`;
+  }
+  const unit = hours === 1 ? "hour" : "hours";
+  return `${String(hours)} ${businessOnly ? `working ${unit}` : unit}`;
+}
+
+/** The days a target in force fills the form with: whole days, at least one. */
+function daysOf(hours: number, businessOnly: boolean): string {
+  return String(Math.max(1, Math.round(hours / hoursPerDay(businessOnly))));
 }
 
 type Phase = "now" | "later" | "past";
@@ -106,7 +121,7 @@ export function ComplaintTargets(): React.JSX.Element {
   return (
     <div className="flex flex-col gap-4">
       <p className="max-w-prose text-sm text-muted-foreground">
-        Targets count working hours, Monday to Saturday, 09:30 to 18:30, unless a target says
+        Targets count working days, Monday to Saturday, 09:30 to 18:30, unless a target says
         otherwise. A complaint keeps the target in force when it was first submitted.
       </p>
       <QueryView
@@ -254,11 +269,11 @@ function SeverityCard({
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
                     <dt className="text-muted-foreground">First response</dt>
                     <dd className="text-foreground">
-                      {describeHours(row.responseHours, row.businessHoursOnly)}
+                      {describeTarget(row.responseHours, row.businessHoursOnly)}
                     </dd>
                     <dt className="text-muted-foreground">Resolution</dt>
                     <dd className="text-foreground">
-                      {describeHours(row.resolutionHours, row.businessHoursOnly)}
+                      {describeTarget(row.resolutionHours, row.businessHoursOnly)}
                     </dd>
                   </dl>
                   <p className="text-xs text-subtle-foreground">
@@ -293,26 +308,25 @@ function SeverityCard({
 
 interface TargetForm {
   typeId: string;
-  responseHours: string;
-  resolutionHours: string;
+  responseDays: string;
+  resolutionDays: string;
   businessHoursOnly: boolean;
   effectiveFrom: string;
 }
 
-const hoursField = (what: string): z.ZodString =>
+const daysField = (what: string): z.ZodString =>
   z
     .string()
     .trim()
-    .regex(/^\d+$/, `Enter the ${what} in whole hours.`)
-    .refine((value) => Number(value) >= 1, `The ${what} is at least 1 hour.`)
-    .refine((value) => Number(value) <= HOURS_MAX, "No more than a year of hours.");
+    .regex(/^\d+$/, `Enter the ${what} in whole days.`)
+    .refine((value) => Number(value) >= 1, `The ${what} is at least 1 day.`);
 
 function targetSchema(today: string): z.ZodType<TargetForm, TargetForm> {
   return z
     .object({
       typeId: z.string(),
-      responseHours: hoursField("first response"),
-      resolutionHours: hoursField("resolution"),
+      responseDays: daysField("first response"),
+      resolutionDays: daysField("resolution"),
       businessHoursOnly: z.boolean(),
       effectiveFrom: z
         .string()
@@ -320,21 +334,35 @@ function targetSchema(today: string): z.ZodType<TargetForm, TargetForm> {
         .refine((value) => value >= today, "It can't start in the past."),
     })
     .superRefine((values, ctx) => {
-      const response = Number(values.responseHours);
-      const resolution = Number(values.resolutionHours);
+      const response = Number(values.responseDays);
+      const resolution = Number(values.resolutionDays);
       if (Number.isFinite(response) && Number.isFinite(resolution) && resolution < response) {
         ctx.addIssue({
           code: "custom",
-          path: ["resolutionHours"],
+          path: ["resolutionDays"],
           message: "Resolution can't be quicker than the first response.",
         });
+      }
+      // The backend's ceiling is a year of hours, whichever way the days are counted.
+      const perDay = hoursPerDay(values.businessHoursOnly);
+      for (const [path, days] of [
+        ["responseDays", response],
+        ["resolutionDays", resolution],
+      ] as const) {
+        if (Number.isFinite(days) && days * perDay > HOURS_MAX) {
+          ctx.addIssue({
+            code: "custom",
+            path: [path],
+            message: `At most ${String(Math.floor(HOURS_MAX / perDay))} days.`,
+          });
+        }
       }
     });
 }
 
 const SERVER_FIELDS = {
-  response_hours: "responseHours",
-  resolution_hours: "resolutionHours",
+  response_hours: "responseDays",
+  resolution_hours: "resolutionDays",
   effective_from: "effectiveFrom",
 } as const satisfies Readonly<Record<string, keyof TargetForm>>;
 
@@ -358,8 +386,10 @@ function TargetForm({
     resolver: zodResolver(targetSchema(today)),
     defaultValues: {
       typeId: ALL_TYPES,
-      responseHours: current === null ? "" : String(current.responseHours),
-      resolutionHours: current === null ? "" : String(current.resolutionHours),
+      responseDays:
+        current === null ? "" : daysOf(current.responseHours, current.businessHoursOnly),
+      resolutionDays:
+        current === null ? "" : daysOf(current.resolutionHours, current.businessHoursOnly),
       businessHoursOnly: current?.businessHoursOnly ?? true,
       effectiveFrom: today,
     },
@@ -373,8 +403,9 @@ function TargetForm({
       const body = {
         severity,
         complaint_type_id: values.typeId === ALL_TYPES ? null : values.typeId,
-        response_hours: Number(values.responseHours),
-        resolution_hours: Number(values.resolutionHours),
+        // Days to the backend's hours: nine a working day, 24 round the clock.
+        response_hours: Number(values.responseDays) * hoursPerDay(values.businessHoursOnly),
+        resolution_hours: Number(values.resolutionDays) * hoursPerDay(values.businessHoursOnly),
         business_hours_only: values.businessHoursOnly,
         effective_from: values.effectiveFrom,
       };
@@ -466,31 +497,29 @@ function TargetForm({
             )}
           />
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field data-invalid={errors.responseHours ? true : undefined}>
-              <FieldLabel htmlFor="target-response">First response (hours)</FieldLabel>
+            <Field data-invalid={errors.responseDays ? true : undefined}>
+              <FieldLabel htmlFor="target-response">First response (days)</FieldLabel>
               <Input
                 id="target-response"
                 inputMode="numeric"
                 autoComplete="off"
-                aria-invalid={errors.responseHours ? true : undefined}
-                aria-describedby={errors.responseHours ? "target-response-error" : undefined}
-                {...form.register("responseHours")}
+                aria-invalid={errors.responseDays ? true : undefined}
+                aria-describedby={errors.responseDays ? "target-response-error" : undefined}
+                {...form.register("responseDays")}
               />
-              <FieldError id="target-response-error">{errors.responseHours?.message}</FieldError>
+              <FieldError id="target-response-error">{errors.responseDays?.message}</FieldError>
             </Field>
-            <Field data-invalid={errors.resolutionHours ? true : undefined}>
-              <FieldLabel htmlFor="target-resolution">Resolution (hours)</FieldLabel>
+            <Field data-invalid={errors.resolutionDays ? true : undefined}>
+              <FieldLabel htmlFor="target-resolution">Resolution (days)</FieldLabel>
               <Input
                 id="target-resolution"
                 inputMode="numeric"
                 autoComplete="off"
-                aria-invalid={errors.resolutionHours ? true : undefined}
-                aria-describedby={errors.resolutionHours ? "target-resolution-error" : undefined}
-                {...form.register("resolutionHours")}
+                aria-invalid={errors.resolutionDays ? true : undefined}
+                aria-describedby={errors.resolutionDays ? "target-resolution-error" : undefined}
+                {...form.register("resolutionDays")}
               />
-              <FieldError id="target-resolution-error">
-                {errors.resolutionHours?.message}
-              </FieldError>
+              <FieldError id="target-resolution-error">{errors.resolutionDays?.message}</FieldError>
             </Field>
           </div>
           <Controller
@@ -508,11 +537,10 @@ function TargetForm({
                 />
                 <div className="flex flex-col gap-0.5">
                   <Label htmlFor="target-business" className="text-sm">
-                    Count working hours only
+                    Count working days only
                   </Label>
                   <p id="target-business-hint" className="text-xs text-muted-foreground">
-                    Monday to Saturday, 09:30 to 18:30: nine hours a day. Untick to count round the
-                    clock.
+                    Monday to Saturday, 09:30 to 18:30. Untick to count every day, round the clock.
                   </p>
                 </div>
               </div>

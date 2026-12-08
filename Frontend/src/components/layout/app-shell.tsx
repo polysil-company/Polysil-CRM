@@ -50,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }): React.JSX
             <main
               id="main-content"
               tabIndex={-1}
-              className="min-h-0 flex-1 scrollbar-thin overflow-y-auto outline-none"
+              className="min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-y-none outline-none"
             >
               <RouteGuard>{children}</RouteGuard>
             </main>

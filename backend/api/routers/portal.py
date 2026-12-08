@@ -13,15 +13,25 @@ from api.idempotency import payload_digest, run_idempotent
 from api.schemas.auth import Envelope, ErrorResponse
 from api.schemas.portal import (
     PortalComplaint,
+    PortalComplaintCreate,
+    PortalComplaintRaised,
     PortalConsent,
     PortalEnquiry,
+    PortalEnquiryCreate,
+    PortalEnquiryMade,
+    PortalFeedbackCreate,
+    PortalFeedbackGiven,
+    PortalLookups,
     PortalMe,
     PortalOrder,
+    PortalProfile,
     PortalQuotation,
     PortalRating,
     PortalRatingCreate,
 )
+from api.schemas.website import MemberSite
 from api.services import portal as service
+from api.services import website
 
 router = APIRouter(prefix="/portal", tags=["portal"])
 
@@ -32,6 +42,14 @@ _ERRORS: dict[int | str, dict[str, Any]] = {
           "description": "`not_a_consumer`: staff and dealers use the main app. `portal_off`: "
                          "the portal is switched off."},
 }
+
+
+@router.get("/site", response_model=Envelope[MemberSite], responses=_ERRORS)
+async def site(db: DbSession, caller: CallerDep) -> Envelope[MemberSite]:
+    """The signed-in website (FS-097): the welcome line, the contact details and
+    every visible item by kind then position. For anyone signed in, staff and
+    dealers too; a farmer only while the portal is on (`403 portal_off`)."""
+    return Envelope(data=await website.member_site(db))
 
 
 @router.get("/me", response_model=Envelope[PortalMe], responses=_ERRORS)
@@ -117,3 +135,81 @@ async def rate(body: PortalRatingCreate, db: DbSession, caller: CallerDep, claim
         db, key=idem, user_id=claims.sub, route="POST /api/v1/portal/ratings",
         payload_hash=payload_digest(body.model_dump(mode="json")), work=work)
     return JSONResponse(outcome.body, status_code=outcome.status_code)
+
+
+# ── FS-096: the website's forms (BE-050, BE-051) ─────────────────────────────
+
+_FORM_ERRORS: dict[int | str, dict[str, Any]] = {
+    **_ERRORS,
+    400: {"model": ErrorResponse, "description": "No Idempotency-Key."},
+    409: {"model": ErrorResponse,
+          "description": "`profile_required`: send POST /portal/profile first. "
+                         "`profile_complete`: the profile was given already."},
+    422: {"model": ErrorResponse, "description": "A field; `order_not_yours`; `no_territory`."},
+    429: {"model": ErrorResponse, "description": "`too_many`: the day's limit for this form."},
+    503: {"model": ErrorResponse,
+          "description": "`no_checker`: nobody takes complaints for the farmer's area yet."},
+}
+
+
+async def _run(db: Any, claims: Any, idem: Any, route: str, body: Any, status: int,
+               work_fn: Any) -> Response:
+    async def work() -> tuple[int, dict[str, Any]]:
+        got = await work_fn()
+        code, out = got if isinstance(got, tuple) else (status, got)
+        return code, {"data": out.model_dump(mode="json")}
+    outcome = await run_idempotent(
+        db, key=idem, user_id=claims.sub, route=route,
+        payload_hash=payload_digest(body.model_dump(mode="json")), work=work)
+    return JSONResponse(outcome.body, status_code=outcome.status_code)
+
+
+@router.get("/lookups", response_model=Envelope[PortalLookups], responses=_ERRORS)
+async def lookups(db: DbSession, caller: CallerDep) -> Envelope[PortalLookups]:
+    """The lists for "Tell us about you" and a new request: states, irrigation
+    systems, inquiry types and crops. Districts and talukas below a state come from
+    `GET /public/territories?parent_id=`."""
+    return Envelope(data=await service.lookups(db, caller))
+
+
+@router.post("/profile", response_model=Envelope[PortalMe], responses=_FORM_ERRORS)
+async def profile(body: PortalProfile, db: DbSession, caller: CallerDep, claims: Claims,
+                  idem: IdemKey) -> Response:
+    """"Tell us about you" (FS-096): the name and place of a farmer who signed in
+    on the website for the first time. Completes the account and makes the lead
+    (source Website), which the farmer sees at once in GET /portal/enquiries. Once
+    only: `409 profile_complete` after."""
+    return await _run(db, claims, idem, "POST /api/v1/portal/profile", body, 200,
+                      lambda: service.complete_profile(db, caller, body))
+
+
+@router.post("/complaints", status_code=201, response_model=Envelope[PortalComplaintRaised],
+             responses=_FORM_ERRORS)
+async def raise_complaint(body: PortalComplaintCreate, db: DbSession, caller: CallerDep,
+                          claims: Claims, idem: IdemKey) -> Response:
+    """A complaint from the website (BE-051): about one of the farmer's own orders
+    (`order_no` from GET /portal/orders, not a dealer's order) or none. It is
+    submitted at once, with type Website; the team fills in the details."""
+    return await _run(db, claims, idem, "POST /api/v1/portal/complaints", body, 201,
+                      lambda: service.raise_complaint(db, caller, body))
+
+
+@router.post("/enquiries", status_code=201, response_model=Envelope[PortalEnquiryMade],
+             responses=_FORM_ERRORS)
+async def new_enquiry(body: PortalEnquiryCreate, db: DbSession, caller: CallerDep,
+                      claims: Claims, idem: IdemKey) -> Response:
+    """A new request (BE-051): a lead (source Website) with the chosen products in
+    its note. At most three leads a day, the profile's included: past that it answers
+    `200` with the latest (`created: false`)."""
+    return await _run(db, claims, idem, "POST /api/v1/portal/enquiries", body, 201,
+                      lambda: service.new_enquiry(db, caller, body))
+
+
+@router.post("/feedback", status_code=201, response_model=Envelope[PortalFeedbackGiven],
+             responses=_FORM_ERRORS)
+async def give_feedback(body: PortalFeedbackCreate, db: DbSession, caller: CallerDep,
+                        claims: Claims, idem: IdemKey) -> Response:
+    """Feedback (BE-051): 1 to 5 stars and a message, about Polysil in general. It
+    shows on the CRM's Ratings screen as General."""
+    return await _run(db, claims, idem, "POST /api/v1/portal/feedback", body, 201,
+                      lambda: service.feedback(db, caller, body))

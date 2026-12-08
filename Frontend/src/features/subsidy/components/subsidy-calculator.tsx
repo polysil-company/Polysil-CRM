@@ -290,6 +290,11 @@ export function SystemCalculator({
             </Button>
           </Notice>
         ) : null}
+        {/* SUBS-002 · The head unit (A) comes before the field unit (B), as the figures list
+            them (the client's ask, 3 Dec). */}
+        {system.hasHeadUnit ? (
+          <HeadUnitCard draft={draft} problems={problems} onChange={onDraftChange} />
+        ) : null}
         {blocks.map((crop, index) => (
           <CropBlockCard
             key={crop.key}
@@ -328,9 +333,6 @@ export function SystemCalculator({
             <Icon icon={Add01Icon} />
             Add a crop block
           </Button>
-        ) : null}
-        {system.hasHeadUnit ? (
-          <HeadUnitCard draft={draft} problems={problems} onChange={onDraftChange} />
         ) : null}
         <SchemeInputsCard
           draft={draft}

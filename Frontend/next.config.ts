@@ -15,7 +15,8 @@ const securityHeaders = [
 
 // TODO(OBS-002): add a Content-Security-Policy with a nonce once hosting is decided.
 // The theme init script in the root layout is inline and will need that nonce, and the map
-// (TRK-001) needs its tile host in img-src.
+// (TRK-001) needs its tile host in img-src, and marketing item pictures (MKT-007, FS-100) the
+// file store's (R2) host.
 
 /** Where the backend listens in local development (backend/infra/docker-compose.yml). */
 const DEFAULT_API_PROXY_TARGET = "http://127.0.0.1:8000";
@@ -46,8 +47,25 @@ function apiProxyTarget(): string {
   return raw.replace(/\/+$/, "");
 }
 
+/**
+ * SITE-001 · The website's media host (NEXT_PUBLIC_SITE_MEDIA_ORIGIN), the one remote origin the
+ * image optimiser may fetch from. Unset: no remote images are optimised.
+ */
+function siteMediaPatterns(): URL[] {
+  const raw = process.env.NEXT_PUBLIC_SITE_MEDIA_ORIGIN?.trim() ?? "";
+  if (raw === "" || !URL.canParse(raw)) return [];
+  return [new URL("/**", new URL(raw).origin)];
+}
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  images: {
+    remotePatterns: siteMediaPatterns(),
+    // FS-097 · A website picture's link is cached 50 minutes; Next's default keeps a resized copy
+    // 4 hours, so a hidden picture would stay that long. The optimiser follows the media link's
+    // redirect to storage, checking only the first address against `remotePatterns`.
+    minimumCacheTTL: 3000,
+  },
   typedRoutes: true,
   poweredByHeader: false,
   headers() {
