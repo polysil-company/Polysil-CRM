@@ -62,6 +62,16 @@ const apiBaseUrlSchema = z
   })
   .transform((value) => value.replace(/\/+$/, ""));
 
+/**
+ * SITE-001 · Where the website's uploaded pictures are served from (BE-049), e.g.
+ * `https://media.polysil.in`. Pictures from there go through Next.js's image optimiser (AVIF and
+ * WebP at the right width for each phone); next.config.ts allows the same origin. Unset: pictures
+ * are shown as uploaded.
+ */
+const siteMediaOriginSchema = z
+  .url({ protocol: /^https?$/ })
+  .transform((value) => new URL(value).origin);
+
 export const clientEnvSchema = z
   .object({
     NEXT_PUBLIC_APP_ENV: z.preprocess(emptyToUndefined, z.enum(APP_ENVS).default("development")),
@@ -69,6 +79,7 @@ export const clientEnvSchema = z
     NEXT_PUBLIC_API_MOCKING: z.preprocess(emptyToUndefined, z.enum(API_MOCKING_MODES).optional()),
     NEXT_PUBLIC_RELEASE: z.preprocess(emptyToUndefined, z.string().default("local")),
     NEXT_PUBLIC_NAV_ONLY: z.preprocess(emptyToUndefined, navOnlySchema.optional()),
+    NEXT_PUBLIC_SITE_MEDIA_ORIGIN: z.preprocess(emptyToUndefined, siteMediaOriginSchema.optional()),
   })
   .superRefine((env, ctx) => {
     const isDeployed =
@@ -107,6 +118,7 @@ export const clientEnvSchema = z
         env.NEXT_PUBLIC_NAV_ONLY === undefined || env.NEXT_PUBLIC_NAV_ONLY.length === 0
           ? null
           : env.NEXT_PUBLIC_NAV_ONLY,
+      siteMediaOrigin: env.NEXT_PUBLIC_SITE_MEDIA_ORIGIN ?? null,
     };
   });
 
@@ -127,4 +139,5 @@ export const clientEnv: ClientEnv = parseClientEnv({
   NEXT_PUBLIC_API_MOCKING: process.env.NEXT_PUBLIC_API_MOCKING,
   NEXT_PUBLIC_RELEASE: process.env.NEXT_PUBLIC_RELEASE,
   NEXT_PUBLIC_NAV_ONLY: process.env.NEXT_PUBLIC_NAV_ONLY,
+  NEXT_PUBLIC_SITE_MEDIA_ORIGIN: process.env.NEXT_PUBLIC_SITE_MEDIA_ORIGIN,
 });

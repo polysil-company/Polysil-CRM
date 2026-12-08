@@ -21,7 +21,11 @@ export const meResponseSchema = z
   .object({
     data: z.object({
       id: z.string().min(1),
-      full_name: z.string().min(1),
+      /**
+       * SITE-003 · Empty for a farmer who signed in on the website and hasn't given a name yet
+       * (BE-050): the gate still opens, and the website asks for it.
+       */
+      full_name: z.string(),
       user_type: z.enum(["staff", "partner_user", "consumer"]),
       role: z.object({ code: z.string().min(1), name: z.string().min(1) }).nullish(),
       /** Staff only. Never set together with `partner`. */
@@ -44,7 +48,7 @@ export const meResponseSchema = z
     }),
   })
   .transform(({ data }) => ({
-    user: { id: data.id, name: data.full_name },
+    user: { id: data.id, name: data.full_name.trim() },
     userType: data.user_type,
     role: data.role ?? null,
     orgUnit: data.org_unit ?? null,

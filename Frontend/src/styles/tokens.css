@@ -409,6 +409,9 @@
   --text-4xl: 3rem; /* 48px — public site hero */
   --text-4xl--line-height: 3.25rem;
   --text-4xl--letter-spacing: -0.03em;
+  --text-5xl: 4rem; /* 64px — the website's hero headline on wide screens (SITE-001) */
+  --text-5xl--line-height: 4.125rem;
+  --text-5xl--letter-spacing: -0.035em;
 
   /* Three weights only. Hierarchy comes from size and colour, not boldness. */
   --font-weight-normal: 400;
@@ -458,6 +461,10 @@
   --font-sans:
     var(--font-geist-sans), ui-sans-serif, system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", Consolas, monospace;
+  /* SITE-001 · The website's headings (Archivo, set by the website's layouts). Elsewhere the
+     variable is unset and the UI face stands in. */
+  --font-display:
+    var(--font-archivo), var(--font-geist-sans), ui-sans-serif, system-ui, "Segoe UI", sans-serif;
 
   --radius-xs: calc(var(--radius) * 0.4); /* 4px  — checkbox, kbd */
   --radius-sm: calc(var(--radius) * 0.6); /* 6px  — badges, tags, tooltips */

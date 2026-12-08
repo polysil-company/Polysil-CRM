@@ -268,6 +268,24 @@ No connector, no ETL, no field mappings, no conflict-resolution rules.
 
 ---
 
+## ADR-022 - The public website lives in this app, edited from the CRM
+
+**Status:** ACCEPTED - 2026-12-04
+
+**Context.** The client's sheet *Customer relationship app flow* (4 Dec 2026) asks for a public website that reuses the CRM's look, with company, product, team, gallery, download and contact content the admin can add, edit and delete, and farmers who sign in with their mobile to raise complaints and requests. The client added that everything in the sheet is visible only after sign-in.
+
+**Decision.**
+1. The website is two route groups in the frontend: `(site)` for the public front page at `/`, and `(portal)/portal/*` for the signed-in pages. It uses the CRM's tokens, components, API client, logger and mocks. Archivo is its display face, loaded only by its layouts.
+2. Content is a fixed set of sections (vision, mission, core values, milestones, brand story, certifications, team groups and members, products, services, gallery, CSR, downloads, socials). Each is a list of items with fields defined once in `src/features/website/lib/site-sections.ts`. The admin form, the website and the mock all read that file, and each section has one picture shape (3:4, 4:3, A4 and so on) that the admin is told to upload.
+3. Only the front page is public and indexed. It renders on the server from `GET /public/site`, with metadata, JSON-LD, robots and sitemap.
+4. Farmers sign in with the existing mobile code, with `purpose: website`, so any number can sign in and a new one becomes a lead (BE-050).
+
+**Alternatives.** A separate site or a headless CMS: rejected, because they mean two deployments, two design systems and a second login for the admin. A free-form page builder: rejected, because the sheet lists fixed sections and fixed shapes keep the site tidy whatever is uploaded. Content in code (the earlier plan in `docs/PendingFeatures.md` §3): rejected, because the client asked to edit everything themselves.
+
+**Consequences.** `/` is no longer a redirect to the CRM: staff reach it from the footer's **Staff and dealer sign-in**, `/sign-in`, or bookmarks. The backend owns the content API, uploads and the website sign-in (BE-049…051). A new kind of section is a change in `site-sections.ts`, the schema and the backend, not something the admin can add.
+
+---
+
 ## Decisions still needed (not yet ADRs — see [Open-Questions.md](Docs/Open-Questions.md))
 
 | # | Decision | Blocked on |

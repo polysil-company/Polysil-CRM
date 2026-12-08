@@ -18,6 +18,7 @@ import {
   type MobileNumberFormInput,
   type MobileNumberFormValues,
   type OtpChallengeResponse,
+  type OtpPurpose,
 } from "@/features/auth/api/auth.schemas";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useSecondsUntil } from "@/hooks/use-seconds-until";
@@ -54,6 +55,11 @@ function toChallenge(mobile: string, response: OtpChallengeResponse): Challenge 
 
 export interface MobileSignInProps {
   onSignedIn: (tokens: SessionTokens) => void;
+  /**
+   * SITE-002 · `website`: the public website's sign-in, open to any number (BE-050). The
+   * wording says a code is on its way rather than "if registered", because every number gets one.
+   */
+  purpose?: OtpPurpose;
 }
 
 /**
@@ -63,7 +69,7 @@ export interface MobileSignInProps {
  * the same way whether or not the number is registered, so step 2 never claims a
  * code was sent — only that one is on its way if the number is known.
  */
-export function MobileSignIn({ onSignedIn }: MobileSignInProps): React.JSX.Element {
+export function MobileSignIn({ onSignedIn, purpose }: MobileSignInProps): React.JSX.Element {
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [typedMobile, setTypedMobile] = useState("");
   const [changingNumber, setChangingNumber] = useState(false);
@@ -73,6 +79,7 @@ export function MobileSignIn({ onSignedIn }: MobileSignInProps): React.JSX.Eleme
       <MobileNumberStep
         defaultMobile={typedMobile}
         focusOnMount={changingNumber}
+        purpose={purpose}
         onCodeRequested={(typed, next) => {
           setTypedMobile(typed);
           setChallenge(next);
@@ -84,6 +91,7 @@ export function MobileSignIn({ onSignedIn }: MobileSignInProps): React.JSX.Eleme
   return (
     <OtpCodeStep
       challenge={challenge}
+      purpose={purpose}
       onChallengeRenewed={setChallenge}
       onChangeNumber={() => {
         setChangingNumber(true);
@@ -97,10 +105,12 @@ export function MobileSignIn({ onSignedIn }: MobileSignInProps): React.JSX.Eleme
 function MobileNumberStep({
   defaultMobile,
   focusOnMount,
+  purpose,
   onCodeRequested,
 }: {
   defaultMobile: string;
   focusOnMount: boolean;
+  purpose: OtpPurpose | undefined;
   onCodeRequested: (typedMobile: string, challenge: Challenge) => void;
 }): React.JSX.Element {
   const [formError, setFormError] = useState<unknown>(null);
@@ -120,7 +130,7 @@ function MobileNumberStep({
   const send = useAsyncAction({
     action: async ({ mobile }: MobileNumberFormValues) => ({
       mobile,
-      response: await requestOtp(mobile),
+      response: await requestOtp(mobile, purpose),
     }),
     logger: log,
     fn: "handleRequestOtp",
@@ -170,7 +180,9 @@ function MobileNumberStep({
         </InputGroup>
         {errors.mobile ? null : (
           <FieldDescription id="sign-in-mobile-help">
-            Use the number registered with Polysil.
+            {purpose === "website"
+              ? "We'll send a 6-digit code on WhatsApp. New to Polysil? You're registered as you sign in."
+              : "Use the number registered with Polysil."}
           </FieldDescription>
         )}
         <FieldError id="sign-in-mobile-error">{errors.mobile?.message}</FieldError>
@@ -195,11 +207,13 @@ function MobileNumberStep({
 
 function OtpCodeStep({
   challenge,
+  purpose,
   onChallengeRenewed,
   onChangeNumber,
   onSignedIn,
 }: {
   challenge: Challenge;
+  purpose: OtpPurpose | undefined;
   onChallengeRenewed: (challenge: Challenge) => void;
   onChangeNumber: () => void;
   onSignedIn: (tokens: SessionTokens) => void;
@@ -217,7 +231,12 @@ function OtpCodeStep({
   }, []);
 
   const verify = useAsyncAction({
-    action: (value: string) => verifyOtp({ mobile: challenge.mobile, code: value }),
+    action: (value: string) =>
+      verifyOtp(
+        purpose === undefined
+          ? { mobile: challenge.mobile, code: value }
+          : { mobile: challenge.mobile, code: value, purpose },
+      ),
     logger: log,
     fn: "handleVerifyOtp",
     dataId: "AUTH-001",
@@ -230,7 +249,7 @@ function OtpCodeStep({
   });
 
   const resend = useAsyncAction({
-    action: () => requestOtp(challenge.mobile),
+    action: () => requestOtp(challenge.mobile, purpose),
     logger: log,
     fn: "handleResendOtp",
     dataId: "AUTH-001",
@@ -264,13 +283,23 @@ function OtpCodeStep({
       }}
     >
       <div className="flex flex-col items-start gap-1">
-        <p className="text-sm text-muted-foreground">
-          If{" "}
-          <span className="font-medium whitespace-nowrap text-foreground tabular-nums">
-            {formatIndianPhone(`+${challenge.mobile}`)}
-          </span>{" "}
-          is registered with Polysil, a {OTP_LENGTH}-digit code is on its way on WhatsApp.
-        </p>
+        {purpose === "website" ? (
+          <p className="text-sm text-muted-foreground">
+            A {OTP_LENGTH}-digit code is on its way on WhatsApp to{" "}
+            <span className="font-medium whitespace-nowrap text-foreground tabular-nums">
+              {formatIndianPhone(`+${challenge.mobile}`)}
+            </span>
+            .
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            If{" "}
+            <span className="font-medium whitespace-nowrap text-foreground tabular-nums">
+              {formatIndianPhone(`+${challenge.mobile}`)}
+            </span>{" "}
+            is registered with Polysil, a {OTP_LENGTH}-digit code is on its way on WhatsApp.
+          </p>
+        )}
         <Button
           type="button"
           variant="link"

@@ -5,7 +5,6 @@ import type * as NextNavigation from "next/navigation";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FarmersToPortal } from "@/components/layout/farmers-to-portal";
-import { PortalShell } from "@/components/layout/portal-shell";
 import { Toaster } from "@/components/ui/sonner";
 import { getLeadStats } from "@/features/leads/api/leads.api";
 import {
@@ -18,6 +17,7 @@ import {
   patchPortalConsent,
 } from "@/features/portal/api/portal.api";
 import { patchSettings } from "@/features/settings/api/settings.api";
+import { MemberHome } from "@/features/website/components/member-home";
 import { registerAccessTokenProvider } from "@/lib/api/client";
 import { isApiError } from "@/lib/api/errors";
 import { buildApiUrl } from "@/lib/api/url";
@@ -235,21 +235,19 @@ describe("[FARM-001] PortalHome", () => {
   });
 });
 
-describe("[FARM-001] PortalShell and FarmersToPortal", () => {
+describe("[FARM-001] The website's own page and FarmersToPortal", () => {
   afterEach(reset);
 
-  it("points staff back to the main app", async () => {
+  it("shows staff the website as farmers see it, and points them back to the main app", async () => {
     reset();
     server.use(http.get(buildApiUrl("/auth/me"), () => HttpResponse.json(mockMeFor("admin"))));
-    renderWithProviders(
-      <PortalShell>
-        <p>The farmer&apos;s record</p>
-      </PortalShell>,
+    renderWithProviders(<MemberHome />);
+    expect(await screen.findByText(/this is the website as farmers see it/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to the main app" })).toHaveAttribute(
+      "href",
+      "/dashboard",
     );
-    expect(
-      await screen.findByRole("heading", { name: "This is the farmers' portal" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("The farmer's record")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your orders" })).not.toBeInTheDocument();
   });
 
   it("sends a farmer who lands in the main app to the portal", async () => {

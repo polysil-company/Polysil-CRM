@@ -414,9 +414,11 @@ LEAD-005…008, QUOT-001…012, APPR-001…002, TASK-001…008, SO-001…004, DI
   - The price list choice on quotations and orders (QUOT-018, FS-098).
   - The partner confirming a won lead (LEAD-021, FS-105).
   - Team targets: Team, Roles and By team (TGT-003, FS-107).
-  - Not built here: the website's sign-in and content (FS-096, FS-097), which belong to the public website's branch.
 
-A module built before its endpoints exist goes on `unbuiltHandlers` in `src/mocks/handlers/index.ts` until it is connected; today that is APP-017. The #280 items extend endpoints the backend already serves, so they aren't on it: against today's backend their new parts stay hidden.
+- **The public website** (SITE-001…013, 4 Dec; the client's sheet *Customer relationship app flow*): the front page at `/`, sign-in with any mobile (`purpose: website`), a newcomer's name and place, the signed-in pages under `/portal`, a farmer's complaint, request and feedback, and **Admin → Public website** with uploads, reorder and SEO. Built to the shape asked in BE-049 (content, `/website/*`, `/public/site`, `/portal/site`), BE-050 (sign-in for any number, `POST /portal/profile`) and BE-051 (`/portal/complaints`, `/portal/enquiries`, `/portal/feedback`). **Not served by the backend yet**, so its handlers are on `unbuiltHandlers` and `partial` mocking keeps them mocked. The sign-in itself goes to the real auth API, which signs in only known numbers until BE-050.
+  The backend shipped it as FS-096 and FS-097 in #280; on 8 Dec it was aligned to those handovers (PR #284). It stays on `unbuiltHandlers` until the dev API serves #280.
+
+A module built before its endpoints exist goes on `unbuiltHandlers` in `src/mocks/handlers/index.ts` until it is connected; today that is APP-017 and the website (SITE-001…012). The #280 items extend endpoints the backend already serves, so they aren't on it: against today's backend their new parts stay hidden.
 
 Picked up from the backend's finished asks: crops and land on a lead (BE-003: the new-lead form, the lead page and the list), win probability and weekly activity removed (BE-004), quotation numbers with links in a lead's history (BE-017), sorting on `GET /leads` (BE-001), the territory levels filter (BE-005), names on assignment events (BE-006), `awaiting_approval` on quotation list rows, and the `quotation_id` filter on `GET /orders` (BE-019); from #49, `request_remark` on approval rows and partner search by contact person; from #50, `GET /leads/areas` and the `territory_id` list filter. Nothing the backend marked done is left to pick up. Order events in a lead's history need the order's id and number from the backend (BE-020).
 
