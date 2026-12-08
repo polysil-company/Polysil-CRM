@@ -215,6 +215,12 @@ function ApprovalRow({
             <RelativeDate value={document.raisedAt} /> · waiting since{" "}
             <RelativeDate value={row.waitingSince} />
           </p>
+          {/* QUOT-018 · FS-098: the approver sees the list it was priced from. */}
+          {document.chosenPriceList === null ? null : (
+            <p className="text-xs text-muted-foreground">
+              Price list: {document.chosenPriceList.name}
+            </p>
+          )}
           {document.requestRemark === null ? null : (
             <blockquote className="mt-1 border-l-2 border-border-strong pl-3 text-sm text-pretty text-foreground">
               <span className="sr-only">Their reason: </span>

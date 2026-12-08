@@ -338,6 +338,10 @@ function OrderDetailView({ order }: { order: Order }): React.JSX.Element {
                 <DetailItem label="Prices as of">
                   {formatFullDate(order.priceEffectiveDate)}
                 </DetailItem>
+                {/* QUOT-018 · FS-098: the list chosen for every line. */}
+                {order.chosenPriceList === null ? null : (
+                  <DetailItem label="Price list">{order.chosenPriceList.name}</DetailItem>
+                )}
                 <DetailItem label="Submitted">
                   {order.submittedAt === null ? (
                     "Not yet"

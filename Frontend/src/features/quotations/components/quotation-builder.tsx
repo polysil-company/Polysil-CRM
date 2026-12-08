@@ -31,6 +31,10 @@ import {
   type QuotationHeaderForm,
   type TaxTreatment,
 } from "@/features/quotations/api/quotations.schemas";
+import {
+  PriceListPicker,
+  type PriceListPick,
+} from "@/features/quotations/components/price-list-picker";
 import { emptyLine, usePricedLines } from "@/features/quotations/hooks/use-priced-lines";
 import {
   chargesPresent,
@@ -192,9 +196,14 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
       : source.mode === "edit"
         ? source.quotation.taxTreatment
         : exportSettings.exportTreatment;
+  // QUOT-018 · The price list chosen for every line; null is Automatic (FS-098).
+  const savedPriceList = source.mode === "edit" ? source.quotation.chosenPriceList : null;
+  const [priceList, setPriceList] = useState<PriceListPick | null>(savedPriceList);
+  const [priceListSaveError, setPriceListSaveError] = useState<string | null>(null);
+  const priceListChanged = (priceList?.id ?? null) !== (savedPriceList?.id ?? null);
   const context = useMemo<PricingContext>(
-    () => ({ ...baseContext, salesType, taxTreatment }),
-    [baseContext, salesType, taxTreatment],
+    () => ({ ...baseContext, salesType, taxTreatment, chosenPriceListId: priceList?.id ?? null }),
+    [baseContext, salesType, taxTreatment, priceList],
   );
   const priced = usePricedLines(
     context,
@@ -237,13 +246,17 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
           terms,
           lines: saved,
           ...(charges === undefined ? {} : chargesPresent(charges)),
+          ...(priceList === null ? {} : { chosen_price_list_id: priceList.id }),
         };
         return create.mutateAsync({ body, idempotencyKey: idempotency.keyFor(body) });
       }
-      const headerChanged = JSON.stringify(values) !== JSON.stringify(initialHeader);
-      // A new sale type re-prices the lines, so they go too; so does a save with nothing changed.
+      const headerChanged =
+        priceListChanged || JSON.stringify(values) !== JSON.stringify(initialHeader);
+      // A new sale type or price list re-prices the lines, so they go too; so does a save with
+      // nothing changed.
       const sendLines =
         !headerChanged ||
+        priceListChanged ||
         values.salesType !== initialHeader.salesType ||
         JSON.stringify(priced.plan.request) !== openingLines;
       const headerBody = {
@@ -251,6 +264,8 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
         ...(values.salesType === "export" ? { export_country: values.exportCountry.trim() } : {}),
         party,
         terms,
+        // QUOT-018 · Omitted keeps the choice; null is Automatic.
+        ...(priceListChanged ? { chosen_price_list_id: priceList?.id ?? null } : {}),
         expected_status: "draft" as const,
       };
       const linesBody = {
@@ -291,6 +306,7 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
     const routed = routeSaveErrors(fields, priced.plan.keys);
     priced.setLineErrors(routed.lines);
     priced.setChargeSaveErrors(routed.charges);
+    setPriceListSaveError(routed.header.priceList ?? null);
     for (const [field, message] of Object.entries(routed.header)) {
       const name = HEADER_FIELD_NAMES.find((candidate) => candidate === field);
       if (name !== undefined) {
@@ -329,6 +345,10 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
         return;
       case "sales_type_unsupported":
         setFormError({ title: "That sales type isn't priced yet", description: error.message });
+        return;
+      // QUOT-018 · Only staff choose a price list; the select is hidden from partners.
+      case "price_list_staff_only":
+        setFormError({ title: "Only staff choose a price list", description: error.message });
         return;
       // SO-010 · the export's refusals
       case "export_country_required":
@@ -497,6 +517,25 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
                     </Field>
                   )}
                 />
+                <div className="sm:col-span-2">
+                  <PriceListPicker
+                    id="quote-price-list"
+                    params={{
+                      placeOfSupplyTerritoryId: baseContext.placeOfSupplyTerritoryId,
+                      partnerId: baseContext.partnerId,
+                      asOf: baseContext.asOf,
+                      salesType,
+                      sellerGstinId: null,
+                    }}
+                    saved={savedPriceList}
+                    value={priceList}
+                    onValueChange={(next) => {
+                      setPriceList(next);
+                      setPriceListSaveError(null);
+                    }}
+                    error={priceListSaveError ?? priced.priceListError}
+                  />
+                </div>
                 <TextField
                   id="quote-party-name"
                   label="Name"

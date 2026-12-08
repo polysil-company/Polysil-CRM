@@ -526,6 +526,11 @@ export const orderWireSchema = z.object({
   price_effective_date: isoDate,
   tax_date: isoDate.nullable(),
   is_provisional: z.boolean(),
+  /**
+   * QUOT-018 · The list the user chose; every line prices from it (FS-098). Null: Automatic, or a
+   * list the reader can't see.
+   */
+  chosen_price_list: z.object({ id: z.string().min(1), name: z.string() }).nullish(),
   lines: z.array(orderLineSchema),
   /** QUOT-015 · The freight, or null. */
   freight: freightWireSchema.nullish(),
@@ -619,6 +624,7 @@ export const orderSchema = orderWireSchema.transform((wire) => ({
   priceEffectiveDate: wire.price_effective_date,
   taxDate: wire.tax_date,
   isProvisional: wire.is_provisional,
+  chosenPriceList: wire.chosen_price_list ?? null,
   lines: wire.lines,
   freight: wire.freight ?? null,
   installation: wire.installation ?? null,
@@ -738,6 +744,8 @@ export interface CreateDirectOrder {
   readonly fittings?: FreightRequest;
   /** DISP-003 · "Order to"; null or left out means the default. Staff only (a dealer gets 422). */
   readonly warehouse_id?: string | null;
+  /** QUOT-018 · Staff only; omitted or null: Automatic (FS-098). */
+  readonly chosen_price_list_id?: string | null;
 }
 
 /** SO-005 · PUT /orders/{id}/lines — every line of a draft, priced as new. */
@@ -762,6 +770,8 @@ export interface PatchOrderRequest {
   readonly remarks?: string | null;
   /** DISP-003 · "Order to"; null means the default. Staff only. */
   readonly warehouse_id?: string | null;
+  /** QUOT-018 · Omit to keep; null for Automatic; an id to choose. Fixed on an order from quotations. */
+  readonly chosen_price_list_id?: string | null;
   readonly expected_status: "draft";
 }
 

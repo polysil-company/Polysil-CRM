@@ -65,6 +65,7 @@ import {
 } from "./export-sample";
 import { MOCK_CREATOR, newMockEvent } from "./lead-events";
 import { paymentsBlockFor } from "./payments";
+import { chosenListRef, chosenListRefusal, otherSaleTypeWarning } from "./price-list-choice";
 import {
   extraChargesInSchema,
   extraChargesRefusal,
@@ -73,6 +74,7 @@ import {
   gstChoiceRefusal,
   lineInSchema,
   priceLines,
+  pricingRefusal,
   pricedExtras,
   pricedFreight,
   rateChanges,
@@ -480,6 +482,8 @@ const createSchema = z.object({
   warehouse_id: z.string().min(1).nullish(),
   /** SO-010 · Required on an export, refused on any other type. */
   export_country: z.string().trim().max(100).nullish(),
+  /** QUOT-018 · Staff only; from quotations, omit it or send theirs. */
+  chosen_price_list_id: z.string().min(1).nullish(),
 });
 
 const linesSchema = z.object({
@@ -504,6 +508,8 @@ const patchSchema = z.object({
   warehouse_id: z.string().min(1).nullish(),
   /** SO-010 · Omit to keep; required on an export. */
   export_country: z.string().trim().max(100).nullish(),
+  /** QUOT-018 · Omit to keep; null for Automatic. Fixed on an order from quotations. */
+  chosen_price_list_id: z.string().min(1).nullish(),
   expected_status: expectedStatus,
 });
 
@@ -755,9 +761,18 @@ function createDirect(
   if (Object.keys(changed).length > 0) {
     return errorResponse(409, "rate_changed", "Prices or tax changed since the preview.", changed);
   }
-  const domestic = priceLines(body.lines);
+  // QUOT-018 · staff may price every line from one list
+  const chosenId = body.chosen_price_list_id ?? null;
+  const listRefusal = chosenListRefusal(chosenId, {
+    placeId: place.id,
+    partnerId: body.partner_id ?? lead?.assigned_partner?.id ?? null,
+    asOf: new Date().toISOString().slice(0, 10),
+    salesType: body.order_type,
+  });
+  if (listRefusal !== null) return listRefusal;
+  const domestic = priceLines(body.lines, chosenId);
   if (!domestic.ok) {
-    return validation(domestic.fields);
+    return pricingRefusal(domestic);
   }
   // SO-010 · a sample is worth at most the setting at list price; an export is taxed by its own
   const sample = body.order_type === "sample";
@@ -805,6 +820,8 @@ function createDirect(
     remarks: body.remarks ?? null,
     createdAt: new Date().toISOString(),
   });
+  order.chosen_price_list = chosenListRef(chosenId);
+  order.warnings = [...order.warnings, ...otherSaleTypeWarning(chosenId, body.order_type)];
   order.tax_treatment = treatment;
   order.export_country = treatment === "domestic" ? null : (body.export_country ?? null);
   order.sample_pricing = pricing;
@@ -1215,6 +1232,31 @@ export const orderHandlers = [
         [field]: "differs",
       });
     }
+    // QUOT-018 · the order takes the quotations' list; they must agree, and so must the body
+    const theirs = [...new Set(found.map((item) => item.chosen_price_list?.id ?? null))];
+    const sentChoice = body.chosen_price_list_id;
+    if (
+      theirs.length > 1 ||
+      (sentChoice !== undefined && (sentChoice ?? null) !== (theirs[0] ?? null))
+    ) {
+      const named = found
+        .map(
+          (item) =>
+            `${item.quote_no ?? "a draft"} uses ${item.chosen_price_list?.name ?? "Automatic"}`,
+        )
+        .join("; ");
+      return errorResponse(
+        422,
+        "quotations_disagree",
+        "The quotations are priced from different lists.",
+        {
+          chosen_price_list_id:
+            theirs.length > 1
+              ? named
+              : `the quotations use ${found[0]?.chosen_price_list?.name ?? "Automatic"}`,
+        },
+      );
+    }
     if (new Set(found.map((item) => item.lead?.id)).size > 1 && first.partner === null) {
       return errorResponse(422, "partner_required", "Orders from several leads need their dealer.");
     }
@@ -1230,6 +1272,7 @@ export const orderHandlers = [
     });
     const me = mockMeFor(readMockRole()).data;
     order.owner = { id: me.id, full_name: me.full_name };
+    order.chosen_price_list = first.chosen_price_list ?? null;
     // SO-010 · an order from export quotations is taxed as they are
     order.tax_treatment = first.tax_treatment ?? "domestic";
     order.export_country = first.export_country ?? null;
@@ -1302,6 +1345,23 @@ export const orderHandlers = [
       if (warehouse instanceof Response) return warehouse;
       order.warehouse = warehouse;
     }
+    // QUOT-018 · omitted keeps the choice; the lines are priced from it when they are saved
+    if (body.chosen_price_list_id !== undefined) {
+      const next = body.chosen_price_list_id;
+      if (order.quotations.length > 0 && next !== (order.chosen_price_list?.id ?? null)) {
+        return errorResponse(422, "fixed_by_quotation", "The quotations fix the price list.", {
+          chosen_price_list_id: "fixed by the quotations",
+        });
+      }
+      const listRefusal = chosenListRefusal(next, {
+        placeId: order.place_of_supply.id,
+        partnerId: order.partner?.id ?? null,
+        asOf: order.price_effective_date,
+        salesType: order.order_type,
+      });
+      if (listRefusal !== null) return listRefusal;
+      order.chosen_price_list = chosenListRef(next);
+    }
     if (body.party != null) {
       if (order.quotations.length > 0) {
         return errorResponse(422, "fixed_by_quotation", "The quotations fix the party.", {
@@ -1354,9 +1414,22 @@ export const orderHandlers = [
         changed,
       );
     }
-    const domestic = priceLines(parsed.data.lines);
+    // QUOT-018 · the stored choice prices the lines; a list that stopped applying is refused
+    const storedChoice = order.chosen_price_list?.id ?? null;
+    const listRefusal = chosenListRefusal(
+      storedChoice,
+      {
+        placeId: order.place_of_supply.id,
+        partnerId: order.partner?.id ?? null,
+        asOf: order.price_effective_date,
+        salesType: order.order_type,
+      },
+      { sentByUser: false },
+    );
+    if (listRefusal !== null) return listRefusal;
+    const domestic = priceLines(parsed.data.lines, storedChoice);
     if (!domestic.ok) {
-      return validation(domestic.fields);
+      return pricingRefusal(domestic);
     }
     if (order.order_type === "sample" && listValue(domestic.lines) > sampleMaxValue()) {
       return sampleOverLimit();

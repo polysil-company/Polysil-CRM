@@ -42,15 +42,22 @@ const MAX_LIMIT = 100;
 /** The backend stops counting here and says so with `total_capped`. */
 const TOTAL_CEILING = 1000;
 
+function documentOf(step: MockApprovalStep):
+  | {
+      gst_changed_lines?: number | undefined;
+      chosen_price_list?: { id: string; name: string } | null | undefined;
+    }
+  | undefined {
+  return step.docType === "quotation"
+    ? mockDb.quotations.find((item) => item.id === step.docId)
+    : step.docType === "sales_order"
+      ? mockDb.orders.find((item) => item.id === step.docId)
+      : undefined;
+}
+
 /** QUOT-015 · The lines whose GST slab was picked, on the document the step decides. */
 function gstChangedOn(step: MockApprovalStep): number {
-  const document =
-    step.docType === "quotation"
-      ? mockDb.quotations.find((item) => item.id === step.docId)
-      : step.docType === "sales_order"
-        ? mockDb.orders.find((item) => item.id === step.docId)
-        : undefined;
-  return document?.gst_changed_lines ?? 0;
+  return documentOf(step)?.gst_changed_lines ?? 0;
 }
 
 function toRow(step: MockApprovalStep): QueuePageWire["data"][number] {
@@ -71,6 +78,8 @@ function toRow(step: MockApprovalStep): QueuePageWire["data"][number] {
       discount_pct: step.discountPct,
       request_remark: step.requestRemark,
       gst_changed_lines: gstChangedOn(step),
+      // QUOT-018 · the approver sees the list chosen (FS-098)
+      chosen_price_list: documentOf(step)?.chosen_price_list ?? null,
     },
     waiting_since: step.raisedAt,
   };

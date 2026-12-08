@@ -56,6 +56,11 @@ const queueRowWireSchema = z.object({
     request_remark: z.string().nullish(),
     /** QUOT-015 · Lines whose GST slab was picked rather than taken from the HSN. */
     gst_changed_lines: z.number().int().nonnegative().default(0),
+    /**
+     * QUOT-018 · The price list the user chose, for the approver (FS-098). A cheaper list asks no
+     * approval of its own. Null when automatic, on a refund, or unreadable.
+     */
+    chosen_price_list: z.object({ id: z.string().min(1), name: z.string() }).nullish(),
   }),
   waiting_since: isoDateTime,
 });
@@ -86,6 +91,7 @@ const queueRowSchema = queueRowWireSchema.transform((wire) => ({
     discountPct: wire.document.discount_pct ?? null,
     requestRemark: wire.document.request_remark?.trim() || null,
     gstChangedLines: wire.document.gst_changed_lines,
+    chosenPriceList: wire.document.chosen_price_list ?? null,
   },
   waitingSince: wire.waiting_since,
 }));

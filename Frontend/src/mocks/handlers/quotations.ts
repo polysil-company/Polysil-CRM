@@ -45,6 +45,13 @@ import { mockDb } from "@/mocks/db";
 
 import { exportTreatment, lutArnOn, withTaxTreatment } from "./export-sample";
 import { MOCK_CREATOR, newMockEvent, recordLeadEvent } from "./lead-events";
+import {
+  chosenListName,
+  chosenListRef,
+  chosenListRefusal,
+  chosenRate,
+  otherSaleTypeWarning,
+} from "./price-list-choice";
 import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
@@ -411,13 +418,25 @@ const MAX_MOCK_TOTAL = 99_999_999.99;
  */
 export function priceLines(
   lines: readonly LineIn[],
-): { ok: true; lines: QuotationLineWire[] } | { ok: false; fields: Record<string, string> } {
+  /** QUOT-018 · Price every line from this list alone (FS-098). */
+  chosenListId: string | null = null,
+):
+  | { ok: true; lines: QuotationLineWire[] }
+  | { ok: false; fields: Record<string, string>; code?: "product_not_priced" } {
   const fields: Record<string, string> = {};
   const priced: QuotationLineWire[] = [];
+  let unpriced = false;
   for (const [index, line] of lines.entries()) {
     const product = MOCK_PRODUCTS.find((item) => item.id === line.product_id);
     if (product === undefined) {
       fields[`lines[${String(index)}].product_id`] = "product_inactive: not an active product";
+      continue;
+    }
+    const listRate = chosenListId === null ? null : chosenRate(chosenListId, product.id);
+    if (chosenListId !== null && listRate === null) {
+      fields[`lines[${String(index)}].product_id`] =
+        `${product.name} has no rate in ${chosenListName(chosenListId)}`;
+      unpriced = true;
       continue;
     }
     const decimals = (String(line.qty).split(".")[1] ?? "").length;
@@ -445,6 +464,7 @@ export function priceLines(
       MOCK_PRODUCTS.indexOf(product) === PROVISIONAL_PRODUCT_INDEX,
       mockDb.priceVersion,
       chosenSlabOf(line),
+      chosenListId === null || listRate === null ? null : { id: chosenListId, rate: listRate },
     );
     // QUOT-017 · The backend's ceiling on one line (tax.py MAX_LINE_TOTAL), before discount.
     if (Number(pricedLine.gross) > MAX_MOCK_TOTAL) {
@@ -458,7 +478,23 @@ export function priceLines(
   if (Object.keys(fields).length === 0 && total > MAX_MOCK_TOTAL) {
     fields.lines = `A document total may not exceed ${MAX_MOCK_TOTAL.toFixed(2)}.`;
   }
-  return Object.keys(fields).length > 0 ? { ok: false, fields } : { ok: true, lines: priced };
+  if (Object.keys(fields).length === 0) return { ok: true, lines: priced };
+  return unpriced ? { ok: false, fields, code: "product_not_priced" } : { ok: false, fields };
+}
+
+/** A refusal from `priceLines`: a product the chosen list lacks, or a field that failed. */
+export function pricingRefusal(result: {
+  readonly fields: Record<string, string>;
+  readonly code?: "product_not_priced";
+}): Response {
+  return result.code === "product_not_priced"
+    ? errorResponse(
+        422,
+        "product_not_priced",
+        Object.values(result.fields)[0] ?? "A product has no rate in the chosen list.",
+        result.fields,
+      )
+    : errorResponse(422, "validation_error", "Some fields need correcting.", result.fields);
 }
 
 /** 409 rate_changed when a line was priced against a list row that is no longer in force. */
@@ -908,14 +944,26 @@ export const quotationHandlers = [
         sales_type: z.string().nullish(),
         freight: freightInSchema.nullish(),
         ...extraChargesInSchema,
+        partner_id: z.string().nullish(),
+        as_of: z.string().nullish(),
+        chosen_price_list_id: z.string().nullish(),
       })
       .safeParse(await request.json());
     if (!parsed.success) {
       return validation({ lines: "at least one line with a product and a quantity" });
     }
-    const domestic = priceLines(parsed.data.lines);
+    // QUOT-018 · a chosen list prices every line, as the save will
+    const chosenId = parsed.data.chosen_price_list_id ?? null;
+    const listRefusal = chosenListRefusal(chosenId, {
+      placeId: parsed.data.place_of_supply_territory_id,
+      partnerId: parsed.data.partner_id ?? null,
+      asOf: parsed.data.as_of ?? new Date().toISOString().slice(0, 10),
+      salesType: parsed.data.sales_type ?? null,
+    });
+    if (listRefusal !== null) return listRefusal;
+    const domestic = priceLines(parsed.data.lines, chosenId);
     if (!domestic.ok) {
-      return validation(domestic.fields);
+      return pricingRefusal(domestic);
     }
     // QUOT-015 · a GST choice and freight: commercial and industrial at home only
     const choiceRefusal = gstChoiceRefusal(
@@ -950,12 +998,14 @@ export const quotationHandlers = [
         installation: extras.installation ?? null,
         fittings: extras.fittings ?? null,
         totals: totalsOf(priced.lines, freight, extras),
-        warnings:
-          provisional > 0
+        warnings: [
+          ...(provisional > 0
             ? [
                 `provisional_pricing: ${String(provisional)} of ${String(priced.lines.length)} lines use stand-in rates or tax slabs`,
               ]
-            : [],
+            : []),
+          ...otherSaleTypeWarning(chosenId, parsed.data.sales_type ?? null),
+        ],
       },
     };
     return HttpResponse.json(body);
@@ -979,6 +1029,7 @@ export const quotationHandlers = [
         lines: z.array(lineInSchema).max(200).default([]),
         freight: freightInSchema.nullish(),
         ...extraChargesInSchema,
+        chosen_price_list_id: z.string().nullish(),
       })
       .safeParse(raw);
     if (!parsed.success) {
@@ -1015,9 +1066,18 @@ export const quotationHandlers = [
         changed,
       );
     }
-    const domestic = priceLines(body.lines);
+    // QUOT-018 · staff may price every line from one list
+    const chosenId = body.chosen_price_list_id ?? null;
+    const listRefusal = chosenListRefusal(chosenId, {
+      placeId: lead.territory.id,
+      partnerId: lead.assigned_partner?.id ?? null,
+      asOf: new Date().toISOString().slice(0, 10),
+      salesType,
+    });
+    if (listRefusal !== null) return listRefusal;
+    const domestic = priceLines(body.lines, chosenId);
     if (!domestic.ok) {
-      return validation(domestic.fields);
+      return pricingRefusal(domestic);
     }
     const treatment = salesType === "export" ? exportTreatment() : "domestic";
     const choiceRefusal = gstChoiceRefusal(
@@ -1054,6 +1114,8 @@ export const quotationHandlers = [
       ...pricedExtras(body, priced.lines),
       createdAt: new Date().toISOString(),
     });
+    quotation.chosen_price_list = chosenListRef(chosenId);
+    quotation.warnings = [...quotation.warnings, ...otherSaleTypeWarning(chosenId, salesType)];
     if (treatment !== "domestic") {
       quotation.tax_treatment = treatment;
       quotation.export_country = body.export_country ?? null;
@@ -1083,6 +1145,7 @@ export const quotationHandlers = [
         export_country: z.string().trim().max(100).nullish(),
         party: partySchema.optional(),
         terms: z.string().max(2000).nullish(),
+        chosen_price_list_id: z.string().nullish(),
         expected_status: z.string().optional(),
       })
       .safeParse(raw);
@@ -1109,6 +1172,40 @@ export const quotationHandlers = [
       body.party === undefined ? quotation.party.gstin : body.party.gstin,
     );
     if (exportRefusal !== null) return exportRefusal;
+    // QUOT-018 · omitted keeps the choice, null is Automatic; a new type is checked against it
+    const storedChoice = quotation.chosen_price_list?.id ?? null;
+    const nextChoice =
+      body.chosen_price_list_id === undefined ? storedChoice : body.chosen_price_list_id;
+    const listRefusal = chosenListRefusal(
+      nextChoice,
+      {
+        placeId: quotation.place_of_supply.territory.id,
+        partnerId: quotation.partner?.id ?? null,
+        asOf: quotation.price_effective_date,
+        salesType: nextType,
+      },
+      body.chosen_price_list_id === undefined
+        ? { sentByUser: false, changedField: "sales_type" }
+        : { sentByUser: true },
+    );
+    if (listRefusal !== null) return listRefusal;
+    if (nextChoice !== storedChoice || nextType !== quotation.sales_type) {
+      const repriced = priceLines(
+        quotation.lines.map((line) => storedLineIn(line, true)),
+        nextChoice,
+      );
+      if (!repriced.ok) return pricingRefusal(repriced);
+      const treatment = quotation.tax_treatment ?? "domestic";
+      Object.assign(
+        quotation,
+        withLines(
+          quotation,
+          repriced.lines.map((line) => withTaxTreatment(line, treatment)),
+          otherSaleTypeWarning(nextChoice, nextType),
+        ),
+      );
+      quotation.chosen_price_list = chosenListRef(nextChoice);
+    }
     if (body.export_country !== undefined) quotation.export_country = body.export_country ?? null;
     if (body.sales_type !== undefined) {
       if (!PRICED_SALES_TYPES.some((type) => type === body.sales_type)) {
@@ -1172,9 +1269,22 @@ export const quotationHandlers = [
         changed,
       );
     }
-    const priced = priceLines(parsed.data.lines);
+    // QUOT-018 · the stored choice prices the lines; a list that stopped applying is refused
+    const storedChoice = draft.quotation.chosen_price_list?.id ?? null;
+    const listRefusal = chosenListRefusal(
+      storedChoice,
+      {
+        placeId: draft.quotation.place_of_supply.territory.id,
+        partnerId: draft.quotation.partner?.id ?? null,
+        asOf: draft.quotation.price_effective_date,
+        salesType: draft.quotation.sales_type,
+      },
+      { sentByUser: false },
+    );
+    if (listRefusal !== null) return listRefusal;
+    const priced = priceLines(parsed.data.lines, storedChoice);
     if (!priced.ok) {
-      return validation(priced.fields);
+      return pricingRefusal(priced);
     }
     const treatment = draft.quotation.tax_treatment ?? "domestic";
     const choiceRefusal = gstChoiceRefusal(
@@ -1201,7 +1311,7 @@ export const quotationHandlers = [
     const updated = withLines(
       draft.quotation,
       priced.lines.map((line) => withTaxTreatment(line, treatment)),
-      [],
+      otherSaleTypeWarning(storedChoice, draft.quotation.sales_type),
       priced.lines.length === 0 ? null : pricedFreight(freightIn, priced.lines),
       pricedExtras(extrasIn, priced.lines),
     );
@@ -1572,6 +1682,7 @@ export const quotationHandlers = [
     const parsed = z
       .object({
         price_effective_date: z.string().nullish(),
+        chosen_price_list_id: z.string().nullish(),
         expected_status: z.string().optional(),
       })
       .safeParse(raw);
@@ -1616,10 +1727,37 @@ export const quotationHandlers = [
       return errorResponse(404, "not_found", "The quotation's lead is out of sight.");
     }
 
+    // QUOT-018 · omitted keeps the choice, checked again at the new date; null is Automatic
+    const revisedOn = parsed.data.price_effective_date ?? today();
+    const choice =
+      parsed.data.chosen_price_list_id === undefined
+        ? (quotation.chosen_price_list?.id ?? null)
+        : parsed.data.chosen_price_list_id;
+    const listRefusal = chosenListRefusal(
+      choice,
+      {
+        placeId: quotation.place_of_supply.territory.id,
+        partnerId: quotation.partner?.id ?? null,
+        asOf: revisedOn,
+        salesType: quotation.sales_type,
+      },
+      parsed.data.chosen_price_list_id === undefined
+        ? { sentByUser: false, changedField: "price_effective_date" }
+        : { sentByUser: true },
+    );
+    if (listRefusal !== null) return listRefusal;
+    if (choice !== null) {
+      const check = priceLines(
+        quotation.lines.map((line) => storedLineIn(line, false)),
+        choice,
+      );
+      if (!check.ok) return pricingRefusal(check);
+    }
     let repriced = 0;
     const lines = quotation.lines.flatMap((line) => {
       const product = MOCK_PRODUCTS.find((item) => item.id === line.product_id);
       if (product === undefined) return [];
+      const listRate = choice === null ? null : chosenRate(choice, product.id);
       const priced = mockLine(
         line.line_no,
         product,
@@ -1627,6 +1765,8 @@ export const quotationHandlers = [
         [Number(line.discount_pct), Number(line.discount2_pct), Number(line.discount3_pct)],
         line.provisional_fields.length > 0,
         mockDb.priceVersion,
+        null,
+        choice === null || listRate === null ? null : { id: choice, rate: listRate },
       );
       if (priced.rate !== line.rate || priced.gst_slab !== line.gst_slab) repriced += 1;
       return [priced];
@@ -1646,14 +1786,18 @@ export const quotationHandlers = [
         ...base,
         version: quotation.version + 1,
         supersedes: { id: quotation.id, version: quotation.version },
-        price_effective_date: parsed.data.price_effective_date ?? today(),
+        price_effective_date: revisedOn,
+        chosen_price_list: chosenListRef(choice),
       },
       lines,
-      repriced > 0
-        ? [
-            `repriced: ${String(repriced)} of ${String(lines.length)} lines have a new rate or tax slab`,
-          ]
-        : [],
+      [
+        ...(repriced > 0
+          ? [
+              `repriced: ${String(repriced)} of ${String(lines.length)} lines have a new rate or tax slab`,
+            ]
+          : []),
+        ...otherSaleTypeWarning(choice, quotation.sales_type),
+      ],
     );
     mockDb.quotations.unshift(revision);
     recordQuotationEvent(quotation, "quotation.revised", {

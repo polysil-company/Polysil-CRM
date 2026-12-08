@@ -615,6 +615,23 @@ export const DATA_IDS = {
     notes:
       "line_total_too_large on the row, document_total_too_large above the totals. The ceiling itself is BE-044.",
   },
+  "QUOT-018": {
+    domain: "QUOT",
+    title: "A price list chosen on a quotation or an order — every line prices from it",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /pricing/price-list-choices",
+      "POST /pricing/quote-lines",
+      "POST /quotations",
+      "PATCH /quotations/{id}",
+      "POST /quotations/{id}/revise",
+      "POST /orders",
+      "PATCH /orders/{id}",
+    ],
+    notes:
+      "FS-098. chosen_price_list_id on the preview and saves (null: Automatic); chosen_price_list {id, name} on reads and the approvals inbox. Empty choices for partners: hide the select. 422 product_not_priced, price_list_not_applicable, quotations_disagree; 403 price_list_staff_only; warning price_list_other_sale_type.",
+  },
   "SO-001": {
     domain: "SO",
     title: "Sales orders list",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { LEAD_STAGES } from "@/features/leads/api/leads.schemas";
+import { CHANNEL_TIERS, PRICE_LIST_SALES_TYPES } from "@/features/products/api/products.schemas";
 import type { CalculateRequest } from "@/features/subsidy/api/subsidy.schemas";
 import { cursorPageSchema, type CursorPage, type PageMetaWire } from "@/lib/api/pagination";
 import { EMPTY_VALUE, normalizeIndianMobile } from "@/lib/format";
@@ -442,6 +443,11 @@ export const quotationWireSchema = z.object({
   /** Null when the lines drew from more than one list; `price_list_ids` names them all. */
   price_list: ref.nullable(),
   price_list_ids: z.array(z.string()),
+  /**
+   * QUOT-018 · The list the user chose; every line prices from it (FS-098). Null: Automatic, or
+   * a list the reader can't see. Never write `price_list` back in its place.
+   */
+  chosen_price_list: ref.nullish(),
   lines: z.array(quotationLineSchema),
   /** QUOT-015 · The freight, or null. */
   freight: freightWireSchema.nullish(),
@@ -521,6 +527,7 @@ export const quotationSchema = quotationWireSchema.transform((wire) => ({
   intraState: wire.intra_state,
   priceEffectiveDate: wire.price_effective_date,
   priceList: wire.price_list,
+  chosenPriceList: wire.chosen_price_list ?? null,
   lines: wire.lines,
   freight: wire.freight ?? null,
   installation: wire.installation ?? null,
@@ -679,7 +686,55 @@ export interface QuoteLinesRequest {
   readonly installation?: FreightRequest;
   /** QUOT-016 · Fittings material charges, like freight (FS-088). */
   readonly fittings?: FreightRequest;
+  /** QUOT-018 · Price every line from this list alone, as the save will (FS-098). */
+  readonly chosen_price_list_id?: string;
 }
+
+/** QUOT-018 · GET /pricing/price-list-choices: the query (FS-098). */
+export interface PriceListChoicesParams {
+  readonly placeOfSupplyTerritoryId: string;
+  readonly partnerId: string | null;
+  readonly asOf: string | null;
+  readonly salesType: string | null;
+  readonly sellerGstinId: string | null;
+}
+
+const priceListChoiceWireSchema = z.object({
+  id: z.string().min(1),
+  name: displayText,
+  sales_type: z.enum(PRICE_LIST_SALES_TYPES).nullable(),
+  state_territory: ref.nullable(),
+  channel_tier: z.enum(CHANNEL_TIERS).nullable(),
+  effective_from: isoDate,
+  effective_to: isoDate.nullable(),
+  item_count: z.number().int().nonnegative(),
+  is_provisional: z.boolean(),
+  matches_sale_type: z.boolean(),
+});
+
+/**
+ * QUOT-018 · The lists a quotation or order may be priced from, its own sale type first. Empty
+ * for a dealer, distributor or farmer: only staff choose (FS-098).
+ */
+export const priceListChoicesSchema = z
+  .object({ data: z.array(priceListChoiceWireSchema) })
+  .transform(({ data }) =>
+    data.map((choice) => ({
+      id: choice.id,
+      name: choice.name,
+      salesType: choice.sales_type,
+      state: choice.state_territory,
+      tier: choice.channel_tier,
+      from: choice.effective_from,
+      to: choice.effective_to,
+      itemCount: choice.item_count,
+      provisional: choice.is_provisional,
+      matchesSaleType: choice.matches_sale_type,
+    })),
+  );
+
+export type PriceListChoice = z.output<typeof priceListChoicesSchema>[number];
+export type PriceListChoiceWire = z.input<typeof priceListChoiceWireSchema>;
 
 const previewLineWireSchema = quotationLineWireSchema.omit({ line_no: true });
 
@@ -747,11 +802,15 @@ export interface CreateQuotationRequest {
   /** QUOT-016 · Installation and fittings charges, like freight (FS-088). */
   readonly installation?: FreightRequest;
   readonly fittings?: FreightRequest;
+  /** QUOT-018 · Staff only; omitted or null: Automatic (FS-098). */
+  readonly chosen_price_list_id?: string | null;
 }
 
 /** PATCH /quotations/{id} — a draft's header; the response re-prices the lines. */
 export interface PatchQuotationRequest {
   readonly sales_type?: SalesType;
+  /** QUOT-018 · Omit to keep; null for Automatic; an id to choose (FS-098). */
+  readonly chosen_price_list_id?: string | null;
   /** SO-010 · Omit to keep. Required on an export. */
   readonly export_country?: string | null;
   readonly party?: PartyRequest;
@@ -838,6 +897,11 @@ export interface TransitionQuotationRequest {
 /** POST /quotations/{id}/revise — today's prices unless a date is given. */
 export interface ReviseQuotationRequest {
   readonly price_effective_date: string | null;
+  /**
+   * QUOT-018 · Omit to keep the choice, checked again at the new date; null for Automatic
+   * (FS-098).
+   */
+  readonly chosen_price_list_id?: string | null;
   readonly expected_status: QuotationStatus;
 }
 

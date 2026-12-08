@@ -140,6 +140,14 @@ export interface LifecycleRefusal {
   readonly stale: boolean;
 }
 
+/** "no rate for X in Y" → "No rate for X in Y."; null when there is nothing to say. */
+function sentenceOf(text: string | undefined): string | null {
+  const trimmed = text?.trim() ?? "";
+  if (trimmed === "") return null;
+  const capital = `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}`;
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}
+
 /** Why the backend refused a send, an approval request, an answer, a revision or a delete. */
 export function lifecycleRefusal(error: unknown): LifecycleRefusal {
   if (!isApiError(error)) {
@@ -254,6 +262,22 @@ export function lifecycleRefusal(error: unknown): LifecycleRefusal {
         message: `${error.message} Open it from Versions.`,
         stale: true,
       };
+    // QUOT-018 · FS-098: a stored choice that stopped applying is refused at send or revise too,
+    // though the request names no list; its message says why, and names a list that covers it.
+    case "price_list_not_applicable":
+      return {
+        title: "The chosen price list doesn't apply",
+        message: `${sentenceOf(fields.chosen_price_list_id) ?? error.message} Edit the draft to choose another list, or Automatic.`,
+        stale: false,
+      };
+    case "product_not_priced":
+      return {
+        title: "An item isn't on the chosen price list",
+        message: `${error.message} Remove the item, or choose another list.`,
+        stale: false,
+      };
+    case "price_list_staff_only":
+      return { title: "Only staff choose a price list", message: error.message, stale: false };
     default: {
       const view = toUserFacingError(error);
       return { title: view.title, message: view.description, stale: false };

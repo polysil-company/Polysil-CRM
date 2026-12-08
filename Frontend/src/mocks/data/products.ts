@@ -225,6 +225,11 @@ export function seedPriceLists(products: readonly MockProductRecord[]): MockPric
       (product) => [product.id, rupees(Math.round(product.rate * 0.9))] as const,
     ),
   );
+  const commercialRates = new Map(
+    MOCK_PRODUCTS.slice(0, 3).map(
+      (product) => [product.id, rupees(Math.round(product.rate * 0.92))] as const,
+    ),
+  );
   const lists: MockPriceList[] = [
     {
       id: mockUuid(MOCK_ID_SPACE.quotation, 2),
@@ -270,6 +275,24 @@ export function seedPriceLists(products: readonly MockProductRecord[]): MockPric
       item_count: 0,
       unpriced_count: 0,
       rates: dealerRates,
+    },
+    // QUOT-018 · FS-098: a commercial list in force, to choose on a quotation or order. It
+    // prices only the first three products, so the others answer product_not_priced.
+    {
+      id: mockUuid(MOCK_ID_SPACE.quotation, 5),
+      name: "Gujarat commercial, December",
+      state_territory: gujarat === null ? null : { id: gujarat.id, name: gujarat.name },
+      channel_tier: null,
+      status: "published",
+      published_at: "2026-11-28T06:30:00Z",
+      effective_from: "2026-12-01",
+      effective_to: null,
+      is_active: true,
+      is_provisional: false,
+      item_count: 0,
+      unpriced_count: 0,
+      sales_type: "commercial",
+      rates: commercialRates,
     },
   ];
   return lists.map((list) => withCounts(list, products));

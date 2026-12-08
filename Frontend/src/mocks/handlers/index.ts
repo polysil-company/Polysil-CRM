@@ -27,6 +27,7 @@ import { partnerHandlers } from "./partners";
 import { paymentHandlers } from "./payments";
 import { policyHandlers } from "./policy";
 import { consumerFenceHandlers, portalHandlers } from "./portal";
+import { priceListChoiceHandlers } from "./price-list-choice";
 import { productHandlers } from "./products";
 import { quotationHandlers } from "./quotations";
 import { ratingHandlers } from "./ratings";
@@ -71,6 +72,7 @@ export const handlers: readonly HttpHandler[] = [
   ...leadHandlers,
   ...leadCaptureHandlers,
   ...lookupHandlers,
+  ...priceListChoiceHandlers,
   ...quotationHandlers,
   ...productHandlers,
   ...importHandlers,
