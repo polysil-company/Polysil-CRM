@@ -11,7 +11,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
-| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` |
+| 2026-12-08 | [Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
 | 2026-12-03 | [Dashboard charts coloured by meaning, a Schemes and Rewards nudge, and downloads and updates in the Android app](changelog/entries/2026-12-03--feature--RPT-001--dashboard-charts-coloured-by-meaning-a-schemes-and-rewards.md) | `feature` | `RPT-001` `APP-014` `APP-015` `APP-016` `SUBS-002` `CMPL-008` `APP-017` |
 | 2026-12-01 | [A walkthrough of the full release, screen by screen](changelog/entries/2026-12-01--docs--APP-001--a-walkthrough-of-the-full-release-screen-by-screen.md) | `docs` | `APP-001` |
@@ -159,7 +159,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ### Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
 
-`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
+`feature` · `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` · Claude · [entry](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md)
 
 #### Before
 
@@ -174,6 +174,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **A new partner's deposit** was one amount for dealers and one for distributors, wherever they were. The backend's FS-102 (#280) adds an amount per state.
 - **A partner's lead** was won as soon as staff marked it won, accepted its quotation or started its subsidy application. The backend's FS-105 (#280) makes it wait for the dealer or distributor to confirm.
 - **Reports** had no report of field visits and distance. The backend's FS-106 (#280) adds `GET /reports/visits-km`, and writes each opening of it to the tracking view log.
+- **Targets** listed you and everyone below you, one row per person, with no way to narrow it or see a team's sums. The backend's FS-107 (#280) adds `team_of`, `roles` and `group_by=team` to `GET /targets/achievement`.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 #### Now
@@ -331,6 +332,14 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - **The tracking view log** reads the new `km_report` rows as "<name> opened the km report for <from> to <to>". A kind it doesn't know yet reads as "looked at something" instead of failing the whole log.
 - **The mock** answers it for the tracked people (a field officer sees only themself), refuses partners and people without tracking, and logs the opening.
 
+**Team targets (TGT-003, FS-107):**
+
+- **Targets** has a **Team** picker (a person and everyone below them), **Roles**, and **By person / By team**, all in the URL. Only staff who see more than their own targets get them.
+- **By team** shows your own row, a card per direct report's team (with its lead's role and head count) and an **Others** card, each with the four measures, then **All together**. A team's **By person** button opens that team by person, keeping the roles.
+  - The note under it says "Someone who reports to two people counts in both teams, and once in the total. Teams are as they are today."
+  - When only an Others row comes back, it asks to pick a team. When more people matched than were counted, both views say so.
+- **The mock** keeps a fixed org chart (one person reports to two managers, one to no one), narrows by team and roles, refuses `user_id` with a team, roles or the grouping, refuses a partner, and answers `404 not_in_your_line` for someone outside your line.
+
 #### Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -388,6 +397,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - `src/features/reports/api/` (`visits-km` schemas, `reportDataId`), `lib/report-catalogue.ts` (`month`, `logged`), `components/report-bodies.tsx`, `report-view.tsx` (the month picker) and `reports-home.tsx`;
   - `src/features/tracking/api/policy.schemas.ts` (`km_report`, `viewed_to`) and `components/tracking-settings.tsx`;
   - `src/mocks/handlers/reports.ts` and `policy.ts`.
+- **Team targets:**
+  - `src/features/targets/api/` (`AchievementParams`, `TARGET_MAX_ROLES`, the by-team schema, `truncated`; `getTeamAchievement`; `targetKeys.byPerson` and `byTeam`);
+  - `components/targets-view.tsx` (the Team, Roles and grouping controls, and the by-team view);
+  - `src/mocks/handlers/targets.ts`;
+  - `src/lib/data-ids/registry.ts` and `Docs/Data-IDs.md`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 #### Tests
@@ -456,6 +470,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
   - an opening is logged with its range, and the view log names it;
   - the month picker sends the month's first and last day;
   - the home card asks for nothing and is hidden from a dealer.
+- **Team targets:** `targets.test.tsx`:
+  - by team gives your own row, two teams (one person in both) and Others, with each person once in the total;
+  - a team and a role narrow the people, and someone outside your line gets `404 not_in_your_line`;
+  - the by-team view shows the overlap note, and a team's By person button opens it by person;
+  - a field officer gets no team controls.
 - **`company-settings.test.tsx`:** the "Settings saved" waits allow 3 seconds, as they missed the default 1 second when the whole suite ran under load.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

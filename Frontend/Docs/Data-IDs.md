@@ -188,6 +188,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | RPT-007 | Visits and km — per field person: days on duty, duty hours, visits and GPS km | shared | in-progress |
 | TGT-001 | Targets — the month's achievement, yours and your team's (`GET /targets/achievement`) | shared | in-progress |
 | TGT-002 | Set a person's monthly targets, with their history (`GET /targets`, `PUT /targets`) | shared | in-progress |
+| TGT-003 | Team targets — achievement narrowed to a team or roles, and grouped by team | shared | in-progress |
 | TRK-001 | The team map: where each person on duty was last seen (`GET /tracking/team/latest`) | shared | in-progress |
 | TRK-002 | One person's day: path, stops, visits, duty and distance (`GET /tracking/users/{id}/route`) | shared | in-progress |
 | TRK-003 | Check in at a lead, a dealer or a place, with consent first (`POST /visits`, `GET /me/tracking-config`, `POST /tracking/consent`) | shared | in-progress |

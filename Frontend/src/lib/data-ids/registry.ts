@@ -1485,6 +1485,15 @@ export const DATA_IDS = {
     notes:
       "Only for people below you in office and rank (admin and MD: anyone). 0 clears a target. A past month is closed except to global scope.",
   },
+  "TGT-003": {
+    domain: "TGT",
+    title: "Team targets — achievement narrowed to a team or roles, and grouped by team",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /targets/achievement?team_of=&roles=&group_by=team"],
+    notes:
+      "FS-107. Staff only. Team rows can overlap; the totals count each person once. A team row opens by person with team_of set to its lead.",
+  },
   "RPT-002": {
     domain: "RPT",
     title:
