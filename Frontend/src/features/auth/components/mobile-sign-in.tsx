@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type * as React from "react";
 import { useForm, useFormState } from "react-hook-form";
@@ -310,6 +311,18 @@ function OtpCodeStep({
           <Icon icon={PencilEdit02Icon} />
           Change number
         </Button>
+        {purpose === "website" ? (
+          // FS-096 · Staff get no code here, and the answer looks the same, so say it up front.
+          <p className="text-sm text-muted-foreground">
+            Polysil staff get no code here.{" "}
+            <Link
+              href="/sign-in"
+              className="rounded-sm font-medium text-primary-text underline-offset-4 focus-ring-inset hover:underline"
+            >
+              Staff sign in on the CRM
+            </Link>
+          </p>
+        ) : null}
       </div>
 
       <Field data-invalid={error ? true : undefined}>

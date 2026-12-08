@@ -89,7 +89,8 @@ describe("[RATE-002] Ratings list (contract)", () => {
     expect(low.items.every((rating) => rating.score <= 2)).toBe(true);
 
     const customer = mockDb.ratings.find(
-      (rating) => rating.rated_by === "customer" && rating.comment !== null,
+      (rating) =>
+        rating.rated_by === "customer" && rating.comment !== null && rating.target !== "general",
     );
     const partner = mockMeFor("dealer").data.partner;
     if (customer === undefined || partner == null) throw new Error("No seeded rating");
@@ -99,6 +100,37 @@ describe("[RATE-002] Ratings list (contract)", () => {
       (rating) => rating.id === customer.id,
     );
     expect(seen).toMatchObject({ comment: null, enteredBy: null, score: customer.score });
+  });
+});
+
+describe("[RATE-002] Website feedback in the ratings (FS-096)", () => {
+  afterEach(reset);
+
+  it("lists a farmer's website feedback as a general rating with their name, to staff only", async () => {
+    reset();
+    signInAs("admin");
+    const general = await listRatings({ ...ALL, target: "general", cursor: null });
+    expect(general.items.length).toBeGreaterThan(0);
+    expect(general.items[0]).toMatchObject({
+      target: "general",
+      order: null,
+      complaint: null,
+      enteredVia: "portal",
+      customer: { name: "Ramesh Patel", mobile: "+919825012345" },
+    });
+
+    renderWithProviders(<RatingsPage />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Website" }));
+    const list = await screen.findByRole("list", { name: "Ratings, newest first" });
+    await waitFor(() => {
+      expect(within(list).getAllByRole("listitem")).toHaveLength(general.items.length);
+    });
+    expect(within(list).getByText(/Ramesh Patel, \+91 98250 12345/)).toBeInTheDocument();
+    expect(within(list).getByText("Customer · Website")).toBeInTheDocument();
+
+    writeMockRole("dealer");
+    const seen = await listRatings({ ...ALL, target: "general", cursor: null });
+    expect(seen.items).toHaveLength(0);
   });
 });
 
@@ -184,7 +216,12 @@ describe("[RATE-003] Ratings summary (contract)", () => {
   it("groups by dealer and by kind, lowest average first", async () => {
     reset();
     const byKind = await getRatingSummary("target");
-    expect(byKind.map((row) => row.key.id).sort()).toEqual(["installation", "product", "service"]);
+    expect(byKind.map((row) => row.key.id).sort()).toEqual([
+      "general",
+      "installation",
+      "product",
+      "service",
+    ]);
     const averages = byKind.map((row) => row.average);
     expect(averages).toEqual([...averages].sort((left, right) => left - right));
     expect(byKind.find((row) => row.key.id === "service")?.low).toBe(1);

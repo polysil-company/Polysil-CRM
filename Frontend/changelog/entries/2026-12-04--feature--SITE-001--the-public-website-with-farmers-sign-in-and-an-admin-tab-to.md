@@ -16,6 +16,8 @@ dataIds:
   - SITE-011
   - SITE-012
   - SITE-013
+  - CMPL-004
+  - RATE-002
 author: Claude
 breaking: false
 ---
@@ -41,10 +43,18 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
   - **Contact us**: the contact tiles and the social channels' QR codes.
   - Every page has a skeleton, an error with retry, "Nothing here yet", and "The portal is closed" while Company settings has the farmers' portal off.
 - **Farmers' actions** (SITE-005 … SITE-007) are dialogs that a link can open (`?action=complaint|request|feedback`). Each ends with the number to quote.
-  - **Raise a complaint**: which order (or none), and what went wrong in 10 to 2,000 letters.
+  - **Raise a complaint**: which order (or none), and what went wrong in up to 2,000 letters.
   - **Ask for a quote**: products to tick (preselected from a product), hectares and a note. A product or a note is needed.
   - **Give feedback**: 1 to 5 stars and a few words.
   - The backend's 422 messages land on the fields; a missing profile (409) asks for it first.
+- **Aligned to the backend's FS-096 and FS-097 handovers (8 Dec, #280):**
+  - **Refusals in words:** no district yet (`no_territory`), no one taking complaints there (`no_checker`), three sent today (`429 too_many`), an order that isn't theirs (on the order field), and the profile first (`profile_required`), on every form.
+  - **A fourth request in a day** gets the latest one back (`created: false`): "We have your request…" with its number, not a new one.
+  - Complaints and feedback need only one character, as the backend.
+  - **Staff on the website** get no code: the code screen says so, with **Staff sign in on the CRM**.
+  - **The share picture** goes through the Next.js optimiser at 1200 px wide, and the optimiser keeps pictures 50 minutes (`minimumCacheTTL: 3000`), under the media links' life.
+  - **Complaint check (CMPL-004):** a website complaint has no owner, so **Return** asks who fills in its lines, DC and supply date; severity shows on **Approve** only, as the backend.
+  - **Ratings (RATE-002):** a farmer's website feedback is a `general` rating. The ratings page lists it under **Website**, with the farmer's name and mobile; a dealer never sees it.
 - **Admin · Public website** (`/public-website`, SITE-008 … SITE-012) is a new item under Admin for whoever holds the `website` module. Each tab is in the URL.
   - **Front page & SEO**: the welcome message; the hero headline, line and picture; the intro; the contact details; and search engines and sharing (title and description with counters and a Google preview, keywords, share picture, site address, Google verification). One **Save settings**.
   - One tab per website page. Each section (vision, products, team members…) lists its items with a thumbnail, **Hidden** and **On front page** badges, and buttons to move up and down, show or hide, edit and delete. On a phone the buttons take their own line.
@@ -62,8 +72,9 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
   - a new number gives name and place after the code;
   - English now, with the copy in one place per page so languages can follow.
 - **`/` is now the website.** Staff and dealers reach the CRM from **Staff and dealer sign-in** in the footer, `/sign-in` as before, or their bookmarks. The splash still reads "Opening your workspace…" on the website; a farmer-facing wording can follow.
-- **Backend:** BE-049 (content, uploads, settings, public and signed-in reads), BE-050 (sign-in for any mobile, the profile, and `full_name: ""` until it is given) and BE-051 (complaint, request, feedback) in `docs/Backend-Tasks.md`. BE-050 asks two decisions: whether a lead with only a mobile is acceptable before the profile, and the WhatsApp cost cap for website codes.
-- **Not served yet.** The website's handlers are on `unbuiltHandlers`, so `partial` mocking keeps them mocked. Against a real backend the sign-in's `purpose: website` goes to the real auth API, which signs in only known numbers until BE-050.
+- **Backend:** BE-049 (content, uploads, settings, public and signed-in reads), BE-050 (sign-in for any mobile, the profile, and `full_name: ""` until it is given) and BE-051 (complaint, request, feedback) in `docs/Backend-Tasks.md`. The backend shipped all three in #280 as FS-096 (sign-in and the farmer's actions) and FS-097 (content), and this branch was aligned to those handovers on 8 Dec.
+- **Not served yet.** The website's handlers stay on `unbuiltHandlers`, so `partial` mocking keeps them mocked, until the dev API serves #280 (checked on 8 Dec: its `openapi.json` has no `/website` or `/portal/site` yet). Then they come off, and each screen is checked there before it is marked 🔌.
+- **Left as is on purpose:** the profile's optional `inquiry_type` and `mis_system` (the backend defaults them), and the profile's place lists from the public lead form's lookups rather than `/portal/lookups` (the same lists).
 - **Pictures** are optimised by Next.js only from `NEXT_PUBLIC_SITE_MEDIA_ORIGIN`. Mock uploads and the sample artwork in `public/website-samples/` are shown as they are.
 - **Rejected:**
   - a CMS or a separate Next.js app: two deployments and two design systems for one company site;
@@ -93,6 +104,10 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 - `src/styles/tokens.css` — the display font token and aspect ratios for the picture shapes.
 - `src/mocks/` — the website's seed, its handlers on `unbuiltHandlers`, the website sign-in, newcomers, and the farmer's actions.
 - `public/website-samples/` — sample artwork for the mock.
+- `src/features/website/components/farmer-actions.tsx`, `api/website.schemas.ts`, `api/website.api.ts`, `lib/site-seo.ts` — the FS-096/097 alignment: refusals, `created`, the share picture.
+- `src/features/auth/components/mobile-sign-in.tsx` — the staff link on the website's code screen.
+- `src/features/complaints/components/complaint-actions.tsx`, `src/mocks/handlers/complaints.ts` — an owner on return for an ownerless complaint.
+- `src/features/ratings/` (schemas, labels, form, `RatingRow`), `src/mocks/handlers/ratings.ts`, `src/mocks/data/ratings.ts` — the `general` target and its `customer`.
 - `.storybook/preview.tsx` — the display face in stories.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md` — SITE-001 … SITE-013.
 - `../docs/Backend-Tasks.md` — BE-049, BE-050, BE-051.
@@ -103,13 +118,16 @@ The client's sheet _Customer relationship app flow_ (4 Dec 2026), built in this 
 
 - `src/features/website/components/website.test.tsx`:
   - `[SITE-001] The public front page`: the admin's headline and front-page products; the sign-in opens.
-  - `[SITE-005] A farmer raises a complaint from the website`: too short, then the complaint number.
+  - `[SITE-005] A farmer raises a complaint from the website`: what went wrong is asked for, then the complaint number.
+  - `[SITE-005] The website forms' refusals (FS-096)`: each refusal's words, a fourth complaint in a day refused, a fourth request answered with the latest.
   - `[SITE-006] A farmer asks for a quote from the website`: a product or a note is needed, then the inquiry number.
   - `[SITE-003] A farmer new to Polysil gives a name and place`: name and district are required.
   - `[SITE-009] A section of the website in the admin tab`: the order, hiding an item, read only without rights, and the editor's required fields.
 - `src/features/website/components/admin/site-item-editor.test.ts` — `[SITE-009]`: each section's rules and the request sent.
 - `src/features/website/components/admin/media-field.test.ts` — `[SITE-011]`: the "cropped to fit" tolerance and the file checks.
-- `src/features/website/lib/site-seo.test.ts` — `[SITE-013]`: title, canonical, preview card, verification, and JSON-LD that can't close its script tag.
+- `src/features/website/lib/site-seo.test.ts` — `[SITE-013]`: title, canonical, preview card, verification, JSON-LD that can't close its script tag, and the share picture through the optimiser.
+- `src/features/complaints/components/complaints-ui.test.tsx` — `[CMPL-004]`: names an owner when returning a website complaint, which has none.
+- `src/features/ratings/components/ratings.test.tsx` — `[RATE-002] Website feedback in the ratings (FS-096)`: a general rating with the farmer's name, on the page under **Website**, and not to a dealer.
 - `src/features/website/lib/site-links.test.ts`, `member-items.test.ts` — links and ordering.
 - `src/features/session/api/session.schemas.test.ts` — `[SITE-003]`: an empty name.
 - `src/lib/auth/redirects.test.ts` — `[SITE-002]`: `/` is open; member pages sign in on the website, keeping `next`.

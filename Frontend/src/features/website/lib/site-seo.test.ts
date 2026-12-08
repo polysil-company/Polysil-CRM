@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { PublicSite } from "@/features/website/api/website.schemas";
 
 import { DEFAULT_PUBLIC_SITE } from "./site-defaults";
-import { organizationJsonLd, siteBaseUrl, siteMetadata } from "./site-seo";
+import { organizationJsonLd, shareImageUrl, siteBaseUrl, siteMetadata } from "./site-seo";
 
 function siteWith(seo: Partial<PublicSite["seo"]>, rest: Partial<PublicSite> = {}): PublicSite {
   return { ...DEFAULT_PUBLIC_SITE, ...rest, seo: { ...DEFAULT_PUBLIC_SITE.seo, ...seo } };
@@ -48,6 +48,37 @@ describe("[SITE-013] The website's search and link-preview data", () => {
     );
     expect(metadata.twitter).toMatchObject({ card: "summary_large_image" });
     expect(metadata.verification).toEqual({ google: "abc123" });
+  });
+
+  it("sends the share picture through the image optimiser at 1200 wide, but not an SVG (FS-097)", () => {
+    expect(shareImageUrl("https://polysil.example/api/v1/public/media/m1")).toBe(
+      "/_next/image?url=https%3A%2F%2Fpolysil.example%2Fapi%2Fv1%2Fpublic%2Fmedia%2Fm1&w=1200&q=75",
+    );
+    expect(shareImageUrl("/website-samples/share.svg")).toBe("/website-samples/share.svg");
+    expect(shareImageUrl("https://cdn.example/share.svg")).toBe("https://cdn.example/share.svg");
+
+    const metadata = siteMetadata(
+      siteWith({
+        shareImage: {
+          id: "m2",
+          url: "https://polysil.example/api/v1/public/media/m2",
+          kind: "image",
+          contentType: "image/jpeg",
+          name: "big.jpg",
+          sizeBytes: 6_000_000,
+          width: 4000,
+          height: 3000,
+          alt: null,
+        },
+      }),
+    );
+    expect(metadata.openGraph?.images).toEqual([
+      expect.objectContaining({
+        url: expect.stringContaining("/_next/image?url="),
+        width: 1200,
+        height: 900,
+      }),
+    ]);
   });
 
   it("describes the company for search engines, and no typed text can close the script", () => {

@@ -157,9 +157,9 @@ in the same shape. Never renumber or reuse a number.
 
 **From the client's sheet of 4 Dec** (`Customer_relationship_app_flow.xlsx`): the Polysil website, edited from an Admin "Public Website" tab, with the details visible after a mobile sign-in
 
-- [ ] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
-- [ ] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
-- [ ] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
+- [x] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
+- [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
+- [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
 
 ---
 
@@ -1146,7 +1146,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-049 · The website's content: items for every section, uploads, settings and SEO
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 4 Dec 2026 · SITE-001, SITE-004, SITE-008 … SITE-012 · the client's sheet: every section "add multiple times", "all edit/delete require", managed by Admin; "all the details visible only after login"
 - **What happens today:** nothing stores website content. `GET /public/*` serves the enquiry form, territories and shared quotations only.
 - **The frontend's contract** (`Frontend/src/features/website/api/website.schemas.ts`, mocked in `Frontend/src/mocks/handlers/website.ts`; section rules in `features/website/lib/site-sections.ts`):
@@ -1161,13 +1161,13 @@ in the same shape. Never renumber or reuse a number.
   6. **Permissions:** a new module `website` (`view`, `create`, `edit`, `delete`), granted to Admin. The frontend already gates on it.
 - **Why:** the client manages the website themselves from the CRM, and farmers see the company's details after signing in.
 - **Done when:** an admin can add a product with photos, hide it, reorder products, delete it; `GET /public/site` answers without a token; `GET /portal/site` answers a farmer and a staff member; `docs/api/website.md` and `public.md` have the endpoints.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-097 (`backend/docs/handover/website-content.md`, migration 098, `docs/api/website.md`). The `website` module is granted to admin_sales and is in `seed_prod`'s released list. **Frontend (8 Dec, this PR):** aligned to the handover: the share picture goes through the Next.js image optimiser at 1200 px, and the optimiser keeps pictures 50 minutes (`minimumCacheTTL: 3000`) so it doesn't outlive the media links. The website stays on `unbuiltHandlers` until the dev API serves #280.
 - **Frontend then:** remove `websiteHandlers` from `unbuiltHandlers`, check the admin tab and both reads on staging, and set `SITE_MEDIA_ORIGIN` (`NEXT_PUBLIC_SITE_MEDIA_ORIGIN`) to the media host so the website serves optimised images.
 
 ### BE-050 · Website sign-in for any mobile: a new number becomes a website lead
 
-- **Status:** ⬜ Open · **with decisions**
+- **Status:** ✅ Done
 - **Asked:** 4 Dec 2026 · SITE-002, SITE-003 · the client's sheet: "If mobile number is new then lead add automatically in CRM, and the user uses the web app"
 - **What happens today:** `POST /auth/otp/verify` signs in only dealers and farmers who already have an account; a farmer gets one once an enquiry is qualified (`consumer-portal.md`).
 - **What is asked:**
@@ -1183,13 +1183,13 @@ in the same shape. Never renumber or reuse a number.
   - The cost: every sign-in sends a paid WhatsApp code. Keep `portal_otp_hourly_cap` for website codes too?
 - **Why:** farmers who are new to Polysil sign in on the website and must reach an officer without filling a long form.
 - **Done when:** a new number signs in with `purpose: website`, `profile_complete` is false, `POST /portal/profile` makes the lead visible in the CRM with source Website, and signing in again goes straight in.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-096 (`backend/docs/handover/website-sign-in.md`, migration 097). Staff numbers get no code on the website. **Frontend (8 Dec, this PR):** the code screen tells staff to sign in on the CRM, with a link.
 - **Frontend then:** check the sign-in and the "Tell us about you" step on staging.
 
 ### BE-051 · A farmer raises a complaint, sends a new request and gives feedback from the website
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 4 Dec 2026 · SITE-005, SITE-006, SITE-007 · the client's sheet: an existing customer can "check existing order detail, make complain and give feedback"; anyone can raise a new request
 - **What is asked** (all for a signed-in farmer, `Idempotency-Key`, same refusals as `/portal`):
   1. `POST /portal/complaints` `{order_no | null, description}` → `{complaint_no, status, raised_at}` (`201`), a submitted complaint with the farmer as contact, linked to the order (`422 order_not_yours` when it isn't theirs). Type: a "Raised on the website" type or the team sets it at check (say which).
@@ -1197,6 +1197,6 @@ in the same shape. Never renumber or reuse a number.
   3. `POST /portal/feedback` `{score 1–5, message}` → `{id, created_at}`, stored for the Ratings screen (a `general` rating target, or a list of its own, say which).
 - **Why:** the sheet's "Complain any", "Feedback" and "create a new lead" for the farmer.
 - **Done when:** each answers as above and the complaint and the lead appear in the CRM.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-096. Complaints and feedback need at least one character; three of each a day per farmer, then `429 too_many`; a fourth request that day answers `200` with the latest one and `created: false`; refusals `profile_required`, `no_territory`, `no_checker`, `order_not_yours`. A website complaint has no owner, so the checker names one on **return** too. Feedback is a `general` rating with `customer` (name, mobile). **Frontend (8 Dec, this PR):** every refusal in words, the repeat request says it already has one, the complaint check's owner picker shows on return for an ownerless complaint (CMPL-004), and Ratings lists website feedback under **Website** with the farmer's name and mobile (RATE-002).
 - **Frontend then:** check the three forms on staging.

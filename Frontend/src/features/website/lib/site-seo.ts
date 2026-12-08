@@ -17,6 +17,30 @@ export function siteBaseUrl(site: PublicSite): URL | null {
   return isWebUrl(value) ? new URL(value) : null;
 }
 
+/** FS-097 · The width the share picture is resized to; one of Next's default device sizes. */
+const SHARE_WIDTH = 1200;
+
+/**
+ * FS-097 · The share picture, through Next's image optimiser: WhatsApp drops a preview over about
+ * 300 KB, and an upload can be 8 MB. An SVG (the mock's samples) is left as it is, since the
+ * optimiser refuses SVG.
+ */
+export function shareImageUrl(url: string): string {
+  if (!isWebUrl(url) || new URL(url).pathname.toLowerCase().endsWith(".svg")) return url;
+  return `/_next/image?url=${encodeURIComponent(url)}&w=${String(SHARE_WIDTH)}&q=75`;
+}
+
+/** The share picture's size once resized: never wider than SHARE_WIDTH, never enlarged. */
+function shareSize(
+  url: string,
+  width: number | null,
+  height: number | null,
+): { width?: number; height?: number } {
+  if (width === null || height === null) return {};
+  if (shareImageUrl(url) === url || width <= SHARE_WIDTH) return { width, height };
+  return { width: SHARE_WIDTH, height: Math.round((height * SHARE_WIDTH) / width) };
+}
+
 export function siteMetadata(site: PublicSite): Metadata {
   const { seo } = site;
   const base = siteBaseUrl(site);
@@ -26,9 +50,8 @@ export function siteMetadata(site: PublicSite): Metadata {
       ? undefined
       : [
           {
-            url: shareImage.url,
-            width: shareImage.width ?? undefined,
-            height: shareImage.height ?? undefined,
+            url: shareImageUrl(shareImage.url),
+            ...shareSize(shareImage.url, shareImage.width, shareImage.height),
             alt: shareImage.alt ?? ORGANIZATION_NAME,
           },
         ];

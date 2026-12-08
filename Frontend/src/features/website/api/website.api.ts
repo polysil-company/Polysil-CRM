@@ -93,7 +93,10 @@ export function createPortalProfile({
   });
 }
 
-/** SITE-005 · POST /portal/complaints. 422 `order_not_yours`, a field. */
+/**
+ * SITE-005 · POST /portal/complaints (FS-096). 409 `profile_required`; 422 `order_not_yours`,
+ * `no_territory`, a field; 503 `no_checker`; 429 `too_many`.
+ */
 export function createPortalComplaint({
   body,
   idempotencyKey,
@@ -113,7 +116,10 @@ export function createPortalComplaint({
   });
 }
 
-/** SITE-006 · POST /portal/enquiries — a new request, which becomes a lead. */
+/**
+ * SITE-006 · POST /portal/enquiries — a new request, which becomes a lead. `product_ids` are
+ * website product item ids (FS-097). Past three a day: 200 with the latest, `created: false`.
+ */
 export function createPortalEnquiry({
   body,
   idempotencyKey,
@@ -133,7 +139,7 @@ export function createPortalEnquiry({
   });
 }
 
-/** SITE-007 · POST /portal/feedback. */
+/** SITE-007 · POST /portal/feedback. 409 `profile_required`; 429 `too_many` past three a day. */
 export function createPortalFeedback({
   body,
   idempotencyKey,
@@ -167,7 +173,7 @@ export function getAdminContent(signal?: AbortSignal): Promise<AdminContent> {
   });
 }
 
-/** SITE-009 · POST /website/items. 422 a field, `group_required`, `media_count`. */
+/** SITE-009 · POST /website/items. 422 with `fields` (`group_id`, `media_ids` among them). */
 export function createSiteItem({
   body,
   idempotencyKey,

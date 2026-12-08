@@ -492,12 +492,18 @@ const portalEnquiryCreatedWireSchema = z.object({
   inquiry_no: z.string(),
   status: z.string(),
   created_at: isoDateTime,
+  /** FS-096 · False past three leads a day: the answer is the latest, and nothing new is made. */
+  created: z.boolean().nullish(),
 });
 export type PortalEnquiryCreatedWire = z.input<typeof portalEnquiryCreatedWireSchema>;
 
 export const portalEnquiryCreatedSchema = z
   .object({ data: portalEnquiryCreatedWireSchema })
-  .transform(({ data }) => ({ code: data.inquiry_no, status: data.status }));
+  .transform(({ data }) => ({
+    code: data.inquiry_no,
+    status: data.status,
+    created: data.created !== false,
+  }));
 export type PortalEnquiryCreated = z.output<typeof portalEnquiryCreatedSchema>;
 
 /** POST /portal/feedback: about Polysil in general, not one order (that is FARM-003). */

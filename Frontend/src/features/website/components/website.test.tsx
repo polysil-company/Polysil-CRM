@@ -7,10 +7,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "@/components/ui/sonner";
 import { getPortalMe } from "@/features/portal/api/portal.api";
 import { patchSettings } from "@/features/settings/api/settings.api";
-import { getAdminContent } from "@/features/website/api/website.api";
+import {
+  createPortalComplaint,
+  createPortalEnquiry,
+  getAdminContent,
+} from "@/features/website/api/website.api";
 import { itemsOfKind } from "@/features/website/lib/member-items";
 import { sectionOf } from "@/features/website/lib/site-sections";
 import { registerAccessTokenProvider } from "@/lib/api/client";
+import { ApiError } from "@/lib/api/errors";
 import { buildApiUrl } from "@/lib/api/url";
 import { writeMockConsumerMobile, writeMockRole } from "@/lib/dev/mock-settings";
 import { resetMockDb } from "@/mocks/db";
@@ -19,7 +24,7 @@ import { server } from "@/mocks/node";
 import { renderWithProviders } from "@/test/render";
 
 import { SiteSectionCard } from "./admin/site-section-card";
-import { FarmerActionDialogs } from "./farmer-actions";
+import { FarmerActionDialogs, farmerRefusal } from "./farmer-actions";
 import { ProfileForm } from "./profile-form";
 import { SiteFrontPage } from "./site-front-page";
 
@@ -77,7 +82,7 @@ describe("[SITE-001] The public front page", () => {
 describe("[SITE-005] A farmer raises a complaint from the website", () => {
   afterEach(reset);
 
-  it("asks for a sentence, then gives the complaint number", async () => {
+  it("asks what went wrong, then gives the complaint number", async () => {
     reset();
     await portalOn();
     signInAsFarmer(HITESH);
@@ -88,21 +93,79 @@ describe("[SITE-005] A farmer raises a complaint from the website", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("heading", { name: "Raise a complaint" })).toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText("What went wrong?"), "Leaks");
     await user.click(within(dialog).getByRole("button", { name: "Send complaint" }));
-    expect(
-      await within(dialog).findByText("Tell us what went wrong in a sentence or two."),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("Tell us what went wrong.")).toBeInTheDocument();
 
-    await user.type(
-      within(dialog).getByLabelText("What went wrong?"),
-      " at every joint in the second row.",
-    );
+    await user.type(within(dialog).getByLabelText("What went wrong?"), "Leaks");
     await user.click(within(dialog).getByRole("button", { name: "Send complaint" }));
     expect(
       await screen.findByRole("heading", { name: "Complaint registered" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Your complaint number is /)).toBeInTheDocument();
+  });
+});
+
+describe("[SITE-005] The website forms' refusals (FS-096)", () => {
+  afterEach(reset);
+
+  it("words each refusal so the farmer knows what to do", () => {
+    const refusal = (status: number, code: string): ApiError =>
+      new ApiError({
+        kind: "http",
+        status,
+        code,
+        message: code,
+        dataId: "SITE-005",
+        requestId: "r-1",
+        method: "POST",
+        path: "/portal/complaints",
+      });
+    expect(farmerRefusal(refusal(409, "profile_required"))).toMatch(/name and place first/);
+    expect(farmerRefusal(refusal(422, "no_territory"))).toMatch(/don't know your district/);
+    expect(farmerRefusal(refusal(503, "no_checker"))).toMatch(/No one is taking complaints/);
+    expect(farmerRefusal(refusal(429, "too_many"))).toMatch(/three today/);
+  });
+
+  it("refuses a fourth complaint in a day with the backend's 429", async () => {
+    reset();
+    await portalOn();
+    signInAsFarmer(HITESH);
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <FarmerActionDialogs products={[]} />
+        <Toaster />
+      </>,
+      { searchParams: "?action=complaint" },
+    );
+    for (let sent = 0; sent < 3; sent += 1) {
+      await createPortalComplaint({
+        body: { order_no: null, description: `Leak ${String(sent)}` },
+        idempotencyKey: `k-${String(sent)}`,
+      });
+    }
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("What went wrong?"), "Another leak");
+    await user.click(within(dialog).getByRole("button", { name: "Send complaint" }));
+    expect(await screen.findByText(/You've sent three today/)).toBeInTheDocument();
+  });
+
+  it("says a fourth request in a day is already with us, without a new number", async () => {
+    reset();
+    await portalOn();
+    signInAsFarmer(HITESH);
+    const answers = [];
+    for (let sent = 0; sent < 4; sent += 1) {
+      answers.push(
+        await createPortalEnquiry({
+          body: { product_ids: [], land_hectares: null, note: `Need ${String(sent)}` },
+          idempotencyKey: `e-${String(sent)}`,
+        }),
+      );
+    }
+    expect(answers.map((answer) => answer.created)).toContain(false);
+    const repeat = answers.at(-1);
+    expect(repeat?.created).toBe(false);
   });
 });
 

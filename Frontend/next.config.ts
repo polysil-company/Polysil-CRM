@@ -59,7 +59,13 @@ function siteMediaPatterns(): URL[] {
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
-  images: { remotePatterns: siteMediaPatterns() },
+  images: {
+    remotePatterns: siteMediaPatterns(),
+    // FS-097 · A website picture's link is cached 50 minutes; Next's default keeps a resized copy
+    // 4 hours, so a hidden picture would stay that long. The optimiser follows the media link's
+    // redirect to storage, checking only the first address against `remotePatterns`.
+    minimumCacheTTL: 3000,
+  },
   typedRoutes: true,
   poweredByHeader: false,
   headers() {

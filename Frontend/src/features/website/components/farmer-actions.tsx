@@ -171,8 +171,32 @@ function showFieldErrors<TName extends string>(
   return true;
 }
 
+/**
+ * FS-096 · The backend's refusals of a farmer's form, in words they can act on. Anything else
+ * falls back to the usual wording.
+ */
+export function farmerRefusal(error: unknown): string {
+  if (isApiError(error)) {
+    switch (error.code) {
+      case "profile_required":
+        return "Tell us your name and place first, on your page.";
+      case "no_territory":
+        return "We don't know your district yet, so we can't send this to a team. Please call us.";
+      case "no_checker":
+        return "No one is taking complaints for your area just now. Please call us.";
+      case "too_many":
+        return "You've sent three today. Please try again tomorrow, or call us.";
+      case "order_not_yours":
+        return "That order isn't on your record. Pick another, or Not about one order.";
+      default:
+        break;
+    }
+  }
+  return toUserFacingError(error).description;
+}
+
 function failed(title: string, error: unknown): void {
-  toast.error(title, { description: toUserFacingError(error).description });
+  toast.error(title, { description: farmerRefusal(error) });
 }
 
 /* ── SITE-005 · A complaint ─────────────────────────────────────────────────── */
@@ -184,7 +208,7 @@ const complaintSchema = z.object({
   description: z
     .string()
     .trim()
-    .min(10, "Tell us what went wrong in a sentence or two.")
+    .min(1, "Tell us what went wrong.")
     .max(2000, "Keep it under 2,000 letters."),
 });
 type ComplaintValues = z.infer<typeof complaintSchema>;
@@ -224,6 +248,10 @@ function ComplaintForm({ onDone }: { onDone: (done: Done) => void }): React.JSX.
       });
     },
     onError: (error) => {
+      if (isApiError(error) && error.code === "order_not_yours") {
+        form.setError("orderNo", { message: farmerRefusal(error) });
+        return;
+      }
       if (
         showFieldErrors(error, { order_no: "orderNo", description: "description" }, form.setError)
       ) {
@@ -359,10 +387,18 @@ function RequestForm({
     fn: "handleNewRequest",
     onSuccess: (created) => {
       idempotency.reset();
-      onDone({
-        title: "Request sent",
-        body: `Your inquiry number is ${created.code}. The Polysil officer for your area will call you.`,
-      });
+      // FS-096 · Past three a day the backend keeps the latest instead of making another.
+      onDone(
+        created.created
+          ? {
+              title: "Request sent",
+              body: `Your inquiry number is ${created.code}. The Polysil officer for your area will call you.`,
+            }
+          : {
+              title: "We have your request",
+              body: `You've already sent us requests today; the latest is ${created.code}. The Polysil officer for your area will call you.`,
+            },
+      );
     },
     onError: (error) => {
       if (isApiError(error) && error.status === 409 && error.code === "profile_required") {

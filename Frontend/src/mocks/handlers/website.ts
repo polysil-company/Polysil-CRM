@@ -324,7 +324,7 @@ const profileSchema = z.object({
 
 const complaintSchema = z.object({
   order_no: z.string().min(1).nullable(),
-  description: z.string().trim().min(10, "Tell us what went wrong in a sentence or two.").max(2000),
+  description: z.string().trim().min(1, "Tell us what went wrong.").max(2000),
 });
 
 const enquirySchema = z.object({
@@ -339,10 +339,24 @@ const enquirySchema = z.object({
 
 const feedbackSchema = z.object({
   score: z.number().int().min(1, "1 to 5 stars.").max(5, "1 to 5 stars."),
-  message: z.string().trim().min(3, "Write a few words.").max(1000),
+  message: z.string().trim().min(1, "Write a few words.").max(1000),
 });
 
 let webComplaintSerial = 0;
+
+/** FS-096 · Three of each a day from one farmer; past that, complaints and feedback get 429. */
+const DAILY_LIMIT = 3;
+
+function today(iso: string): boolean {
+  return iso.slice(0, 10) === new Date().toISOString().slice(0, 10);
+}
+
+/** FS-096 · Every form answers 409 `profile_required` until the name and place are given. */
+function profileMissing(customer: { readonly territory: unknown }): Response | null {
+  return customer.territory === null
+    ? errorResponse(409, "profile_required", "Tell us your name and place first.")
+    : null;
+}
 
 export const websiteHandlers = [
   /* SITE-001 */
@@ -417,9 +431,17 @@ export const websiteHandlers = [
     if (customer instanceof Response) return customer;
     const missingKey = needsKey(request);
     if (missingKey) return missingKey;
+    const noProfile = profileMissing(customer);
+    if (noProfile) return noProfile;
     const parsed = complaintSchema.safeParse(await request.json());
     if (!parsed.success) return invalid(fieldsOf(parsed.error));
     const { order_no: orderNo, description } = parsed.data;
+    const sentToday = mockDb.complaints.filter(
+      (item) => item.raised_by?.id === customer.id && today(item.created_at),
+    ).length;
+    if (sentToday >= DAILY_LIMIT) {
+      return errorResponse(429, "too_many", "Three complaints a day at most.");
+    }
     const leads = new Set(
       mockDb.leads.filter((lead) => lead.customer_id === customer.id).map((lead) => lead.id),
     );
@@ -505,6 +527,20 @@ export const websiteHandlers = [
     if (customer.territory === null) {
       return errorResponse(409, "profile_required", "Tell us your name and place first.");
     }
+    // FS-096 · Past three leads a day (the profile's included): the latest, and nothing new.
+    const todays = mockDb.leads.filter(
+      (item) => item.customer_id === customer.id && today(item.created_at),
+    );
+    const latest = todays[0];
+    if (todays.length >= DAILY_LIMIT && latest !== undefined) {
+      const data: PortalEnquiryCreatedWire = {
+        inquiry_no: latest.inquiry_no,
+        status: "in_progress",
+        created_at: latest.created_at,
+        created: false,
+      };
+      return HttpResponse.json({ data });
+    }
     const names = body.product_ids.flatMap((id) => {
       const product = website().items.find((item) => item.id === id && item.kind === "product");
       return product === undefined ? [] : [product.title];
@@ -534,6 +570,7 @@ export const websiteHandlers = [
       inquiry_no: lead.inquiry_no,
       status: "in_progress",
       created_at: lead.created_at,
+      created: true,
     };
     return HttpResponse.json({ data }, { status: 201 });
   }),
@@ -546,8 +583,16 @@ export const websiteHandlers = [
     if (customer instanceof Response) return customer;
     const missingKey = needsKey(request);
     if (missingKey) return missingKey;
+    const noProfile = profileMissing(customer);
+    if (noProfile) return noProfile;
     const parsed = feedbackSchema.safeParse(await request.json());
     if (!parsed.success) return invalid(fieldsOf(parsed.error));
+    const sentToday = website().feedback.filter(
+      (item) => item.mobile === customer.mobile && today(item.created_at),
+    ).length;
+    if (sentToday >= DAILY_LIMIT) {
+      return errorResponse(429, "too_many", "Three a day at most.");
+    }
     const entry = {
       id: crypto.randomUUID(),
       mobile: customer.mobile,
@@ -556,6 +601,23 @@ export const websiteHandlers = [
       created_at: new Date().toISOString(),
     };
     website().feedback.unshift(entry);
+    /* FS-096 · The backend keeps it as a general rating, which staff read on the ratings page. */
+    mockDb.ratings.unshift({
+      id: entry.id,
+      target: "general",
+      score: entry.score,
+      comment: entry.message,
+      rated_by: "customer",
+      entered_by: null,
+      entered_via: "portal",
+      partner: null,
+      lead: null,
+      order: null,
+      complaint: null,
+      product: null,
+      customer: { name: customer.name ?? "", mobile: customer.mobile },
+      created_at: entry.created_at,
+    });
     return HttpResponse.json(
       { data: { id: entry.id, created_at: entry.created_at } },
       { status: 201 },

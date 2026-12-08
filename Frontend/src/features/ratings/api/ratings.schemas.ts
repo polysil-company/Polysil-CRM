@@ -9,8 +9,13 @@ import { cursorPageSchema, type CursorPage, type PageMetaWire } from "@/lib/api/
  * how much it orders.
  */
 
-export const RATING_TARGETS = ["installation", "service", "product"] as const;
+/** `general` is a farmer's feedback from the website (FS-096): read only, never recorded here. */
+export const RATING_TARGETS = ["installation", "service", "product", "general"] as const;
 export type RatingTarget = (typeof RATING_TARGETS)[number];
+
+/** What staff and dealers record from the CRM. */
+export const RATEABLE_TARGETS = ["installation", "service", "product"] as const;
+export type RateableTarget = (typeof RATEABLE_TARGETS)[number];
 
 export const RATED_BY = ["customer", "dealer"] as const;
 export type RatedBy = (typeof RATED_BY)[number];
@@ -44,6 +49,8 @@ const ratingWireSchema = z.object({
   order: docSchema.nullable(),
   complaint: docSchema.nullable(),
   product: z.object({ id, description: z.string() }).nullable(),
+  /** General feedback only (FS-096): the farmer as they gave it. */
+  customer: z.object({ name: z.string(), mobile: z.string().nullable() }).nullish(),
   created_at: isoDateTime,
 });
 export type RatingWire = z.input<typeof ratingWireSchema>;
@@ -63,6 +70,10 @@ export const ratingSchema = ratingWireSchema.transform((wire) => ({
   order: wire.order,
   complaint: wire.complaint,
   product: wire.product === null ? null : { id: wire.product.id, name: wire.product.description },
+  customer:
+    wire.customer === null || wire.customer === undefined
+      ? null
+      : { name: wire.customer.name.trim() || null, mobile: wire.customer.mobile },
   createdAt: wire.created_at,
 }));
 export type Rating = z.output<typeof ratingSchema>;
@@ -84,7 +95,7 @@ export interface RatingListParams {
 }
 
 export interface RatingCreateRequest {
-  readonly target: RatingTarget;
+  readonly target: RateableTarget;
   readonly sales_order_id?: string | null;
   readonly complaint_id?: string | null;
   readonly product_id?: string | null;

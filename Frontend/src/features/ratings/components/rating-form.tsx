@@ -20,8 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCreateRating } from "@/features/ratings/api/ratings.mutations";
 import {
   RATING_COMMENT_MAX,
+  type RateableTarget,
   type RatingCreateRequest,
-  type RatingTarget,
 } from "@/features/ratings/api/ratings.schemas";
 import { ratingRefusal, SCORE_LABELS } from "@/features/ratings/lib/rating-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -37,7 +37,7 @@ const log = createLogger({
 
 /** What is being rated, and how the form names it. */
 export interface RatingSubject {
-  readonly target: RatingTarget;
+  readonly target: RateableTarget;
   readonly salesOrderId?: string;
   readonly complaintId?: string;
   readonly productId?: string;
@@ -45,7 +45,7 @@ export interface RatingSubject {
   readonly name: string;
 }
 
-const QUESTIONS: Readonly<Record<RatingTarget, string>> = {
+const QUESTIONS: Readonly<Record<RateableTarget, string>> = {
   installation: "How was the installation?",
   product: "How is the product?",
   service: "How was the service?",
