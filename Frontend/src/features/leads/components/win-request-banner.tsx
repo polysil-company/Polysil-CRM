@@ -139,7 +139,13 @@ function WithdrawButton({ lead }: { lead: BannerLead }): React.JSX.Element {
   );
 }
 
-function ConfirmButton({ lead, request }: { lead: BannerLead; request: WinRequest }): React.JSX.Element {
+function ConfirmButton({
+  lead,
+  request,
+}: {
+  lead: BannerLead;
+  request: WinRequest;
+}): React.JSX.Element {
   const answer = useAnswerWinRequest();
   const idempotency = useIdempotencyKey();
   const run = useAsyncAction({
@@ -178,7 +184,13 @@ function ConfirmButton({ lead, request }: { lead: BannerLead; request: WinReques
   );
 }
 
-function DeclineDialog({ lead, request }: { lead: BannerLead; request: WinRequest }): React.JSX.Element {
+function DeclineDialog({
+  lead,
+  request,
+}: {
+  lead: BannerLead;
+  request: WinRequest;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [remark, setRemark] = useState("");
   const [remarkError, setRemarkError] = useState<string | null>(null);
