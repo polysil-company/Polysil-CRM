@@ -1,7 +1,7 @@
 "use client";
 
-import { Settings02Icon } from "@hugeicons/core-free-icons";
-import { useQuery } from "@tanstack/react-query";
+import { Add01Icon, Delete02Icon, Settings02Icon } from "@hugeicons/core-free-icons";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -13,20 +13,34 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { territoryListQueryOptions } from "@/features/masters/api/masters.queries";
 import { GST_SLABS } from "@/features/products/api/products.schemas";
 import { formatRate } from "@/features/quotations/lib/quotation-labels";
 import { useCan } from "@/features/session/hooks/use-session";
 import { usePatchSettings } from "@/features/settings/api/settings.mutations";
 import { settingsQueryOptions } from "@/features/settings/api/settings.queries";
-import type { Setting, SettingsPatchRequest } from "@/features/settings/api/settings.schemas";
+import type {
+  Setting,
+  SettingsPatchRequest,
+  StateAmount,
+} from "@/features/settings/api/settings.schemas";
 import { roleListQueryOptions } from "@/features/users/api/users.queries";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { toUserFacingError } from "@/lib/api/error-messages";
 import { readFieldErrors } from "@/lib/api/errors";
-import { formatNumber } from "@/lib/format";
+import { formatInr, formatNumber } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({
@@ -158,9 +172,18 @@ const COPY: Readonly<Record<string, SettingCopy>> = {
     title: "Sign-in codes to customers in an hour",
     section: "customers",
   },
-  dealer_deposit_amount: { title: "A new dealer's deposit, in rupees", section: "applications" },
+  // ADMN-011 · FS-102: a deposit per state, and the amount for any state not listed.
+  dealer_deposit_amount: {
+    title: "A new dealer's deposit, any other state, in rupees",
+    section: "applications",
+  },
+  dealer_deposit_by_state: { title: "A new dealer's deposit, by state", section: "applications" },
   distributor_deposit_amount: {
-    title: "A new distributor's deposit, in rupees",
+    title: "A new distributor's deposit, any other state, in rupees",
+    section: "applications",
+  },
+  distributor_deposit_by_state: {
+    title: "A new distributor's deposit, by state",
     section: "applications",
   },
   deposit_relaxation_roles: { title: "Who may lower or waive a deposit", section: "applications" },
@@ -220,9 +243,26 @@ function draftOf(setting: Setting): string | readonly string[] {
       return setting.value;
     case "staff_roles":
       return setting.value;
+    case "state_amounts":
+      return setting.value.map((row) => rowText(row.code, String(row.amount)));
     case "unknown":
       return setting.value;
   }
+}
+
+/**
+ * ADMN-011 · A `state_amounts` row in the draft: "GJ:50000". The draft keeps strings, so a
+ * half-typed amount isn't lost; a code never holds a colon.
+ */
+function rowText(code: string, amount: string): string {
+  return `${code}:${amount}`;
+}
+
+function rowOf(text: string): { code: string; amount: string } {
+  const at = text.indexOf(":");
+  return at < 0
+    ? { code: text, amount: "" }
+    : { code: text.slice(0, at), amount: text.slice(at + 1) };
 }
 
 function same(left: string | readonly string[], right: string | readonly string[]): boolean {
@@ -259,6 +299,23 @@ function problemOf(setting: Setting, draft: string | readonly string[]): string 
   if (setting.kind === "staff_roles" && (!Array.isArray(draft) || draft.length === 0)) {
     return "Choose at least one role.";
   }
+  if (setting.kind === "state_amounts") {
+    const rows = (Array.isArray(draft) ? draft : []).map(rowOf);
+    if (rows.some((row) => row.code === "")) return "Choose a state on each row, or remove it.";
+    const codes = rows.map((row) => row.code.toUpperCase());
+    if (new Set(codes).size !== codes.length) return "A state is listed twice.";
+    for (const row of rows) {
+      const text = row.amount.trim();
+      const value = Number(text);
+      if (
+        !/^\d+$/.test(text) ||
+        (setting.min !== null && value < setting.min) ||
+        (setting.max !== null && value > setting.max)
+      ) {
+        return `${row.code}: whole rupees, ${formatNumber(setting.min ?? 0)} to ${formatNumber(setting.max ?? 10_000_000)}.`;
+      }
+    }
+  }
   return null;
 }
 
@@ -266,7 +323,7 @@ function problemOf(setting: Setting, draft: string | readonly string[]): string 
 function requestValueOf(
   setting: Setting,
   draft: string | readonly string[],
-): string | number | readonly string[] | readonly number[] {
+): SettingsPatchRequest["values"][string] {
   switch (setting.kind) {
     case "int":
       return Number(typeof draft === "string" ? draft.trim() : "0");
@@ -283,6 +340,13 @@ function requestValueOf(
     }
     case "staff_roles":
       return Array.isArray(draft) ? draft : [];
+    case "state_amounts":
+      // The whole map: it replaces the stored one, and `{}` clears it.
+      return Object.fromEntries(
+        (Array.isArray(draft) ? draft : [])
+          .map(rowOf)
+          .map((row) => [row.code.toUpperCase(), Number(row.amount.trim())]),
+      );
     case "choice":
     case "unknown":
       return typeof draft === "string" ? draft : "";
@@ -358,7 +422,13 @@ function SettingsForm({ settings }: { settings: readonly Setting[] }): React.JSX
       if (fields !== null) {
         const mapped: Record<string, string> = {};
         for (const [path, message] of Object.entries(fields)) {
-          mapped[path.replace(/^values\./, "")] = `The backend refused it: ${message}.`;
+          const bare = path.replace(/^values\./, "");
+          // ADMN-011 · `values.dealer_deposit_by_state.GJ` goes under its table.
+          const key =
+            settings.find((item) => bare === item.key || bare.startsWith(`${item.key}.`))?.key ??
+            bare;
+          const text = `The backend refused it: ${message}.`;
+          mapped[key] = mapped[key] === undefined ? text : `${mapped[key]} ${text}`;
         }
         setServer(mapped);
         return;
@@ -533,6 +603,8 @@ function ReadOnlyValue({ setting }: { setting: Setting }): React.JSX.Element {
             : setting.value.map((option) => choiceLabel(setting.key, option)).join(", ")}
         </>
       );
+    case "state_amounts":
+      return <StateAmountsText value={setting.value} />;
     case "unknown":
       return <>{setting.value === "" ? "Not set" : setting.value}</>;
   }
@@ -631,6 +703,18 @@ function SettingEditor({
         title={title}
         ordered={COPY[setting.key]?.ordered === true}
         value={Array.isArray(value) ? value : []}
+        onChange={onChange}
+      />
+    );
+  }
+  if (setting.kind === "state_amounts") {
+    return (
+      <StateAmountsEditor
+        id={id}
+        title={title}
+        max={setting.max}
+        rows={Array.isArray(value) ? value : []}
+        describedBy={error === undefined ? undefined : describedBy}
         onChange={onChange}
       />
     );
@@ -745,6 +829,166 @@ function RolesEditor({
         </FieldDescription>
       ) : null}
     </>
+  );
+}
+
+/** ADMN-011 · The states that have a code: a deposit map is keyed by it (FS-102). */
+function useStatesWithCodes(): {
+  readonly states: readonly { readonly code: string; readonly name: string }[];
+  readonly pending: boolean;
+  readonly failed: boolean;
+} {
+  const query = useInfiniteQuery(
+    territoryListQueryOptions({ level: "state", parentId: null, q: "" }),
+  );
+  const states = (query.data?.pages ?? [])
+    .flatMap((page) => page.items)
+    .flatMap((territory) =>
+      territory.code === null ? [] : [{ code: territory.code.toUpperCase(), name: territory.name }],
+    )
+    .sort((left, right) => left.name.localeCompare(right.name));
+  return { states, pending: query.isPending, failed: query.isError };
+}
+
+/** ADMN-011 · "Gujarat ₹50,000 · Maharashtra ₹25,000", or what applies when none is listed. */
+function StateAmountsText({ value }: { value: readonly StateAmount[] }): React.JSX.Element {
+  const { states } = useStatesWithCodes();
+  if (value.length === 0) return <>No state listed: every state takes the amount for any other.</>;
+  const nameOf = (code: string): string =>
+    states.find((state) => state.code === code.toUpperCase())?.name ?? code;
+  return (
+    <>{value.map((row) => `${nameOf(row.code)} ${formatInr(String(row.amount))}`).join(" · ")}</>
+  );
+}
+
+/**
+ * ADMN-011 · A table of states and their amounts (FS-102): a state from those with a code, whole
+ * rupees, Remove, and Add state. The whole map is saved; an empty one clears it.
+ */
+function StateAmountsEditor({
+  id,
+  title,
+  max,
+  rows,
+  describedBy,
+  onChange,
+}: {
+  id: string;
+  title: string;
+  max: number | null;
+  rows: readonly string[];
+  describedBy: string | undefined;
+  onChange: (next: readonly string[]) => void;
+}): React.JSX.Element {
+  const { states, pending, failed } = useStatesWithCodes();
+  const parsed = rows.map(rowOf);
+  const taken = new Set(parsed.map((row) => row.code.toUpperCase()));
+  const setRow = (index: number, next: { code: string; amount: string }): void => {
+    onChange(rows.map((row, at) => (at === index ? rowText(next.code, next.amount) : row)));
+  };
+  if (pending) return <Skeleton className="h-16 w-full" />;
+  return (
+    <div className="flex flex-col gap-2">
+      {failed ? (
+        <p className="text-sm text-muted-foreground">
+          The states couldn&apos;t be loaded, so only the codes show.
+        </p>
+      ) : null}
+      {parsed.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No state listed: every state takes the amount for any other.
+        </p>
+      ) : (
+        <ul
+          aria-label={`${title}: by state`}
+          aria-describedby={describedBy}
+          className="flex flex-col gap-2"
+        >
+          {parsed.map((row, index) => {
+            const stateItems = states
+              .filter((state) => state.code === row.code.toUpperCase() || !taken.has(state.code))
+              .map((state) => ({ value: state.code, label: state.name }));
+            const known = stateItems.some((item) => item.value === row.code.toUpperCase());
+            const items =
+              row.code === "" || known
+                ? stateItems
+                : [{ value: row.code, label: row.code }, ...stateItems];
+            const rowName = items.find((item) => item.value === row.code.toUpperCase())?.label;
+            return (
+              <li
+                key={`${String(index)}-${row.code}`}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <Select
+                  items={items}
+                  value={row.code === "" ? null : row.code.toUpperCase()}
+                  onValueChange={(next) => {
+                    if (typeof next === "string") setRow(index, { ...row, code: next });
+                  }}
+                >
+                  <SelectTrigger
+                    id={`${id}-state-${String(index)}`}
+                    aria-label={`State, row ${String(index + 1)}`}
+                    className="w-48"
+                  >
+                    <SelectValue placeholder="Choose a state" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {items.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <InputGroup className="w-40">
+                  <InputGroupAddon>₹</InputGroupAddon>
+                  <InputGroupInput
+                    aria-label={`Amount for ${rowName ?? `row ${String(index + 1)}`}`}
+                    inputMode="numeric"
+                    className="tabular-nums"
+                    value={row.amount}
+                    onChange={(event) => {
+                      setRow(index, { ...row, amount: event.target.value });
+                    }}
+                  />
+                </InputGroup>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove ${rowName ?? `row ${String(index + 1)}`}`}
+                  onClick={() => {
+                    onChange(rows.filter((_, at) => at !== index));
+                  }}
+                >
+                  <Icon icon={Delete02Icon} />
+                  Remove
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={!failed && states.every((state) => taken.has(state.code))}
+          onClick={() => {
+            onChange([...rows, rowText("", "")]);
+          }}
+        >
+          <Icon icon={Add01Icon} />
+          Add state
+        </Button>
+        <span className="text-xs text-muted-foreground">
+          Whole rupees{max === null ? "" : `, up to ${formatInr(String(max))}`}. A state with no
+          code can&apos;t be listed: give it one in Masters → Territories.
+        </span>
+      </div>
+    </div>
   );
 }
 

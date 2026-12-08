@@ -339,6 +339,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | ADMN-008 | Org chart — who reports to whom, my team, or the whole company (`GET /users/org-chart`) | shared | in-progress |
 | ADMN-009 | Setup check — people and partners set up so that leads, dealers or approvals go astray (`GET /users/setup-check`, FS-082) | shared | in-progress |
 | ADMN-010 | Reports to: a staff member's named manager (`GET /users/reports-to-choices`, `reports_to_user_id`), and who a step or check waits on (FS-099) | shared | in-progress |
+| ADMN-011 | Deposit per state: a new dealer's and distributor's deposit for each state (`PATCH /settings`, kind `state_amounts`, FS-102) | shared | in-progress |
 | SITE-001 | Public website — information, Product Master, phone-number entry | shared | planned |
 | NOTIF-001 | In-app notifications — bell, latest notifications and unread count | shared | in-progress |
 | NOTIF-002 | Mark notifications as read — one or all | shared | in-progress |

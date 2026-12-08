@@ -1857,6 +1857,15 @@ export const DATA_IDS = {
     notes:
       "FS-099. reports_to_user_id on create and edit (null clears); reports_to and reports_to_active on the user; waiting_on_person on approval steps and inbox rows; checker on a complaint. 422 reports_to_invalid, reports_to_broken.",
   },
+  "ADMN-011": {
+    domain: "ADMN",
+    title: "Deposit per state — a new dealer's and distributor's deposit for each state",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /settings", "PATCH /settings"],
+    notes:
+      "FS-102. Settings of kind state_amounts: dealer_deposit_by_state and distributor_deposit_by_state, a map of state code to whole rupees, sent whole. A state not listed takes the any-other-state amount. 422 fields under values.<key>.",
+  },
   "SITE-001": {
     domain: "SITE",
     title: "Public website — information, Product Master, phone-number entry",

@@ -14,6 +14,7 @@ export const SETTING_KINDS = [
   "slabs",
   "set",
   "staff_roles",
+  "state_amounts",
 ] as const;
 
 type KnownKind = (typeof SETTING_KINDS)[number];
@@ -24,8 +25,10 @@ const settingWireSchema = z.object({
    * choice: one of `allowed`; int: a whole number in `min`..`max`; roles: role codes;
    * bands: four whole numbers, zero or more, strictly rising (FS-043); slabs: GST slabs as
    * strings such as "18", at least one, each a slab in force, none twice (FS-069); set: some of
-   * `allowed`, none twice; staff_roles: at least one staff role code (FS-071). Any other kind is
-   * read, and shown read-only, so a kind added later can't take the whole page down.
+   * `allowed`, none twice; staff_roles: at least one staff role code (FS-071); state_amounts: a
+   * map of state code to whole rupees, 0 to `max`, a state not listed taking the setting the
+   * description names (ADMN-011, FS-102). Any other kind is read, and shown read-only, so a kind
+   * added later can't take the whole page down.
    */
   kind: z.string().min(1),
   value: z.unknown(),
@@ -95,6 +98,16 @@ export type Setting =
     }
   | {
       readonly key: string;
+      readonly kind: "state_amounts";
+      /** ADMN-011 · Each state's amount, by its code, in the order stored. */
+      readonly value: readonly StateAmount[];
+      readonly min: number | null;
+      readonly max: number | null;
+      readonly description: string;
+      readonly updatedAt: string;
+    }
+  | {
+      readonly key: string;
       /** A kind this screen doesn't know yet: shown as text, never edited. */
       readonly kind: "unknown";
       readonly wireKind: string;
@@ -102,6 +115,19 @@ export type Setting =
       readonly description: string;
       readonly updatedAt: string;
     };
+
+/** ADMN-011 · One state's amount in a `state_amounts` setting. */
+export interface StateAmount {
+  readonly code: string;
+  readonly amount: number;
+}
+
+/** A `state_amounts` value: an object of code to rupees; anything else reads as empty. */
+function stateAmountsOf(value: unknown): StateAmount[] {
+  const parsed = z.record(z.string(), z.number()).safeParse(value);
+  if (!parsed.success) return [];
+  return Object.entries(parsed.data).map(([code, amount]) => ({ code, amount }));
+}
 
 function isKnownKind(kind: string): kind is KnownKind {
   return SETTING_KINDS.some((known) => known === kind);
@@ -157,6 +183,14 @@ function toSetting(wire: z.output<typeof settingWireSchema>): Setting {
       };
     case "staff_roles":
       return { ...base, kind: "staff_roles", value: listOf(value).map(textOf) };
+    case "state_amounts":
+      return {
+        ...base,
+        kind: "state_amounts",
+        value: stateAmountsOf(value),
+        min: wire.min,
+        max: wire.max,
+      };
   }
 }
 
@@ -168,6 +202,9 @@ export const settingsSchema = z
 /** PATCH /settings: only the settings that change, by key. */
 export interface SettingsPatchRequest {
   readonly values: Readonly<
-    Record<string, string | number | readonly string[] | readonly number[]>
+    Record<
+      string,
+      string | number | readonly string[] | readonly number[] | Readonly<Record<string, number>>
+    >
   >;
 }

@@ -255,7 +255,9 @@ function TerritoryRow({
         </span>
         <span className="text-xs text-muted-foreground">
           {territory.parent === null ? "Top level" : `In ${territory.parent.name}`}
-          {territory.codeLocked ? " · the code numbers its leads and can't change" : ""}
+          {territory.codeLocked
+            ? " · the code numbers its leads or a deposit setting lists it, and can't change"
+            : ""}
           {territory.level === "state" && territory.code === null
             ? " · no code yet: leads here can't be numbered"
             : ""}

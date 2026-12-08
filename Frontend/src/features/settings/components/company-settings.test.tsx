@@ -332,3 +332,110 @@ describe("[ADMN-007] The application settings (FS-071): some of a list, and staf
     expect(await screen.findByLabelText("Times a complaint can be reopened")).toHaveValue("2");
   });
 });
+
+describe("[ADMN-011] A deposit per state (FS-102)", () => {
+  afterEach(reset);
+
+  it("checks the map: a state's code, once each, whole rupees; and stores codes upper-case", async () => {
+    signInAs("admin");
+    const settings = await listSettings();
+    expect(settings.find((item) => item.key === "dealer_deposit_by_state")).toMatchObject({
+      kind: "state_amounts",
+      value: [],
+      max: 10000000,
+    });
+
+    const saved = await patchSettings({ values: { dealer_deposit_by_state: { gj: 50000 } } });
+    expect(saved.find((item) => item.key === "dealer_deposit_by_state")?.value).toEqual([
+      { code: "GJ", amount: 50000 },
+    ]);
+    expect(valueOf("dealer_deposit_by_state")).toEqual({ GJ: 50000 });
+
+    await expect(
+      patchSettings({ values: { dealer_deposit_by_state: { XX: 1 } } }),
+    ).rejects.toMatchObject({
+      status: 422,
+      details: { fields: { dealer_deposit_by_state: "no state XX" } },
+    });
+    await expect(
+      patchSettings({ values: { dealer_deposit_by_state: { gj: 1, GJ: 2 } } }),
+    ).rejects.toMatchObject({
+      status: 422,
+      details: { fields: { dealer_deposit_by_state: "a state is listed twice" } },
+    });
+    await expect(
+      patchSettings({ values: { dealer_deposit_by_state: { GJ: -1 } } }),
+    ).rejects.toMatchObject({
+      status: 422,
+      details: { fields: { dealer_deposit_by_state: "GJ must be whole rupees, 0 to 10000000" } },
+    });
+    // {} clears it.
+    await patchSettings({ values: { dealer_deposit_by_state: {} } });
+    expect(valueOf("dealer_deposit_by_state")).toEqual({});
+  });
+
+  it("adds a state and its amount, and saves the whole map", async () => {
+    signInAs("admin");
+    await patchSettings({ values: { dealer_deposit_by_state: { UP: 10000 } } });
+    const user = show(<CompanySettings />);
+
+    expect(
+      await screen.findByText("A new dealer's deposit, any other state, in rupees"),
+    ).toBeInTheDocument();
+    const table = await screen.findByRole("list", {
+      name: "A new dealer's deposit, by state: by state",
+    });
+    expect(within(table).getByLabelText("Amount for Uttar Pradesh")).toHaveValue("10000");
+
+    const addButtons = screen.getAllByRole("button", { name: "Add state" });
+    const [dealerAdd] = addButtons;
+    if (dealerAdd === undefined) throw new Error("no Add state button");
+    await user.click(dealerAdd);
+    await user.click(within(table).getByLabelText("State, row 2"));
+    await user.click(await screen.findByRole("option", { name: "Gujarat" }));
+    await user.type(within(table).getByLabelText("Amount for Gujarat"), "50000");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(valueOf("dealer_deposit_by_state")).toEqual({ UP: 10000, GJ: 50000 });
+    });
+  });
+
+  it("removes a state, and shows the backend's message under the table", async () => {
+    signInAs("admin");
+    await patchSettings({ values: { dealer_deposit_by_state: { GJ: 50000 } } });
+    server.use(
+      http.patch(buildApiUrl("/settings"), () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "validation_error",
+              message: "Some settings need correcting.",
+              fields: {
+                "values.dealer_deposit_by_state.GJ": "GJ must be whole rupees, 0 to 10000000",
+              },
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = show(<CompanySettings />);
+
+    const table = await screen.findByRole("list", {
+      name: "A new dealer's deposit, by state: by state",
+    });
+    const amount = within(table).getByLabelText("Amount for Gujarat");
+    await user.clear(amount);
+    await user.type(amount, "70000");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(
+      await screen.findByText(/The backend refused it: GJ must be whole rupees, 0 to 10000000/),
+    ).toBeInTheDocument();
+
+    await user.click(within(table).getByRole("button", { name: "Remove Gujarat" }));
+    expect(
+      screen.getAllByText("No state listed: every state takes the amount for any other.").length,
+    ).toBeGreaterThan(0);
+  });
+});

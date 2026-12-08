@@ -13,6 +13,7 @@ dataIds:
   - RPT-002
   - MKT-007
   - ADMN-010
+  - ADMN-011
 author: Claude
 breaking: false
 ---
@@ -26,6 +27,7 @@ breaking: false
 - **The Dealer Performance report** had no rating. The backend's FS-103 (#280) adds each dealer's rating and feedback to its rows.
 - **Marketing items** had no pictures. The backend's FS-100 (#280) stores one per item.
 - **A staff member's manager** was always worked out from their office and role. The backend's FS-099 (#280) lets an admin name one ("Reports to"). Approvals and complaint checks then go to that person and up their chain.
+- **A new partner's deposit** was one amount for dealers and one for distributors, wherever they were. The backend's FS-102 (#280) adds an amount per state.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -120,6 +122,19 @@ breaking: false
   - stores the pick and works out `reports_to_active`;
   - refuses yourself or a pick that doesn't fit (`reports_to_invalid`), and a role change that leaves someone who reports to them at or above them (`reports_to_broken`).
 
+**Deposit per state (ADMN-011, FS-102):**
+
+- **Under Dealer and distributor applications**, Company settings has **A new dealer's deposit, by state** and the same for a distributor. Each is a table: a state, its amount in whole rupees, and **Remove**, with an **Add state** button.
+  - The states are those in Masters → Territories that have a code. A state already listed isn't offered again, and **Add state** turns off when every state is listed.
+  - With no row it says "No state listed: every state takes the amount for any other."
+  - Read-only readers see "Gujarat ₹50,000 · Uttar Pradesh ₹10,000".
+- **The old amounts are relabelled** "A new dealer's deposit, any other state, in rupees" (and for a distributor).
+- **The whole map is sent**, as `{"GJ": 50000}`; an empty table sends `{}`. A blank or non-whole amount, a missing state, or a state twice is caught before sending.
+- **The backend's messages** (`no state XX`, `a state is listed twice`, `GJ must be whole rupees, 0 to 10000000`, and any `values.<key>.*` field) show under that table.
+- **A kind the screen doesn't know** is still shown as read-only text, never as a text field.
+- **The mock** checks the map as the backend does, stores codes upper-case, and a new application's deposit reads its state's amount first, then the amount for any other state.
+- **Territories:** a state a deposit map lists reads `code_locked`, so its code can't be edited. Masters → Territories now says "the code numbers its leads or a deposit setting lists it". If the backend refuses a code change for that reason, the dialog says "A deposit setting lists this state: remove it there first, in Company settings." It no longer shows the wrong "another territory has this code".
+
 ## Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
@@ -160,6 +175,7 @@ breaking: false
   - `waiting_on_person` in `orders.schemas.ts`, `quotations.schemas.ts`, `approvals.schemas.ts`, `order-approval.tsx`, `quotation-lifecycle.ts` and `approvals-inbox.tsx`;
   - `checker` in `complaints.schemas.ts` and `complaint-detail.tsx`;
   - `src/mocks/handlers/users.ts`.
+- **Deposit per state:** `src/features/settings/api/settings.schemas.ts`, `components/company-settings.tsx`, `src/features/masters/components/territory-dialog.tsx` and `territories-panel.tsx`, and `src/mocks/handlers/settings.ts`, `dealer-applications.ts` and `territories.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -200,5 +216,9 @@ breaking: false
   - `order-pdf-and-points.test.tsx`: the order's waiting step names the person;
   - `quotation-lifecycle.test.ts`: the discount banner names the person;
   - `complaint-pdf.test.tsx`: "Check by <name>" on a submitted complaint.
+- **Deposit per state:**
+  - `company-settings.test.tsx`: the map is checked (an unknown code, a state twice, a negative amount), codes are stored upper-case and `{}` clears it; a state is added and the whole map saved; the backend's message shows under the table, and removing the last row says none is listed;
+  - `dealer-applications.test.tsx`: a new dealer in Gujarat takes Gujarat's amount, and a distributor with no Gujarat row takes the amount for any other state;
+  - `territories-ui.test.tsx`: a listed state's code is locked and refused with the backend's reason, and is free again once the state is removed.
 - **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.
