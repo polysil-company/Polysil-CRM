@@ -301,7 +301,7 @@ describe("[CHNL-005] Import partners from Excel", () => {
       skipInvalid: true,
       idempotencyKey: key(),
     });
-    expect(result).toEqual({ created: 2, skipped: 3 });
+    expect(result).toEqual({ created: 2, skipped: 3, unchanged: 0 });
     const added = await listPartners({ ...ALL, q: "Gondal" });
     expect(added.items[0]?.parent?.name).toBe("Mehsana Agro Distributors");
   });

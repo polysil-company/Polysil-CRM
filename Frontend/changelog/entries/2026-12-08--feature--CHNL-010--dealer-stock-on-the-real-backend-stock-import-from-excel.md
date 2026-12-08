@@ -3,8 +3,8 @@ date: 2026-12-08
 type: feature
 title: Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
 dataIds:
-  - CHNL-009
   - CHNL-010
+  - CHNL-009
   - CHNL-011
   - MSTR-020
   - APPR-002
@@ -97,4 +97,4 @@ breaking: false
   - a blank Regional Manager limit refused;
   - refunds still on three managers;
   - Accounts first on a sales order.
-- **`imports.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.
+- **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

@@ -40,8 +40,7 @@ describe("[APPR-002] approval limits", () => {
     expect(rows.filter((row) => row.docType === "complaint")).toEqual([
       expect.objectContaining({ role: "district_manager", maxAmount: "25000.00", unit: "inr" }),
       expect.objectContaining({ role: "state_manager", maxAmount: "100000.00" }),
-      expect.objectContaining({ role: "regional_manager", maxAmount: "2500000.00" }),
-      expect.objectContaining({ role: "md_ceo", maxAmount: null }),
+      expect.objectContaining({ role: "regional_manager", maxAmount: null }),
     ]);
   });
 
@@ -84,7 +83,9 @@ describe("[APPR-002] approval limits", () => {
     expect(rows.filter((row) => row.docType === "sales_order" && row.territory === null)).toEqual([
       expect.objectContaining({ role: "district_manager", maxAmount: "100000.00", unit: "inr" }),
       expect.objectContaining({ role: "state_manager", maxAmount: "500000.00" }),
-      expect.objectContaining({ role: "regional_manager", maxAmount: null }),
+      // FS-094 · the Regional Manager's stand-in, then the MD / CEO with no ceiling.
+      expect.objectContaining({ role: "regional_manager", maxAmount: "2500000.00" }),
+      expect.objectContaining({ role: "md_ceo", maxAmount: null }),
     ]);
     expect(rows.find((row) => row.role === "field_officer")).toMatchObject({
       maxAmount: "5.00",
