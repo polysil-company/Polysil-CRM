@@ -118,6 +118,10 @@ function settle(order: OrderWire): OrderWire {
   }
   // ACCT-004 · worked out on every read, as the backend does.
   order.payments = paymentsBlockFor(order);
+  // SO-014 · the internal copy follows the customer copy; a dealer never sees it (FS-091).
+  order.pdf_internal_state = isStaff() ? order.pdf_state : null;
+  // RWD-005 · expected, then earned, points for the reader (FS-104).
+  order.points = pointsFor(order);
   // DISP-003 · each open line's stock in the order's warehouse, for those who may see stock.
   orderStockFor(order);
   return order;
@@ -593,6 +597,39 @@ function isStaff(): boolean {
   return mockMeFor(readMockRole()).data.user_type === "staff";
 }
 
+/** Mock rule for FS-104: a point per ₹1,000 of goods to the dealer, one per ₹5,000 to staff. */
+const PARTNER_RUPEES_PER_POINT = 1000;
+const STAFF_RUPEES_PER_POINT = 5000;
+
+/**
+ * RWD-005 · The order's reward points as this reader may see them: null on a draft, a cancelled
+ * order or a type other than commercial or industrial; a dealer sees only its own.
+ */
+function pointsFor(order: OrderWire): OrderWire["points"] {
+  if (order.status === "draft" || order.status === "cancelled") return null;
+  if (order.order_type !== "commercial" && order.order_type !== "industrial") return null;
+  const goods = Number(order.totals.taxable) - Number(order.totals.freight ?? "0");
+  const earned = order.status === "dispatched" || order.status === "closed_short";
+  const lastDispatch = order.dispatches
+    .map((dispatch) => dispatch.dispatched_at.slice(0, 10))
+    .sort()
+    .at(-1);
+  const holders: NonNullable<OrderWire["points"]>["holders"] = [];
+  const partnerPoints = Math.floor(goods / PARTNER_RUPEES_PER_POINT);
+  if (order.partner !== null && partnerPoints > 0) {
+    holders.push({ holder: "partner", name: order.partner.name, points: partnerPoints });
+  }
+  const staffPoints = Math.floor(goods / STAFF_RUPEES_PER_POINT);
+  if (isStaff() && order.owner !== null && staffPoints > 0) {
+    holders.push({ holder: "staff", name: order.owner.full_name, points: staffPoints });
+  }
+  return {
+    kind: earned ? "earned" : "expected",
+    holders,
+    as_of: earned ? (lastDispatch ?? null) : new Date().toISOString().slice(0, 10),
+  };
+}
+
 /** FS-054 rule 3: each named lead seen by the caller and qualified or later. */
 function subsidyLeadsRefusal(ids: readonly string[]): Response | null {
   for (const id of ids) {
@@ -954,25 +991,39 @@ export const orderHandlers = [
     });
   }),
 
-  http.get(buildApiUrl("/orders/:orderId/pdf"), async ({ params }) => {
+  http.get(buildApiUrl("/orders/:orderId/pdf"), async ({ params, request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
 
     const found = findOrder(String(params.orderId));
-    if (found === undefined || found.approved_at === null) {
-      return errorResponse(404, "not_found", "An order has a PDF once it is approved.");
+    if (found === undefined || !partnerInScope(found.partner)) {
+      return errorResponse(404, "not_found", "No such order.");
     }
     const order = settle(found);
+    // SO-014 · the internal copy carries names and remarks: staff only (FS-091).
+    const internal = new URL(request.url).searchParams.get("copy") === "internal";
+    if (internal && !isStaff()) {
+      return errorResponse(403, "forbidden", "The internal copy is for staff only.");
+    }
     if (order.status === "cancelled") {
       return errorResponse(409, "order_cancelled", "The order was cancelled.");
     }
-    if (order.pdf_state === "pending") {
-      return errorResponse(409, "pdf_pending", "The PDF is still being prepared.");
+    // FS-095 · a draft or submitted order's PDF is made on the click, marked as not approved.
+    const stage =
+      order.status === "draft" ? "-draft" : order.status === "submitted" ? "-pending" : "";
+    if (stage === "") {
+      if (order.pdf_state === "pending") {
+        return errorResponse(409, "pdf_pending", "The PDF is still being prepared.");
+      }
+      if (order.pdf_state === "failed") {
+        return errorResponse(409, "pdf_failed", order.pdf_error ?? "The PDF could not be made.");
+      }
     }
-    if (order.pdf_state === "failed") {
-      return errorResponse(409, "pdf_failed", order.pdf_error ?? "The PDF could not be made.");
-    }
-    const filename = `${(order.order_no ?? "order").replace(/\//g, "-")}.pdf`;
+    const base =
+      order.order_no === null
+        ? `order-draft-${order.id.slice(0, 8)}`
+        : order.order_no.replace(/\//g, "-");
+    const filename = `${base}${stage}${internal ? "-internal" : ""}.pdf`;
     const body: PdfLinkWire = {
       data: {
         // TODO(SO-002): the mock has no PDFs; the real link is a signed storage URL.

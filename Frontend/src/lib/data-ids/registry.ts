@@ -730,6 +730,16 @@ export const DATA_IDS = {
     notes:
       "The farmer stays the party; only the rates follow the partner. Who can be found is BE-043.",
   },
+  "SO-014": {
+    domain: "SO",
+    title:
+      "An order's PDF at every stage — draft and pending approval made on the click — and staff's internal copy with the approval trail (`GET /orders/{id}/pdf?copy=internal`)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /orders/{id}/pdf"],
+    notes:
+      "FS-095 and FS-091. Draft and submitted key on status (pdf_state stays none until approval); the internal copy follows pdf_internal_state, null for a dealer (403). 503 busy and pdf_unavailable on a draft or pending PDF.",
+  },
   "APPR-001": {
     domain: "APPR",
     title: "Approval inbox — amount-based escalation",
@@ -1184,6 +1194,15 @@ export const DATA_IDS = {
     endpoints: ["POST /orders/{id}/reward-redemption", "DELETE /orders/{id}/reward-redemption"],
     notes:
       "The dealer's own user, on its draft. At most max_redeem_pct of the order total; whole points only; points not needed go back. 422 insufficient_points, over_redeem_limit; 409 points_on_order.",
+  },
+  "RWD-005": {
+    domain: "RWD",
+    title: "Reward points on a sales order — expected before it is fully dispatched, earned after",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /orders/{id}"],
+    notes:
+      "FS-104: order.points, commercial and industrial only; only the holders the reader may see. Null on a draft, a cancelled order, other types and without rewards.view.",
   },
   "MSTR-001": {
     domain: "MSTR",

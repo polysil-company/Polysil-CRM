@@ -225,6 +225,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SO-011 | A consolidated order: one draft from several accepted quotations of one dealer (`POST /orders` with several `quotation_ids`) | shared | in-progress |
 | SO-012 | An order for a dealer or distributor, typed in by staff: the dealer picked, their rates and details (`POST /orders` with `partner_id`) | shared | in-progress |
 | SO-013 | An order from a lead goes through the dealer or distributor staff pick, starting at the lead's channel partner (`POST /orders` with `lead_id` and `partner_id`) | shared | in-progress |
+| SO-014 | An order's PDF at every stage (draft, pending approval) and staff's internal copy (`GET /orders/{id}/pdf?copy=internal`) | shared | in-progress |
 | APPR-001 | Approval inbox — amount-based escalation (`GET /approvals/pending`, `POST /approvals/steps/{stepId}/decision`) | shared | in-progress |
 | APPR-002 | Approval limits — order value and discount per role (`GET /approvals/thresholds`, `PUT /approvals/thresholds`) | shared | in-progress |
 | APPR-003 | Industrial orders' own approval ladder: State Manager, Regional Manager, then the MD / CEO (`doc_type: industrial_order`, FS-089) | shared | in-progress |
@@ -276,6 +277,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | RWD-002 | The gift desk: fulfil or reject (`/rewards/gift-redemptions/{id}/fulfil`, `/reject`) | shared | in-progress |
 | RWD-003 | Reward admin: rules, settings, gifts, adjustments (`/reward-rules`, `/reward-settings`, `/gifts`, `/rewards/adjustments`) | shared | in-progress |
 | RWD-004 | Reward points on a dealer's draft order (`POST`/`DELETE /orders/{id}/reward-redemption`) | shared | in-progress |
+| RWD-005 | Reward points on a sales order, expected then earned (`points` on `GET /orders/{id}`) | shared | in-progress |
 | MSTR-001 | Masters — the Admin → Masters area: lists, lead scoring and offices (`/masters`) | shared | in-progress |
 | MSTR-002 | Lead lookups — sources, irrigation systems, lost reasons and the territory picker (`GET /lookups/*`) | shared | in-progress |
 | MSTR-003 | Product picker — search the catalogue (`GET /products`) | shared | in-progress |

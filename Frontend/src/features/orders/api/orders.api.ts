@@ -114,13 +114,21 @@ export function getOrderSchemes(
   });
 }
 
-/** SO-002 · GET /orders/{id}/pdf — a ten-minute link, asked for on the click. */
-export function getOrderPdf(orderId: string): Promise<PdfLink> {
+/** SO-014 · Which copy of the order's PDF: the buyer's, or staff's with the approval trail. */
+export type OrderPdfCopy = "customer" | "internal";
+
+/**
+ * SO-002, SO-014 · GET /orders/{id}/pdf — a ten-minute link, asked for on the click. A draft or
+ * submitted order's PDF is made on the spot, marked "Draft" or "Pending approval" (FS-095);
+ * `copy=internal` is staff only (FS-091).
+ */
+export function getOrderPdf(orderId: string, copy: OrderPdfCopy = "customer"): Promise<PdfLink> {
   return apiRequest({
-    dataId: "SO-002",
+    dataId: copy === "internal" ? "SO-014" : "SO-002",
     logger: log,
     fn: "getOrderPdf",
     path: `/orders/${encodeURIComponent(orderId)}/pdf`,
+    query: { copy: copy === "internal" ? copy : null },
     schema: pdfLinkResponseSchema,
   });
 }

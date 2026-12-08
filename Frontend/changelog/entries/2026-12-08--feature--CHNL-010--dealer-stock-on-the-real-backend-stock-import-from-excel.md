@@ -8,6 +8,8 @@ dataIds:
   - CHNL-011
   - MSTR-020
   - APPR-002
+  - SO-014
+  - RWD-005
 author: Claude
 breaking: false
 ---
@@ -16,6 +18,8 @@ breaking: false
 
 - **Dealer stock and invoices** (CHNL-009…011) were built on mocks while BE-046 was open, and sat on `unbuiltHandlers`. The backend shipped BE-046 in #275, with eight differences in its handover (`dealer-stock-and-invoices.md`). Among them: a refusal is stored against its `Idempotency-Key`, so a retry with the same key replays the `409`; a refusal names its line (`lines.N.qty`); `product_inactive` comes only when stock goes in; and movements carry `uom`.
 - **Stock** (MSTR-014…016) could be recorded only by hand, one product at a time. The client's list item 10 asks for "Import from Excel in stock". The backend shipped it as `kind=stock` on the Excel import (FS-093, `stock-import.md`).
+- **An order's PDF** was offered only once the order was approved, and staff had no internal copy, though the backend has served `?copy=internal` since FS-091. The client's list item 12 asks for a PDF at every stage; the backend shipped it as FS-095 in #280.
+- **An order's reward points** were not shown on the order. The backend's FS-104 (#280) adds `points`: expected, then earned.
 - **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
 
 ## Now
@@ -55,11 +59,27 @@ breaking: false
 - **The mock follows the new chain.** A new sales order goes to Accounts, then the managers by value, the MD/CEO only above the Regional Manager's ₹25,00,000 stand-in, then Dispatch. A blank Regional Manager limit is refused on `max_amount`. Industrial orders are unchanged.
 - **The screens already read the chain as sent.** The timeline, "Waiting on" and the queues follow `approval.steps` and the first undecided step, so they needed no change.
 
+**Order PDF at every stage (SO-014, FS-095 and FS-091):**
+
+- **A draft** offers **Download draft PDF**, and **a submitted order** offers **Download PDF (pending approval)**. Both are made on the click and marked as not approved. They key on `status`, because `pdf_state` stays `none` until approval.
+- **After approval** the button says **Download PDF** and follows `pdf_state`, as before.
+- **Staff** get **Download internal copy** (`?copy=internal`) beside it, at every stage. It carries the remarks and the approval rounds. It follows `pdf_internal_state` after approval ("Preparing internal copy…" while pending, hidden when it failed). A dealer reads `null` there, so it never shows.
+- **New refusals:** `503 busy` says "Busy making other PDFs. Try again in a moment.", and `503 pdf_unavailable` says PDFs can't be made right now. They are in `PdfLinkButton`, so every document's PDF button reads them.
+- **The mock** makes a draft or pending PDF (`…-draft.pdf`, `…-pending.pdf`, `order-draft-1a2b3c4d.pdf` before a number, `-internal` for staff's copy) and refuses the internal copy to a dealer with `403`.
+
+**Points on the order (RWD-005, FS-104):**
+
+- **An Expected points box** on a commercial or industrial order before it is fully dispatched: each holder (the dealer or distributor, and the salesperson) with their points, and "Final points are set when the order is fully dispatched or closed, on what was sent."
+- **Points earned** after, with the date of the last dispatch.
+- **Hidden** when `points` is null (a draft, a cancelled order, another type, no rewards access) or no holder is left for this reader.
+- **The mock** gives a point per ₹1,000 of goods to the dealer and one per ₹5,000 to staff, as a stand-in. A dealer sees only its own.
+
 ## Discussion
 
 - **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
 - **No second confirm.** The stock import's confirm text is shown on the review, above the button that answers it ("Yes, set to the count", "Yes, add 12 receipts"), rather than in a second dialog over the first.
 - **The mock's count date.** The mock compares a count with today's stock; the backend compares with the stock at the end of `as_of`.
+- **Both new order fields are optional** in the schema (`pdf_internal_state`, `points`), because #280 isn't merged into `integration` yet. An older backend reads as "no internal copy, no points box".
 - **Not yet checked on the real backend.** None of this has been walked on staging, so nothing is marked 🔌.
 
 ## Files changed
@@ -77,6 +97,11 @@ breaking: false
 - **Approval order:**
   - `src/features/approvals/api/approvals.schemas.ts`, `lib/approval-limits.ts` and `components/approval-limits.tsx`;
   - `src/mocks/data/approvals.ts`, `src/mocks/data/orders.ts` and `src/mocks/handlers/approvals.ts`.
+- **Order PDF and points:**
+  - `src/features/orders/api/orders.schemas.ts` (`pdf_internal_state`, `points`), `orders.api.ts` (`copy`) and `components/order-actions.tsx`, `order-detail.tsx`;
+  - `src/components/patterns/pdf-link-button.tsx` (`busy`, `pdf_unavailable`, `pendingLabel`);
+  - `src/features/rewards/components/order-reward-points.tsx` (new);
+  - `src/mocks/handlers/orders.ts`.
 - **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
 
 ## Tests
@@ -97,4 +122,12 @@ breaking: false
   - a blank Regional Manager limit refused;
   - refunds still on three managers;
   - Accounts first on a sales order.
+- **`order-pdf-and-points.test.tsx` (new):**
+  - a draft's PDF opens as `…-draft.pdf`, with the internal copy beside it for staff;
+  - the internal copy asks with `copy=internal`;
+  - a dealer gets the customer copy only;
+  - `503 busy` says to try again in a moment;
+  - a cancelled order shows no PDF;
+  - Expected points with each holder, Points earned after dispatch, and no box on a draft.
+- **`orders-ui.test.tsx`:** an approved order's button reads "Download PDF".
 - **`imports.test.ts`, `partners.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

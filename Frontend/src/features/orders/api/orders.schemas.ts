@@ -57,6 +57,24 @@ export type OrderPdfState = (typeof ORDER_PDF_STATES)[number];
 
 const isoDateTime = z.iso.datetime({ offset: true });
 const isoDate = z.iso.date();
+
+/** RWD-005 · `expected` before the order is fully dispatched or closed short; `earned` after. */
+export const ORDER_POINTS_KINDS = ["expected", "earned"] as const;
+export type OrderPointsKind = (typeof ORDER_POINTS_KINDS)[number];
+
+/** RWD-005 · FS-104: only the holders this reader may see points for. */
+const orderPointsWireSchema = z.object({
+  kind: z.enum(ORDER_POINTS_KINDS),
+  holders: z.array(
+    z.object({
+      holder: z.enum(["partner", "staff"]),
+      name: z.string(),
+      points: z.number().int().positive(),
+    }),
+  ),
+  /** expected: today in India. earned: the last dispatch's date; null when nothing was sent. */
+  as_of: isoDate.nullable(),
+});
 const decimal = z.string().regex(/^-?\d+(\.\d+)?$/);
 /** A name the backend does not guarantee non-empty prints "—" rather than failing the order. */
 const displayText = z.string().transform((value) => (value.trim() === "" ? EMPTY_VALUE : value));
@@ -532,6 +550,10 @@ export const orderWireSchema = z.object({
   remarks: z.string().nullable(),
   pdf_state: z.enum(ORDER_PDF_STATES),
   pdf_error: z.string().nullish(),
+  /** SO-014 · The internal copy (FS-091); null for a dealer, so its presence marks staff. */
+  pdf_internal_state: z.enum(ORDER_PDF_STATES).nullish(),
+  /** RWD-005 · Reward points, expected then earned (FS-104); null where none apply. */
+  points: orderPointsWireSchema.nullish(),
   confirmation: z.enum(["queued", "no_mobile", "disabled"]).nullish(),
   submitted_at: isoDateTime.nullable(),
   approved_at: isoDateTime.nullable(),
@@ -620,6 +642,15 @@ export const orderSchema = orderWireSchema.transform((wire) => ({
   remarks: wire.remarks,
   pdfState: wire.pdf_state,
   pdfError: wire.pdf_error ?? null,
+  pdfInternalState: wire.pdf_internal_state ?? null,
+  points:
+    wire.points == null
+      ? null
+      : {
+          kind: wire.points.kind,
+          holders: wire.points.holders,
+          asOf: wire.points.as_of,
+        },
   confirmation: wire.confirmation ?? null,
   submittedAt: wire.submitted_at,
   approvedAt: wire.approved_at,
