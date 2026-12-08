@@ -28,7 +28,9 @@ export function OrderRewardPoints({ order }: { order: Order }): React.JSX.Elemen
     <section aria-labelledby={TITLE_ID}>
       <Card>
         <CardHeader>
-          <CardTitle level={3} id={TITLE_ID}>{expected ? "Expected points" : "Points earned"}</CardTitle>
+          <CardTitle level={3} id={TITLE_ID}>
+            {expected ? "Expected points" : "Points earned"}
+          </CardTitle>
           <CardDescription>
             {expected
               ? "Final points are set when the order is fully dispatched or closed, on what was sent."

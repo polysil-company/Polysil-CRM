@@ -60,7 +60,6 @@ const isoDate = z.iso.date();
 
 /** RWD-005 · `expected` before the order is fully dispatched or closed short; `earned` after. */
 export const ORDER_POINTS_KINDS = ["expected", "earned"] as const;
-export type OrderPointsKind = (typeof ORDER_POINTS_KINDS)[number];
 
 /** RWD-005 · FS-104: only the holders this reader may see points for. */
 const orderPointsWireSchema = z.object({

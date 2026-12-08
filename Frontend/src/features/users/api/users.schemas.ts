@@ -187,7 +187,6 @@ const reportsToChoiceWireSchema = z.object({
   level: z.number().int(),
   org_unit: orgUnitRefSchema,
 });
-export type ReportsToChoiceWire = z.input<typeof reportsToChoiceWireSchema>;
 
 export const reportsToChoicesSchema = z
   .object({ data: z.array(reportsToChoiceWireSchema) })
