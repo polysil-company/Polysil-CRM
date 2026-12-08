@@ -36,8 +36,11 @@ const log = createLogger({
 
 type WinRequest = NonNullable<Lead["winRequest"]>;
 
+/** What the banner reads from a lead. */
+type BannerLead = Pick<Lead, "id" | "customerName" | "channelPartner" | "winRequest">;
+
 export interface WinRequestBannerProps {
-  lead: Lead;
+  lead: BannerLead;
   /** Staff withdraw the request; a dealer or distributor confirms or declines it. */
   staff: boolean;
   /** Staff may withdraw only when they may edit the lead. */
@@ -97,7 +100,7 @@ export function WinRequestBanner({
   );
 }
 
-function WithdrawButton({ lead }: { lead: Lead }): React.JSX.Element {
+function WithdrawButton({ lead }: { lead: BannerLead }): React.JSX.Element {
   const withdraw = useWithdrawWinRequest();
   const idempotency = useIdempotencyKey();
   const run = useAsyncAction({
@@ -136,7 +139,13 @@ function WithdrawButton({ lead }: { lead: Lead }): React.JSX.Element {
   );
 }
 
-function ConfirmButton({ lead, request }: { lead: Lead; request: WinRequest }): React.JSX.Element {
+function ConfirmButton({
+  lead,
+  request,
+}: {
+  lead: BannerLead;
+  request: WinRequest;
+}): React.JSX.Element {
   const answer = useAnswerWinRequest();
   const idempotency = useIdempotencyKey();
   const run = useAsyncAction({
@@ -175,7 +184,13 @@ function ConfirmButton({ lead, request }: { lead: Lead; request: WinRequest }): 
   );
 }
 
-function DeclineDialog({ lead, request }: { lead: Lead; request: WinRequest }): React.JSX.Element {
+function DeclineDialog({
+  lead,
+  request,
+}: {
+  lead: BannerLead;
+  request: WinRequest;
+}): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [remark, setRemark] = useState("");
   const [remarkError, setRemarkError] = useState<string | null>(null);

@@ -1917,9 +1917,120 @@ export const DATA_IDS = {
   },
   "SITE-001": {
     domain: "SITE",
-    title: "Public website — information, Product Master, phone-number entry",
+    title:
+      "Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`)",
     owner: "shared",
-    status: "planned",
+    status: "mocked",
+    endpoints: ["GET /public/site"],
+    notes:
+      "BE-049. Server-rendered for search engines (5-minute cache); falls back to built-in copy when the API can't be reached. Everything else in the client's sheet shows only after sign-in.",
+  },
+  "SITE-002": {
+    domain: "SITE",
+    title:
+      "Website sign-in for any mobile number: a new number becomes a website lead automatically (`POST /auth/otp/request`, `POST /auth/otp/verify` with `purpose: website`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /auth/otp/request", "POST /auth/otp/verify"],
+    notes: "BE-050. Staff and dealer numbers sign in as themselves and go to the main app.",
+  },
+  "SITE-003": {
+    domain: "SITE",
+    title:
+      "A new website visitor gives their name and place once, completing their lead (`POST /portal/profile`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /portal/profile"],
+    notes: "BE-050. `profile_complete` on `GET /portal/me` says whether to ask.",
+  },
+  "SITE-004": {
+    domain: "SITE",
+    title:
+      "The signed-in website: welcome, vision, mission, values, milestones, story, certifications, team, services, products, gallery, downloads, CSR, contact (`GET /portal/site`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["GET /portal/site"],
+    notes: "BE-049. Any signed-in user may read it; hidden items are left out by the backend.",
+  },
+  "SITE-005": {
+    domain: "SITE",
+    title: "A farmer raises a complaint from the website (`POST /portal/complaints`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /portal/complaints"],
+    notes: "BE-051.",
+  },
+  "SITE-006": {
+    domain: "SITE",
+    title: "A farmer sends a new request, which becomes a lead (`POST /portal/enquiries`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /portal/enquiries"],
+    notes: "BE-051.",
+  },
+  "SITE-007": {
+    domain: "SITE",
+    title: "A farmer sends general feedback about Polysil (`POST /portal/feedback`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /portal/feedback"],
+    notes: "BE-051. Ratings of an installation or a service stay FARM-003.",
+  },
+  "SITE-008": {
+    domain: "SITE",
+    title:
+      "Admin · Public website: every section's items, hidden ones included, and the settings (`GET /website/content`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["GET /website/content"],
+    notes: "BE-049. Module `website` (view).",
+  },
+  "SITE-009": {
+    domain: "SITE",
+    title:
+      "Admin · Add, edit, hide or delete a website item (`POST /website/items`, `PATCH /website/items/{itemId}`, `DELETE /website/items/{itemId}`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: [
+      "POST /website/items",
+      "PATCH /website/items/{itemId}",
+      "DELETE /website/items/{itemId}",
+    ],
+    notes: "BE-049. Module `website` (create, edit, delete).",
+  },
+  "SITE-010": {
+    domain: "SITE",
+    title: "Admin · Reorder a section's items (`PUT /website/items/order`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["PUT /website/items/order"],
+    notes: "BE-049.",
+  },
+  "SITE-011": {
+    domain: "SITE",
+    title:
+      "Admin · Upload a website image or file — photos, certificates, QR codes, brochures (`POST /website/media`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["POST /website/media"],
+    notes:
+      "BE-049. Images up to 8 MB (JPEG, PNG, WebP), files up to 20 MB (PDF). Served from a public, cacheable URL.",
+  },
+  "SITE-012": {
+    domain: "SITE",
+    title:
+      "Admin · Website settings — front page, welcome message, contact details and SEO (`PATCH /website/settings`)",
+    owner: "shared",
+    status: "mocked",
+    endpoints: ["PATCH /website/settings"],
+    notes: "BE-049.",
+  },
+  "SITE-013": {
+    domain: "SITE",
+    title: "Search engines — metadata, Open Graph, structured data, sitemap and robots.txt",
+    owner: "frontend",
+    status: "in-progress",
+    notes: "Only the public front page is indexed; the CRM and the signed-in pages stay out.",
   },
   "NOTIF-001": {
     domain: "NOTIF",

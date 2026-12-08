@@ -20,7 +20,7 @@ import {
 import { mockMeFor } from "@/mocks/data/sessions";
 import { mockDb } from "@/mocks/db";
 
-import { mockConsumerMe } from "./portal";
+import { mockConsumerMe, registerWebsiteNewcomer } from "./portal";
 import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 
@@ -162,7 +162,12 @@ function apiPathOf(request: Request): string {
   return pathname.startsWith(base) ? pathname.slice(base.length) : pathname;
 }
 const otpRequestBodySchema = z.object({ mobile: z.string() });
-const otpVerifyBodySchema = z.object({ mobile: z.string(), code: z.string() });
+const otpVerifyBodySchema = z.object({
+  mobile: z.string(),
+  code: z.string(),
+  // SITE-002 · The website's sign-in: an unknown number becomes a farmer (BE-050).
+  purpose: z.literal("website").optional(),
+});
 
 export const authHandlers = [
   // First, so it answers before any module's handler while the switch is on.
@@ -279,6 +284,12 @@ export const authHandlers = [
     );
     if (customer !== undefined) {
       writeMockConsumerMobile(customer.mobile);
+      return issueTokens();
+    }
+    // SITE-002 · On the website any other number is a new farmer: they sign in at once and
+    // give their name and place next (SITE-003). The mock has no dealer numbers to tell apart.
+    if (body.purpose === "website") {
+      writeMockConsumerMobile(registerWebsiteNewcomer(challenge.mobile).mobile);
       return issueTokens();
     }
     writeMockConsumerMobile(null);

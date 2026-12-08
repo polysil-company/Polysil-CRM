@@ -58,7 +58,8 @@ export function ratingOnComplaint(
 
 /**
  * RATE-001 · A few ratings to start from: farmers' ratings of the first shipped orders (one
- * unhappy), a product on one of them, a dealer's own rating, and a closed complaint's service.
+ * unhappy), a product on one of them, a dealer's own rating, a closed complaint's service and a
+ * farmer's feedback from the website.
  * The second shipped order is left unrated so its buttons show.
  */
 export function seedRatings(
@@ -139,5 +140,21 @@ export function seedRatings(
       product: null,
     });
   }
+  /* FS-096 · A farmer's feedback from the website: on no order or complaint, with their name. */
+  ratings.push({
+    ...base(7, 1),
+    target: "general",
+    score: 5,
+    comment: "The officer explained the subsidy papers patiently. Thank you.",
+    rated_by: "customer",
+    entered_by: null,
+    entered_via: "portal",
+    partner: null,
+    lead: null,
+    order: null,
+    complaint: null,
+    product: null,
+    customer: { name: "Ramesh Patel", mobile: "+919825012345" },
+  });
   return ratings.sort((left, right) => right.created_at.localeCompare(left.created_at));
 }

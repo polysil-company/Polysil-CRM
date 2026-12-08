@@ -18,7 +18,15 @@ const PUBLIC_PATHS: readonly string[] = [SIGN_IN_PATH];
  * They call only the backend's `/public` endpoints.
  */
 const OPEN_PATH_PREFIXES: readonly string[] = ["/q/", "/dealer-apply/"];
-const OPEN_PATHS: readonly string[] = ["/enquiry"];
+/** `/` is the public website's front page (SITE-001): anyone, signed in or not. */
+const OPEN_PATHS: readonly string[] = ["/", "/enquiry"];
+
+/** The website's signed-in pages (SITE-004): a signed-out visitor signs in on the front page. */
+export const WEBSITE_MEMBER_PATH = "/portal";
+
+function isWebsiteMemberPath(pathname: string): boolean {
+  return pathname === WEBSITE_MEMBER_PATH || pathname.startsWith(`${WEBSITE_MEMBER_PATH}/`);
+}
 
 export function isOpenPath(pathname: string): boolean {
   return (
@@ -100,6 +108,24 @@ export function signInPath({ next, reason }: SignInPathOptions = {}): Route {
   return isRoute(path) ? path : "/sign-in";
 }
 
+/** The query parameter that opens the website's sign-in dialog on the front page. */
+export const WEBSITE_SIGN_IN_PARAM = "sign-in";
+
+/**
+ * SITE-002 · `/?sign-in=1&next=%2Fportal%2Fproducts`: the website's front page with its sign-in
+ * dialog open. A visitor who chose to sign out lands on the plain front page.
+ */
+export function websiteSignInPath({ next, reason }: SignInPathOptions = {}): Route {
+  if (reason === "signed-out") return "/";
+  const params = new URLSearchParams({ [WEBSITE_SIGN_IN_PARAM]: "1" });
+  const safeNext = safeNextPath(next);
+  if (safeNext !== null && safeNext !== "/" && safeNext !== WEBSITE_MEMBER_PATH) {
+    params.set("next", safeNext);
+  }
+  const path = `/?${params.toString()}`;
+  return isRoute(path) ? path : "/";
+}
+
 export interface AuthRedirectInput {
   readonly pathname: string;
   /** The query string including its leading "?", or "". */
@@ -118,6 +144,9 @@ export function decideAuthRedirect({
 }: AuthRedirectInput): string | null {
   if (isOpenPath(pathname)) {
     return null;
+  }
+  if (!hasSession && isWebsiteMemberPath(pathname)) {
+    return websiteSignInPath({ next: `${pathname}${search}` });
   }
   if (!hasSession && !PUBLIC_PATHS.includes(pathname)) {
     return signInPath({ next: `${pathname}${search}` });

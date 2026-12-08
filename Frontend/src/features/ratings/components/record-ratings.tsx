@@ -27,6 +27,7 @@ import {
 } from "@/features/ratings/lib/rating-labels";
 import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
 import { isApiError } from "@/lib/api/errors";
+import { formatIndianPhone } from "@/lib/format";
 
 import { RatingForm, type RatingSubject } from "./rating-form";
 
@@ -223,6 +224,12 @@ export function RecordRatingsCard(record: RatedRecord): React.JSX.Element | null
   );
 }
 
+/** The farmer who gave website feedback: "Ramesh Patel, +91 98250 12345". */
+function customerText(customer: NonNullable<Rating["customer"]>): string {
+  const name = customer.name ?? "A farmer";
+  return customer.mobile === null ? name : `${name}, ${formatIndianPhone(customer.mobile)}`;
+}
+
 /**
  * One rating: who, what, the stars with their word, the comment and who entered it. A dealer
  * reads a customer's rating as the score only.
@@ -274,6 +281,7 @@ export function RatingRow({
           </>
         ) : null}
         {showDocument && rating.partner !== null ? `${rating.partner.name} · ` : ""}
+        {rating.customer === null ? "" : `${customerText(rating.customer)} · `}
         {rating.enteredBy === null
           ? rating.enteredVia === "portal"
             ? "By the farmer · "

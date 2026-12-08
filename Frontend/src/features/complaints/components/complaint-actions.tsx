@@ -340,7 +340,14 @@ function CheckForm({
   const { errors } = useFormState({ control: form.control });
   const decision = useWatch({ control: form.control, name: "decision" });
   const approve = decision === "approve";
-  const assignees = useQuery({ ...complaintAssigneesQueryOptions(complaint.id), enabled: approve });
+  // FS-096 · A complaint raised on the website has no owner: whoever returns it names one, who
+  // then fills in its lines, DC and supply date.
+  const ownerless = complaint.owner === null;
+  const pickOwner = approve || ownerless;
+  const assignees = useQuery({
+    ...complaintAssigneesQueryOptions(complaint.id),
+    enabled: pickOwner,
+  });
   const ownerItems = (assignees.data ?? []).map((person) => ({
     value: person.id,
     label: person.name,
@@ -353,7 +360,7 @@ function CheckForm({
         remark: values.remark.trim(),
         severity: approve && values.severity !== complaint.severity ? values.severity : null,
         owner_user_id:
-          approve && values.ownerId !== "" && values.ownerId !== complaint.owner?.id
+          pickOwner && values.ownerId !== "" && values.ownerId !== complaint.owner?.id
             ? values.ownerId
             : null,
         internal_note: values.internalNote.trim() === "" ? null : values.internalNote.trim(),
@@ -370,7 +377,11 @@ function CheckForm({
     onSuccess: (saved) => {
       idempotency.reset();
       toast.success(
-        saved.status === "under_qc" ? "Approved: sent to QC" : "Returned to whoever raised it",
+        saved.status === "under_qc"
+          ? "Approved: sent to QC"
+          : ownerless && saved.owner !== null
+            ? `Returned to ${saved.owner.name} to fill in`
+            : "Returned to whoever raised it",
         {
           description: saved.number ?? undefined,
         },
@@ -449,38 +460,40 @@ function CheckForm({
             )}
             <FieldError id="check-remark-error">{errors.remark?.message}</FieldError>
           </Field>
-          {approve ? (
+          {pickOwner ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <Controller
-                control={form.control}
-                name="severity"
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="check-severity">Severity</FieldLabel>
-                    <Select
-                      items={COMPLAINT_SEVERITIES.map((value) => ({
-                        value,
-                        label: SEVERITY_LABELS[value],
-                      }))}
-                      value={field.value}
-                      onValueChange={(next) => {
-                        if (next !== null) field.onChange(next);
-                      }}
-                    >
-                      <SelectTrigger id="check-severity">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {COMPLAINT_SEVERITIES.map((value) => (
-                          <SelectItem key={value} value={value}>
-                            {SEVERITY_LABELS[value]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
+              {approve ? (
+                <Controller
+                  control={form.control}
+                  name="severity"
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel htmlFor="check-severity">Severity</FieldLabel>
+                      <Select
+                        items={COMPLAINT_SEVERITIES.map((value) => ({
+                          value,
+                          label: SEVERITY_LABELS[value],
+                        }))}
+                        value={field.value}
+                        onValueChange={(next) => {
+                          if (next !== null) field.onChange(next);
+                        }}
+                      >
+                        <SelectTrigger id="check-severity">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {COMPLAINT_SEVERITIES.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {SEVERITY_LABELS[value]}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  )}
+                />
+              ) : null}
               <Controller
                 control={form.control}
                 name="ownerId"
@@ -512,7 +525,9 @@ function CheckForm({
                       </SelectContent>
                     </Select>
                     <FieldDescription id="check-owner-hint">
-                      Who follows it up to the end.
+                      {approve
+                        ? "Who follows it up to the end."
+                        : "Raised on the website with no owner: who fills in its lines, DC and supply date."}
                     </FieldDescription>
                   </Field>
                 )}

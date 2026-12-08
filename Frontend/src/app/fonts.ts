@@ -1,4 +1,4 @@
-import { Geist, Geist_Mono } from "next/font/google";
+import { Archivo, Geist, Geist_Mono } from "next/font/google";
 
 /**
  * Typeface: Geist (UI) + Geist Mono (IDs, references, codes).
@@ -19,3 +19,18 @@ const mono = Geist_Mono({
 });
 
 export const fontVariables = `${sans.variable} ${mono.variable}`;
+
+/**
+ * SITE-001 · Archivo, the website's display face: a firm grotesk with a width axis, set
+ * semi-expanded for headings (`font-display font-stretch-semi-expanded`), like the lettering on an
+ * engineering drawing. Headings only; body text stays Geist, so the site and the CRM read as one
+ * brand. Loaded by the website's layouts only, so the CRM never downloads it.
+ */
+const display = Archivo({
+  subsets: ["latin", "latin-ext"],
+  axes: ["wdth"],
+  variable: "--font-archivo",
+  display: "swap",
+});
+
+export const displayFontVariable = display.variable;

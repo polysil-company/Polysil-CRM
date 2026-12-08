@@ -44,6 +44,7 @@ import {
   ReportTable,
   ReportTableSkeleton,
 } from "./report-table";
+import { VisitsKmPerson } from "./visits-km-person";
 
 /**
  * RPT-002 · One report's figures: the window and sale setting they used, a notice when only
@@ -712,34 +713,6 @@ export function ReportBody({
 /** "1,243.7": km and hours at one decimal. */
 function oneDecimal(value: string): string {
   return formatNumber(Number(value), 1);
-}
-
-/** Who the row is: name, role and office, and whether the account is still active. */
-function VisitsKmPerson({
-  row,
-}: {
-  row: ReportData<"visits-km">["rows"][number];
-}): React.JSX.Element {
-  const detail = [row.role, row.office].filter((part) => part !== null).join(" · ");
-  return (
-    <span className="flex flex-col items-start gap-1">
-      <span>{row.user.name}</span>
-      {detail === "" ? null : (
-        <span className="text-xs font-normal text-muted-foreground">{detail}</span>
-      )}
-      {row.user.active === false ? (
-        <Badge variant="neutral" size="sm">
-          Deactivated
-        </Badge>
-      ) : null}
-      {row.daysWithMock > 0 ? (
-        <Badge variant="danger" size="sm">
-          Fake location on {formatNumber(row.daysWithMock)}{" "}
-          {row.daysWithMock === 1 ? "day" : "days"}
-        </Badge>
-      ) : null}
-    </span>
-  );
 }
 
 function VisitsKmReport({ params }: { params: ReportParams }): React.JSX.Element {

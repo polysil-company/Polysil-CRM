@@ -47,8 +47,25 @@ function apiProxyTarget(): string {
   return raw.replace(/\/+$/, "");
 }
 
+/**
+ * SITE-001 · The website's media host (NEXT_PUBLIC_SITE_MEDIA_ORIGIN), the one remote origin the
+ * image optimiser may fetch from. Unset: no remote images are optimised.
+ */
+function siteMediaPatterns(): URL[] {
+  const raw = process.env.NEXT_PUBLIC_SITE_MEDIA_ORIGIN?.trim() ?? "";
+  if (raw === "" || !URL.canParse(raw)) return [];
+  return [new URL("/**", new URL(raw).origin)];
+}
+
 const nextConfig: NextConfig = {
   reactCompiler: true,
+  images: {
+    remotePatterns: siteMediaPatterns(),
+    // FS-097 · A website picture's link is cached 50 minutes; Next's default keeps a resized copy
+    // 4 hours, so a hidden picture would stay that long. The optimiser follows the media link's
+    // redirect to storage, checking only the first address against `remotePatterns`.
+    minimumCacheTTL: 3000,
+  },
   typedRoutes: true,
   poweredByHeader: false,
   headers() {

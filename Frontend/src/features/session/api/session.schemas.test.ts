@@ -83,3 +83,13 @@ describe("[AUTH-002] The admin's switches on /auth/me (BE-030)", () => {
     expect(meResponseSchema.parse({ data: base }).features).toEqual({ tasksForDealers: false });
   });
 });
+
+describe("[SITE-003] A farmer new to the website, before they give a name (BE-050)", () => {
+  it("reads an empty name, so the gate still opens", () => {
+    const base = { id: "cus-1", user_type: "consumer" as const };
+    expect(meResponseSchema.parse({ data: { ...base, full_name: "" } }).user.name).toBe("");
+    expect(meResponseSchema.parse({ data: { ...base, full_name: "  Hitesh " } }).user.name).toBe(
+      "Hitesh",
+    );
+  });
+});

@@ -43,6 +43,8 @@ export const MODULE_CODES = [
   // CHNL-009 … CHNL-011 · A partner's own stock and invoices (BE-046).
   "partner_stock",
   "partner_invoices",
+  // SITE-008 … SITE-012 · The public website's content (BE-049).
+  "website",
 ] as const;
 
 export type ModuleCode = (typeof MODULE_CODES)[number];

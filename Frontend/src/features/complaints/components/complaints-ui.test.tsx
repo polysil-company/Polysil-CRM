@@ -211,6 +211,30 @@ describe("[CMPL-004] The manager's check", () => {
     ).toBeVisible();
   });
 
+  it("names an owner when returning a website complaint, which has none (FS-096)", async () => {
+    signInAs("district_manager");
+    const id = seeded("submitted");
+    mockDb.complaints = mockDb.complaints.map((item) =>
+      item.id === id ? { ...item, owner: null, lines: [] } : item,
+    );
+    const user = show(id);
+
+    await user.click(await screen.findByRole("button", { name: "Check" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("radio", { name: "Return to fix" }));
+    expect(within(dialog).getByText(/Raised on the website with no owner/)).toBeVisible();
+    expect(within(dialog).queryByLabelText("Severity")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: /Owner/ }));
+    await user.click(await screen.findByRole("option", { name: "Asha Patel" }));
+    await user.type(within(dialog).getByLabelText("Remark"), "Fill in the lines.");
+    await user.click(within(dialog).getByRole("button", { name: "Return" }));
+
+    expect(
+      await screen.findByText("Returned to Asha Patel to fill in", { selector: "[data-title]" }),
+    ).toBeVisible();
+    expect(mockDb.complaints.find((item) => item.id === id)?.owner?.full_name).toBe("Asha Patel");
+  });
+
   it("closes and refreshes when someone checked it first", async () => {
     signInAs("district_manager");
     server.use(

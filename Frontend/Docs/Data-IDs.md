@@ -344,7 +344,19 @@ The registry file is the source of truth; this snapshot helps reading.
 | ADMN-009 | Setup check — people and partners set up so that leads, dealers or approvals go astray (`GET /users/setup-check`, FS-082) | shared | in-progress |
 | ADMN-010 | Reports to: a staff member's named manager (`GET /users/reports-to-choices`, `reports_to_user_id`), and who a step or check waits on (FS-099) | shared | in-progress |
 | ADMN-011 | Deposit per state: a new dealer's and distributor's deposit for each state (`PATCH /settings`, kind `state_amounts`, FS-102) | shared | in-progress |
-| SITE-001 | Public website — information, Product Master, phone-number entry | shared | planned |
+| SITE-001 | Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`) | shared | mocked |
+| SITE-002 | Website sign-in for any mobile number: a new number becomes a website lead automatically (`POST /auth/otp/request`, `POST /auth/otp/verify` with `purpose: website`) | shared | mocked |
+| SITE-003 | A new website visitor gives their name and place once, completing their lead (`POST /portal/profile`) | shared | mocked |
+| SITE-004 | The signed-in website: welcome, vision, mission, values, milestones, story, certifications, team, services, products, gallery, downloads, CSR, contact (`GET /portal/site`) | shared | mocked |
+| SITE-005 | A farmer raises a complaint from the website (`POST /portal/complaints`) | shared | mocked |
+| SITE-006 | A farmer sends a new request, which becomes a lead (`POST /portal/enquiries`) | shared | mocked |
+| SITE-007 | A farmer sends general feedback about Polysil (`POST /portal/feedback`) | shared | mocked |
+| SITE-008 | Admin · Public website: every section's items, hidden ones included, and the settings (`GET /website/content`) | shared | mocked |
+| SITE-009 | Admin · Add, edit, hide or delete a website item (`POST /website/items`, `PATCH`/`DELETE /website/items/{itemId}`) | shared | mocked |
+| SITE-010 | Admin · Reorder a section's items (`PUT /website/items/order`) | shared | mocked |
+| SITE-011 | Admin · Upload a website image or file — photos, certificates, QR codes, brochures (`POST /website/media`) | shared | mocked |
+| SITE-012 | Admin · Website settings — front page, welcome message, contact details and SEO (`PATCH /website/settings`) | shared | mocked |
+| SITE-013 | Search engines — metadata, Open Graph, structured data, sitemap and robots.txt | frontend | in-progress |
 | NOTIF-001 | In-app notifications — bell, latest notifications and unread count | shared | in-progress |
 | NOTIF-002 | Mark notifications as read — one or all | shared | in-progress |
 | MSG-001 | Conversation list with unread counts | shared | in-progress |

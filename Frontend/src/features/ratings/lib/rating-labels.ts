@@ -11,6 +11,7 @@ export const RATING_TARGET_LABELS: Readonly<Record<RatingTarget, string>> = {
   installation: "Installation",
   service: "Service",
   product: "Product",
+  general: "Website",
 };
 
 export const RATED_BY_LABELS: Readonly<Record<RatedBy, string>> = {
