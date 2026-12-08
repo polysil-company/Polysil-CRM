@@ -1,0 +1,100 @@
+---
+date: 2026-12-08
+type: feature
+title: Dealer stock on the real backend, stock import from Excel, and the MD/CEO on sales-order limits
+dataIds:
+  - CHNL-009
+  - CHNL-010
+  - CHNL-011
+  - MSTR-020
+  - APPR-002
+author: Claude
+breaking: false
+---
+
+## Before
+
+- **Dealer stock and invoices** (CHNL-009…011) were built on mocks while BE-046 was open, and sat on `unbuiltHandlers`. The backend shipped BE-046 in #275, with eight differences in its handover (`dealer-stock-and-invoices.md`). Among them: a refusal is stored against its `Idempotency-Key`, so a retry with the same key replays the `409`; a refusal names its line (`lines.N.qty`); `product_inactive` comes only when stock goes in; and movements carry `uom`.
+- **Stock** (MSTR-014…016) could be recorded only by hand, one product at a time. The client's list item 10 asks for "Import from Excel in stock". The backend shipped it as `kind=stock` on the Excel import (FS-093, `stock-import.md`).
+- **Approval limits:** a sales order climbed District, State and Regional Manager, then Accounts and Dispatch, and the Regional Manager had no ceiling. The backend's FS-094 (#278) puts Accounts first and adds the MD/CEO above the Regional Manager.
+
+## Now
+
+**Dealer stock and invoices, connected (BE-046):**
+
+- **What you hold, beside each line.** Recording a sale or correction shows "You hold 250 MTR." under each product, read from `GET /partner-stock?product_id=`. An opening balance types only the difference.
+- **Refusals on their line.** `negative_stock` and `product_inactive` put the backend's reason on the line's quantity, with a sentence above. `readRefusalFields` in `lib/api/errors.ts` reads `{fields}` from a refusal of any status; `readFieldErrors` is for 422 only.
+- **A new key after a 409.** Recording, adding an invoice and voiding one each start a fresh `Idempotency-Key` after a `409`.
+- **Units.** Movements show their unit ("−250 MTR").
+- **The mocks follow the backend:**
+  - a sale reads back negative;
+  - `product_inactive` only for stock going in, on `lines.N.product_id`;
+  - only commercial and industrial orders the partner bought (no lead) fill its stock;
+  - a partner's invoice takes only Invoice and Other files, and any of the partner's users may remove one.
+- **Off `unbuiltHandlers`**, so `partial` mocking sends it to the real API. Only APP-017 is still there.
+
+**Stock import from Excel (MSTR-020, FS-093):**
+
+- **Where.** **Import from Excel** sits beside **Record stock** for those who record stock. It reuses the import dialog.
+- **What the sheet is**, below the column match:
+  - **Add to stock** (the sheet lists what came in) or **Set to the count** (the sheet lists what the warehouse holds). There is no default, and the check waits for it.
+  - The warehouse, with the default first.
+  - A reference; blank writes "Import" and the file's name.
+  - For a count, the **Count date**, today or earlier.
+- **The review** says "2 changes, 1 unchanged, 1 goes down" and asks the question the button answers: "Set 3 products in Ahmedabad depot to the count of …?" or "Add 12 receipts to …?".
+  - The preview shows the first 20 changes, the falls first, in red with a minus sign.
+  - The backend's column warnings show as for other imports: a balance read as a delivery, receipts already saved under this reference, and products not in the file keeping their stock.
+- **A stale check.** If the stock moved since the check, the commit's `409 import_wrong_state` sends it back to checking, with its options kept: "The stock or the catalogue changed since the check. Check again."
+- **Done** says "412 movements written to Ahmedabad depot." and what was skipped. **See them in the ledger** opens the ledger on that warehouse, whose filter is now in the URL (`?warehouse=`).
+- **Refusals land on their option** (`options.warehouse_id`, `stock_mode`, `as_of`). `warehouse_inactive` asks for another warehouse.
+- **Data ID MSTR-020** is registered.
+
+**Approval order (FS-094, APPR-002):**
+
+- **Approval limits.** The sales-order ladder gains the **MD/CEO** row (`SALES_ORDER_LIMIT_ROLES`). Only the MD/CEO may have no limit. The screen adds "The MD/CEO approves only orders above the Regional Manager's limit." Refunds keep their three managers.
+- **The mock follows the new chain.** A new sales order goes to Accounts, then the managers by value, the MD/CEO only above the Regional Manager's ₹25,00,000 stand-in, then Dispatch. A blank Regional Manager limit is refused on `max_amount`. Industrial orders are unchanged.
+- **The screens already read the chain as sent.** The timeline, "Waiting on" and the queues follow `approval.steps` and the first undecided step, so they needed no change.
+
+## Discussion
+
+- **Separate role lists.** `ORDER_LIMIT_ROLES` stays the three managers, because a complaint's refund ladder is unchanged. A new `SALES_ORDER_LIMIT_ROLES` adds the MD/CEO for sales orders only.
+- **No second confirm.** The stock import's confirm text is shown on the review, above the button that answers it ("Yes, set to the count", "Yes, add 12 receipts"), rather than in a second dialog over the first.
+- **The mock's count date.** The mock compares a count with today's stock; the backend compares with the stock at the end of `as_of`.
+- **Not yet checked on the real backend.** None of this has been walked on staging, so nothing is marked 🔌.
+
+## Files changed
+
+- **Dealer stock and invoices:**
+  - `src/features/partner-stock/`: the schemas (`uom`), the queries (`partnerOnHandQueryOptions`), and the record, invoice and void forms;
+  - `src/lib/api/errors.ts`: `readRefusalFields`;
+  - `src/mocks/handlers/partner-stock.ts`, `src/mocks/data/partner-stock.ts` and `src/mocks/handlers/documents.ts`;
+  - `src/mocks/handlers/index.ts` and its test.
+- **Stock import:**
+  - `src/features/imports/`: the schemas (`stock`, `StockImportOptions`, `unchanged`), the template name, the refusals (`options`, `stale`, `warehouse_inactive`) and the dialog;
+  - `src/features/stock/components/stock-page.tsx` and `stock-ledger.tsx`;
+  - `src/mocks/handlers/imports.ts` and `src/mocks/data/imports.ts`;
+  - `src/lib/data-ids/registry.ts` and `Docs/Data-IDs.md`.
+- **Approval order:**
+  - `src/features/approvals/api/approvals.schemas.ts`, `lib/approval-limits.ts` and `components/approval-limits.tsx`;
+  - `src/mocks/data/approvals.ts`, `src/mocks/data/orders.ts` and `src/mocks/handlers/approvals.ts`.
+- **Records:** `Docs/Plan.md` §9, `Docs/Tested-Features.md` and `../docs/Backend-Tasks.md` (BE-046 picked up).
+
+## Tests
+
+- **`partner-stock.test.tsx`:**
+  - a refusal names its line;
+  - a switched-off product can be sold but not added;
+  - movements carry their product's unit;
+  - the form shows what is held, puts "Only … on hand." on the line, and sends a new key on the retry.
+- **`stock.test.tsx`:**
+  - a count writes only the rows that change it, with "Imported from count.csv";
+  - a future count date and a closed warehouse are refused;
+  - a commit after the stock moved gets `import_wrong_state`;
+  - staff without `stock.create` get 403;
+  - in the dialog: the check waits for the mode, the counts and the question show, the fall is red, the done screen and the ledger link work, and a stale commit goes back to checking.
+- **`approval-limits.test.ts` (both) and `orders.test.ts`:**
+  - the MD/CEO row in the ladder and its limit;
+  - a blank Regional Manager limit refused;
+  - refunds still on three managers;
+  - Accounts first on a sales order.
+- **`imports.test.ts` and `index.test.ts`** updated for `unchanged` on a commit and for dealer stock leaving `unbuiltHandlers`.

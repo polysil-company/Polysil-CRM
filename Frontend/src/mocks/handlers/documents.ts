@@ -33,7 +33,7 @@ import { errorResponse, readMultipart } from "./shared";
  * `documents-and-replacement-chain.md`). Who adds: leads and orders, whoever edits them;
  * quotations, staff only; dispatches, Dispatch or the order's editor. A merged lead and a
  * voided dispatch take no more (`409 record_closed`). The uploader, or staff who may add to
- * the record, removes one. The mock reads the content type the browser names, not the bytes.
+ * the record, removes one; on a partner's invoice, any of the partner's own users. The mock reads the content type the browser names, not the bytes.
  */
 
 interface MockRecord {
@@ -256,6 +256,12 @@ export const documentHandlers = [
         doc_type: "not a document type",
       });
     }
+    // BE-046: a partner's invoice takes only its invoice and Other.
+    if (type === "partner_invoice" && docType !== "invoice" && docType !== "other") {
+      return errorResponse(422, "validation_error", "Check the fields.", {
+        doc_type: "not taken on a partner invoice",
+      });
+    }
     if (file === undefined || typeof file === "string") {
       return errorResponse(422, "validation_error", "Check the fields.", {
         file: "Field required",
@@ -355,7 +361,9 @@ export const documentHandlers = [
     if (record?.closed === true) return closed();
     const staff = !isPartnerRole(readMockRole());
     const uploader = document.uploaded_by?.id === me().id;
-    if (!uploader && !(staff && mayAdd(document.record_type))) {
+    // BE-046: on a partner's invoice, any of the partner's users who may add one removes one.
+    const ownBooks = document.record_type === "partner_invoice" && mayAdd(document.record_type);
+    if (!uploader && !ownBooks && !(staff && mayAdd(document.record_type))) {
       return errorResponse(403, "forbidden", "You may not remove that document.");
     }
     document.removed = true;

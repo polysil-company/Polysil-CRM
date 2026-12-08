@@ -59,7 +59,9 @@ export function seedThresholds(overrideTerritory: ThresholdWire["territory"]): T
   return [
     order("district_manager", "100000.00"),
     order("state_manager", "500000.00"),
-    order("regional_manager", null),
+    // FS-094 · the Regional Manager's stand-in, and the MD / CEO above it with no ceiling.
+    order("regional_manager", "2500000.00"),
+    order("md_ceo", null),
     ...(overrideTerritory === null
       ? []
       : [{ ...order("district_manager", "150000.00"), territory: overrideTerritory }]),
@@ -99,7 +101,8 @@ export function limitOf(
   return row.max_amount === null ? null : Number(row.max_amount);
 }
 
-const ORDER_MANAGERS = ["district_manager", "state_manager", "regional_manager"] as const;
+/** FS-094 · the MD / CEO joins a sales order only above the Regional Manager's limit. */
+const ORDER_MANAGERS = ["district_manager", "state_manager", "regional_manager", "md_ceo"] as const;
 
 /** APPR-003 · An industrial order's own ladder (FS-089): no District Manager step. */
 const INDUSTRIAL_MANAGERS = ["state_manager", "regional_manager", "md_ceo"] as const;

@@ -1074,6 +1074,7 @@ in the same shape. Never renumber or reuse a number.
   - a **Stock and invoices** card on a partner's page.
 
   It is connected when the endpoints land. Tell us of any difference in names or codes.
+- **Picked up (8 Dec 2026):** connected, and the mocks follow the handover. A refusal lands on its line (`lines.N.qty`, `lines.N.product_id`); after a `409` the next try goes with a new `Idempotency-Key` (records and invoice voids); movements show their `uom`; `product_inactive` is said only for stock going in; the Opening form shows what the partner holds beside each line (`GET /partner-stock?product_id=`). Off `unbuiltHandlers`, so `partial` mocking sends it to the real API.
 
 ### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
 

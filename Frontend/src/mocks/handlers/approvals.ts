@@ -5,6 +5,7 @@ import {
   DISCOUNT_LIMIT_ROLES,
   INDUSTRIAL_LIMIT_ROLES,
   ORDER_LIMIT_ROLES,
+  SALES_ORDER_LIMIT_ROLES,
   THRESHOLD_DOC_TYPES,
   type QueuePageWire,
   type ThresholdDocType,
@@ -84,7 +85,7 @@ const thresholdPutSchema = z.object({
 
 /** Each role's level in its ladder: a higher level's ceiling stays above a lower one's. */
 const LIMIT_LEVELS: Readonly<Record<ThresholdDocType, readonly string[]>> = {
-  sales_order: ORDER_LIMIT_ROLES,
+  sales_order: SALES_ORDER_LIMIT_ROLES,
   quotation: DISCOUNT_LIMIT_ROLES,
   // A refund climbs the order's three managers (FS-015b).
   complaint: ORDER_LIMIT_ROLES,
@@ -168,7 +169,11 @@ export const approvalHandlers = [
         max_amount: "only Admin-Sales may have no limit",
       });
     }
-    if (docType === "industrial_order" && amount === null && role !== "md_ceo") {
+    if (
+      (docType === "industrial_order" || docType === "sales_order") &&
+      amount === null &&
+      role !== "md_ceo"
+    ) {
       return errorResponse(422, "validation_error", "Some fields need correcting.", {
         max_amount: "only the MD may have no limit",
       });

@@ -148,6 +148,8 @@ export function AddPartnerInvoiceForm({ onClose }: { onClose: () => void }): Rea
       closeSoon();
     },
     onError: (error) => {
+      // BE-046: the server keeps a refusal against its key, so a retry needs a new one.
+      if (isApiError(error) && error.status === 409) createKey.reset();
       if (isApiError(error) && error.code === "invoice_no_taken") {
         setServer({ invoice_no: "You have already recorded this invoice number." });
         return;

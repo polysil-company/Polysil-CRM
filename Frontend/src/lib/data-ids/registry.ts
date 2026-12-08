@@ -1378,6 +1378,21 @@ export const DATA_IDS = {
     owner: "shared",
     status: "in-progress",
   },
+  "MSTR-020": {
+    domain: "MSTR",
+    title:
+      "Stock import — a warehouse's stock from Excel: add what came in, or set it to a count (`POST /imports` kind=stock)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /imports",
+      "POST /imports/{id}/check",
+      "POST /imports/{id}/commit",
+      "GET /imports/template",
+    ],
+    notes:
+      "FS-093 (stock-import.md); the MSTR-007 import with warehouse, mode, reference and count date.",
+  },
 
   "MSTR-002": {
     domain: "MSTR",

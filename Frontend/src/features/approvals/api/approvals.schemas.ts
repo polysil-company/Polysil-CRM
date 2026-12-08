@@ -141,8 +141,13 @@ export type DecisionForm = { remark: string };
 
 // ── approval limits (APPR-002) ────────────────────────────────────────────────────
 
-/** An order's limits are for the three managers; a quotation's discount for five roles. */
+/** A refund's limits are for the order's three managers; a quotation's discount for five roles. */
 export const ORDER_LIMIT_ROLES = ["district_manager", "state_manager", "regional_manager"] as const;
+/**
+ * APPR-002 · A sales order's ladder (FS-094): the three managers, then the MD / CEO, who joins
+ * only above the Regional Manager's limit. Accounts approves first and Dispatch last.
+ */
+export const SALES_ORDER_LIMIT_ROLES = [...ORDER_LIMIT_ROLES, "md_ceo"] as const;
 export const DISCOUNT_LIMIT_ROLES = [
   "field_officer",
   "district_manager",

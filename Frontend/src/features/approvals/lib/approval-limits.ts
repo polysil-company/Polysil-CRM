@@ -2,6 +2,7 @@ import {
   DISCOUNT_LIMIT_ROLES,
   INDUSTRIAL_LIMIT_ROLES,
   ORDER_LIMIT_ROLES,
+  SALES_ORDER_LIMIT_ROLES,
   type ThresholdDocType,
   type LimitRole,
   type Threshold,
@@ -28,6 +29,7 @@ export function ladderRoles(docType: ThresholdDocType): readonly LimitRole[] {
     case "industrial_order":
       return INDUSTRIAL_LIMIT_ROLES;
     case "sales_order":
+      return SALES_ORDER_LIMIT_ROLES;
     case "complaint":
       return ORDER_LIMIT_ROLES;
   }
@@ -78,7 +80,8 @@ export function overrideTerritories(
 
 /**
  * Only the top of a ladder may have no ceiling: a discount below Admin-Sales without a limit
- * would switch the gate off for that role, and an order's lower managers always stop somewhere.
+ * would switch the gate off for that role, and an order's lower managers always stop somewhere
+ * (on a sales order, only the MD / CEO is unlimited: FS-094).
  */
 export function mayBeUnlimited(docType: ThresholdDocType, role: LimitRole): boolean {
   return ladderRoles(docType).at(-1) === role;

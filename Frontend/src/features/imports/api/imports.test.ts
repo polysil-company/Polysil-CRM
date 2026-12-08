@@ -115,7 +115,7 @@ describe("[MSTR-007] Excel import — price list rates", () => {
       skipInvalid: true,
       idempotencyKey: key(),
     });
-    expect(result).toEqual({ created: 2, skipped: 2 });
+    expect(result).toEqual({ created: 2, skipped: 2, unchanged: 0 });
     const rates = mockDb.priceLists.find((item) => item.id === listId)?.rates;
     expect(rates?.get(mockDb.products.find((item) => item.item_code === "PL-1001")?.id ?? "")).toBe(
       "15.20",

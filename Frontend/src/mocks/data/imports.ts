@@ -222,6 +222,24 @@ export const MOCK_IMPORT_FIELDS: Readonly<Record<ImportKind, readonly MockImport
       aliases: ["discount3", "disc3"],
     },
   ],
+  // MSTR-020 · a warehouse's stock (FS-093).
+  stock: [
+    ...PRODUCT_FIELDS,
+    {
+      key: "qty",
+      label: "Quantity",
+      required: true,
+      help: "Add: what came in, more than 0. Count: what the warehouse holds, 0 or more.",
+      aliases: ["qty", "quantity", "stock", "closingstock", "balance", "onhand", "nos"],
+    },
+    {
+      key: "uom",
+      label: "Unit",
+      required: false,
+      help: "Checked against the product's unit when given.",
+      aliases: ["uom", "unit", "units"],
+    },
+  ],
 };
 
 /** At least one of each group must be matched. */
@@ -229,6 +247,7 @@ export const MOCK_IMPORT_ONE_OF: Readonly<Record<ImportKind, readonly (readonly 
   partners: [],
   price_list_items: [["item_code", "description"]],
   lines: [["item_code", "description"]],
+  stock: [["item_code", "description"]],
 };
 
 export interface MockSheet {
@@ -242,6 +261,18 @@ export interface MockSheet {
  * with a second sheet so the sheet picker shows, and a mistake or two for the review step.
  */
 export const MOCK_SAMPLE_WORKBOOKS: Readonly<Record<ImportKind, readonly MockSheet[]>> = {
+  stock: [
+    {
+      name: "Closing stock",
+      rows: [
+        ["Item Code", "Particulars", "Closing Stock", "Unit"],
+        ["PL-1001", "", "1200", "MTR"],
+        ["PL-1002", "", "40", ""],
+        ["PL-1003", "", "0", ""],
+        ["PL-9999", "", "10", ""],
+      ],
+    },
+  ],
   price_list_items: [
     {
       name: "Rates",
@@ -426,6 +457,14 @@ export function mappingProblems(
   return problems;
 }
 
+/** MSTR-020 · The options of a stock import's last check. */
+export interface MockStockImportOptions {
+  readonly warehouseId: string;
+  readonly mode: "add" | "count";
+  readonly reference: string;
+  readonly asOf: string | null;
+}
+
 /** One upload, as the mock keeps it. */
 export interface MockImportBatch {
   readonly wire: ImportBatchWire;
@@ -436,6 +475,6 @@ export interface MockImportBatch {
   readonly owner: string;
   status: "uploaded" | "checked" | "committed" | "discarded";
   mapping: Record<string, number> | null;
-  options: { mode: "replace" | "merge" };
+  options: { mode: "replace" | "merge"; stock?: MockStockImportOptions };
   check: ImportCheckWire | null;
 }

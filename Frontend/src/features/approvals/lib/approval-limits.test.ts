@@ -39,6 +39,12 @@ describe("[APPR-002] approval limit ladders", () => {
       ["district_manager", "100000.00"],
       ["state_manager", "500000.00"],
       ["regional_manager", "none"],
+      ["md_ceo", "none"],
+    ]);
+    expect(ladderFor(ROWS, "complaint", null).map((step) => step.role)).toEqual([
+      "district_manager",
+      "state_manager",
+      "regional_manager",
     ]);
     expect(ladderFor(ROWS, "sales_order", RAJKOT.id)[0]?.row?.maxAmount).toBe("150000.00");
     expect(ladderFor(ROWS, "quotation", null).map((step) => step.row === null)).toEqual([
@@ -69,7 +75,10 @@ describe("[APPR-002] approval limit ladders", () => {
   });
 
   it("lets only the top of a ladder go without a limit", () => {
-    expect(mayBeUnlimited("sales_order", "regional_manager")).toBe(true);
+    // FS-094 · the MD / CEO tops a sales order's ladder; a refund's stops at the Regional Manager.
+    expect(mayBeUnlimited("sales_order", "md_ceo")).toBe(true);
+    expect(mayBeUnlimited("sales_order", "regional_manager")).toBe(false);
+    expect(mayBeUnlimited("complaint", "regional_manager")).toBe(true);
     expect(mayBeUnlimited("sales_order", "state_manager")).toBe(false);
     expect(mayBeUnlimited("quotation", "admin_sales")).toBe(true);
     expect(mayBeUnlimited("quotation", "regional_manager")).toBe(false);
@@ -99,6 +108,6 @@ describe("[APPR-003] the industrial order ladder (FS-089)", () => {
   it("lets only the MD / CEO have no limit", () => {
     expect(mayBeUnlimited("industrial_order", "md_ceo")).toBe(true);
     expect(mayBeUnlimited("industrial_order", "regional_manager")).toBe(false);
-    expect(mayBeUnlimited("sales_order", "regional_manager")).toBe(true);
+    expect(mayBeUnlimited("sales_order", "md_ceo")).toBe(true);
   });
 });
