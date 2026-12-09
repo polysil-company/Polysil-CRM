@@ -3,6 +3,7 @@
 import { ArrowRight01Icon, Call02Icon, LockIcon, UserCircleIcon } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { Suspense } from "react";
 import type * as React from "react";
 
 import { Button } from "@/components/ui/button";
@@ -49,23 +50,53 @@ export function SiteFrontPage({ initialSite }: SiteFrontPageProps): React.JSX.El
       <Products products={site.products} />
       <MemberBand />
       <Contact site={site} />
-      <WebsiteSignInDialog />
+      {/* The dialog reads its open state from the URL, which needs a Suspense boundary. */}
+      <Suspense fallback={null}>
+        <WebsiteSignInDialog />
+      </Suspense>
     </>
   );
 }
 
-/** A button that opens the sign-in, or goes to the visitor's page once they have signed in. */
+interface SignInCtaProps {
+  children: React.ReactNode;
+  variant?: "primary" | "outline" | "secondary";
+  size?: "md" | "lg";
+  className?: string | undefined;
+}
+
+/**
+ * A button that opens the sign-in, or goes to the visitor's page once they have signed in. The
+ * sign-in's open state lives in the URL, which needs a Suspense boundary; until the URL is read
+ * (only while the page loads) the same button shows, so nothing shifts.
+ */
 function SignInCta({
   children,
   variant = "primary",
   size = "lg",
   className,
-}: {
-  children: React.ReactNode;
-  variant?: "primary" | "outline" | "secondary";
-  size?: "md" | "lg";
-  className?: string | undefined;
-}): React.JSX.Element {
+}: SignInCtaProps): React.JSX.Element {
+  return (
+    <Suspense
+      fallback={
+        <Button variant={variant} size={size} className={cn(className)}>
+          {children}
+        </Button>
+      }
+    >
+      <UrlSignInCta variant={variant} size={size} className={className}>
+        {children}
+      </UrlSignInCta>
+    </Suspense>
+  );
+}
+
+function UrlSignInCta({
+  children,
+  variant,
+  size,
+  className,
+}: Required<SignInCtaProps>): React.JSX.Element {
   const signedIn = useHasSessionHint();
   const { setOpen } = useWebsiteSignIn();
   if (signedIn) {
