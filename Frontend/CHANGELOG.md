@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-144 changes, newest first. Each title opens its entry.
+145 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-09 | [The front page builds with mocks off](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md) | `fix` | `SITE-001` `SITE-002` |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
 | 2026-12-04 | [The public website, with farmers' sign-in and an Admin tab to edit it](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md) | `feature` | `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` `LEAD-021` `RWD-005` `MKT-007` `ADMN-010` `QUOT-018` `RPT-007` `TGT-003` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
@@ -155,6 +156,41 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 9 December 2026
+
+### The front page builds with mocks off
+
+`fix` · `SITE-001` `SITE-002` · Nakul Srivastava · [entry](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md)
+
+#### Before
+
+Integration at 7bad1bf (#284) did not build on the test box. `next build` stopped on `/` with "useSearchParams() should be wrapped in a suspense boundary". The website's sign-in keeps its open state in the URL through nuqs (`?sign-in=1`). Four parts of the front page read it without a Suspense boundary: the header's "Sign in", the footer's "Sign in with mobile", the hero's sign-in buttons and the sign-in dialog.
+
+CI passed because it builds with `NEXT_PUBLIC_APP_ENV=feature`. There the mock gate holds the page back until the mocks start, so the server never reached those parts. The test box builds with `staging`, and staging and production force mocks off.
+
+#### Now
+
+- Each part that reads the URL sits behind its own `<Suspense>`. Until the URL is read, which only happens while the page loads, the same button shows without its click handler, so nothing shifts. The dialog shows nothing until then.
+- The rest of `/` still renders on the server: the hero, about, products and contact, with the JSON-LD. `/` stays a dynamic route (ƒ).
+- `next build` passes with `NEXT_PUBLIC_APP_ENV=staging` and with `production`, both with mocks off.
+
+#### Discussion
+
+- Wrapping the whole page in one boundary would also have built, but the server would have sent an empty page. Search engines and slow phones would lose the front page's text.
+- CI still builds only with `feature`, so a mistake like this can reach integration again. A second build with `NEXT_PUBLIC_APP_ENV=staging` in `checks.yml` would catch it. It is not in this pull request.
+
+#### Files changed
+
+- `src/components/layout/website-shell.tsx`: the header's and footer's sign-in buttons behind Suspense, with the same button as the fallback.
+- `src/features/website/components/site-front-page.tsx`: the hero's sign-in buttons and the sign-in dialog behind Suspense.
+- `src/components/layout/website-shell.test.tsx`: new.
+
+#### Tests
+
+- `src/components/layout/website-shell.test.tsx`: "[SITE-001] The website shell's sign-in buttons" opens the sign-in from the header and from the footer.
+- `src/features/website/components/website.test.tsx`: "[SITE-001] The public front page" still opens the sign-in from the hero.
+- `NEXT_PUBLIC_APP_ENV=staging NEXT_PUBLIC_API_MOCKING=disabled npx next build` and the same with `production`: both pass. Before the fix, the staging build failed on `/`.
 
 ## 8 December 2026
 

@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import type * as React from "react";
 
 import { BrandLogo } from "@/components/patterns/brand-mark";
@@ -87,7 +87,7 @@ export function WebsiteShell({ variant, children }: WebsiteShellProps): React.JS
           <SiteNav links={links} className="hidden lg:flex" />
           <div className="flex items-center gap-1">
             <ThemeToggle />
-            {variant === "public" ? <PublicAccountAction /> : <SignOutButton />}
+            {variant === "public" ? <PublicAccountActionSlot /> : <SignOutButton />}
             <MobileMenu links={links} variant={variant} />
           </div>
         </div>
@@ -153,6 +153,27 @@ function SiteNav({
   );
 }
 
+/**
+ * The header's account action. The sign-in's open state lives in the URL, which needs a Suspense
+ * boundary; until the URL is read (only while the page loads) the same "Sign in" button shows.
+ */
+function PublicAccountActionSlot(): React.JSX.Element {
+  return (
+    <Suspense fallback={<SignInButtonFace />}>
+      <PublicAccountAction />
+    </Suspense>
+  );
+}
+
+function SignInButtonFace({ onClick }: { onClick?: () => void }): React.JSX.Element {
+  return (
+    <Button onClick={onClick}>
+      <Icon icon={UserCircleIcon} />
+      Sign in
+    </Button>
+  );
+}
+
 /** "Sign in", or "My account" once this browser has signed in. */
 function PublicAccountAction(): React.JSX.Element {
   const signedIn = useHasSessionHint();
@@ -166,14 +187,11 @@ function PublicAccountAction(): React.JSX.Element {
     );
   }
   return (
-    <Button
+    <SignInButtonFace
       onClick={() => {
         setOpen(true);
       }}
-    >
-      <Icon icon={UserCircleIcon} />
-      Sign in
-    </Button>
+    />
   );
 }
 
@@ -301,7 +319,7 @@ function SiteFooter({ variant }: { variant: "public" | "member" }): React.JSX.El
             {variant === "public" ? "For farmers" : "Explore"}
           </h2>
           {variant === "public" ? (
-            <FooterSignIn />
+            <FooterSignInSlot />
           ) : (
             <ul className="flex flex-col gap-2">
               {SITE_PAGE_INFO.map((info) => (
@@ -327,22 +345,35 @@ function SiteFooter({ variant }: { variant: "public" | "member" }): React.JSX.El
   );
 }
 
-function FooterSignIn(): React.JSX.Element {
-  const { setOpen } = useWebsiteSignIn();
+/** The footer's sign-in, behind a Suspense boundary because it reads the URL (as in the header). */
+function FooterSignInSlot(): React.JSX.Element {
   return (
     <>
       <p className="text-muted-foreground">
         Sign in with your mobile to track orders and complaints, or ask for a quote.
       </p>
-      <Button
-        variant="outline"
-        className="self-start"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
-        Sign in with mobile
-      </Button>
+      <Suspense fallback={<FooterSignInButton />}>
+        <FooterSignIn />
+      </Suspense>
     </>
+  );
+}
+
+function FooterSignInButton({ onClick }: { onClick?: () => void }): React.JSX.Element {
+  return (
+    <Button variant="outline" className="self-start" onClick={onClick}>
+      Sign in with mobile
+    </Button>
+  );
+}
+
+function FooterSignIn(): React.JSX.Element {
+  const { setOpen } = useWebsiteSignIn();
+  return (
+    <FooterSignInButton
+      onClick={() => {
+        setOpen(true);
+      }}
+    />
   );
 }
