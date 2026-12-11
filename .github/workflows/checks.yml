@@ -154,6 +154,17 @@ jobs:
       - name: Production build
         run: npm run build
 
+      # The test box builds with staging, where mocks are forced off. The feature build above
+      # never reaches code the mock gate holds back, such as a URL read without a Suspense
+      # boundary (#285). Same values as backend/infra/frontend/Dockerfile.
+      - name: Build as the test box does (staging, mocks off)
+        env:
+          NEXT_PUBLIC_APP_ENV: staging
+          NEXT_PUBLIC_API_BASE_URL: /api/v1
+          NEXT_PUBLIC_API_MOCKING: disabled
+          API_PROXY_TARGET: http://polysil-api:8000
+        run: npm run build
+
   frontend-storybook:
     name: "Frontend: Storybook accessibility"
     needs: changes
