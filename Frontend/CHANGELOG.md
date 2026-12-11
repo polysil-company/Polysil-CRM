@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-145 changes, newest first. Each title opens its entry.
+146 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-11 | [CI also builds the frontend as the test box does](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md) | `chore` | `SITE-001` |
 | 2026-12-09 | [The front page builds with mocks off](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md) | `fix` | `SITE-001` `SITE-002` |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
 | 2026-12-04 | [The public website, with farmers' sign-in and an Admin tab to edit it](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md) | `feature` | `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` `LEAD-021` `RWD-005` `MKT-007` `ADMN-010` `QUOT-018` `RPT-007` `TGT-003` |
@@ -156,6 +157,35 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 11 December 2026
+
+### CI also builds the frontend as the test box does
+
+`chore` · `SITE-001` · Nakul Srivastava · [entry](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md)
+
+#### Before
+
+CI built the frontend once, with `NEXT_PUBLIC_APP_ENV=feature`. There the mock gate holds pages back until the mocks start, so the build never reaches some of the code a deployed build renders. The test box builds with `staging`, where mocks are forced off. In #284 the front page read the URL without a Suspense boundary. CI passed, and the box's build stopped on `/`. #285 fixed the page.
+
+#### Now
+
+_Frontend: checks and build_ builds a second time, as the test box does: `NEXT_PUBLIC_APP_ENV=staging`, `NEXT_PUBLIC_API_BASE_URL=/api/v1`, `NEXT_PUBLIC_API_MOCKING=disabled` and `API_PROXY_TARGET=http://polysil-api:8000`. These are the values in `backend/infra/frontend/Dockerfile`. A pull request that would break the box's build now fails CI first.
+
+#### Discussion
+
+- The step needs no backend and no secrets. Nothing the build renders calls the API: `/` reads the site while it serves a request, not while it builds. The step's log has no connection to `polysil-api`.
+- It adds one build, about as long as the feature build, to the job. It runs in the same job so it reuses the installed dependencies.
+- If the Dockerfile's values change, this step should change with them. The comment on the step says where they come from.
+
+#### Files changed
+
+- `.github/workflows/checks.yml`: the staging build step in _Frontend: checks and build_.
+- `docs/CI-CD.md`: the job's commands, and why there are two builds.
+
+#### Tests
+
+- With `.env.local` moved aside, as on CI: the same command as the new step, run on the front page as it was before #285, failed with "useSearchParams() should be wrapped in a suspense boundary at page "/"". On the current code it passes.
 
 ## 9 December 2026
 
