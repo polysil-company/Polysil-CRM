@@ -385,18 +385,31 @@ async def _codes(r: httpx.Response) -> list[tuple[str, str | None]]:
     return [(w["code"], w.get("path")) for w in r.json()["data"]["warnings"]]
 
 
-async def _district_of(s: AsyncSession, pipeline: str) -> tuple[str, bool]:
-    """A new district under the state whose active scheme runs drip on this
-    pipeline (the dev data has no AP districts), and whether that drip system
-    takes a head unit. The caller deletes the district."""
-    state, head_unit = (await s.execute(text(
-        "SELECT s.state_territory_id::text, y.has_head_unit FROM subsidy_system y JOIN subsidy_scheme s ON s.id = y.scheme_id "
-        "WHERE s.is_active AND y.is_active AND y.system_type = 'drip' AND y.pipeline_variant::text = :p "
-        "AND s.state_territory_id IS NOT NULL LIMIT 1"), {"p": pipeline})).one()
+async def _scheme_state(s: AsyncSession, pipeline: str, head_unit: bool) -> tuple[str, str, str]:
+    """A new state and district, and a scheme there whose drip runs on this pipeline:
+    GGRC's drip row with the pipeline and head unit changed. CI loads GGRC only, with
+    no state, so the CG and AP schemes cannot be assumed. Returns (scheme, state,
+    district); the caller deletes all three."""
+    tag = uuid.uuid4().hex[:6]
+    state = str((await s.execute(text(
+        "INSERT INTO territory (level, name, code) VALUES ('state', :n, :c) RETURNING id"),
+        {"n": f"boq_state_{tag}", "c": "Y" + tag[:3].upper()})).scalar_one())
     district = str((await s.execute(text(
         "INSERT INTO territory (level, name, parent_id) VALUES ('district', :n, CAST(:p AS uuid)) RETURNING id"),
-        {"n": f"boq_{pipeline}_{uuid.uuid4().hex[:8]}", "p": state})).scalar_one())
-    return district, bool(head_unit)
+        {"n": f"boq_district_{tag}", "p": state})).scalar_one())
+    scheme = str((await s.execute(text(
+        "INSERT INTO subsidy_scheme (code, name, state_territory_id) VALUES (:c, :n, CAST(:s AS uuid)) RETURNING id"),
+        {"c": f"T{tag}".upper(), "n": f"BOQ test scheme {tag}", "s": state})).scalar_one())
+    await s.execute(text(
+        "INSERT INTO subsidy_system (scheme_id, system_type, pipeline_variant, jantri_variant, quantity_source, "
+        "has_head_unit, supports_group, crop_count_max, rounded_blocks, rounded_lines, spacing_rule, "
+        "seven_year_spacing_floor, formula_version) "
+        "SELECT CAST(:sc AS uuid), y.system_type, CAST(:p AS subsidy_pipeline_variant), y.jantri_variant, "
+        "y.quantity_source, :h, y.supports_group, y.crop_count_max, y.rounded_blocks, y.rounded_lines, "
+        "y.spacing_rule, y.seven_year_spacing_floor, y.formula_version "
+        "FROM subsidy_system y JOIN subsidy_scheme g ON g.id = y.scheme_id WHERE g.code = 'GGRC' AND y.system_type = 'drip'"),
+        {"sc": scheme, "p": pipeline, "h": head_unit})
+    return scheme, state, district
 
 
 async def test_scheme_warnings_follow_the_place(client: httpx.AsyncClient, shop: Shop, kit: Kit,
@@ -405,27 +418,31 @@ async def test_scheme_warnings_follow_the_place(client: httpx.AsyncClient, shop:
     422), template_other_state, no_price_list, the CG and AP notes."""
     admin = await endpoints._as(client, shop, "admin_sales")
     t = await _create(client, admin, _body(kit, state_territory_id=shop.state))
-    codes = await _codes(await _fill(client, admin, t["id"], shop))
-    assert ("no_scheme", None) in codes, "the shop's state has no scheme"
     r = await _fill(client, admin, t["id"], shop, scheme="NOPE")
     assert ("no_scheme", None) in await _codes(r) and r.json()["data"]["scheme"] is None
 
     s = sessions()
-    cg = await _district_of(s, "gst_inclusive")
-    ap = await _district_of(s, "portal_manual")
+    cg = await _scheme_state(s, "gst_inclusive", False)
+    ap = await _scheme_state(s, "portal_manual", True)
     await s.commit()
     try:
-        r = await _fill(client, admin, t["id"], shop, place_of_supply_territory_id=cg[0], as_of=None)
+        # schemes name states now, so the shop's state, with none, gets none (no legacy fallback)
+        assert ("no_scheme", None) in await _codes(await _fill(client, admin, t["id"], shop))
+        r = await _fill(client, admin, t["id"], shop, place_of_supply_territory_id=cg[2], as_of=None)
         codes = await _codes(r)
-        for code in ("rates_exclude_gst", "template_other_state", "no_price_list"):
+        for code in ("rates_exclude_gst", "head_unit_not_taken", "template_other_state", "no_price_list"):
             assert (code, None) in codes, code
-        assert (("head_unit_not_taken", None) in codes) is (not cg[1])
         assert not any(c == "no_rate" for c, _ in codes), "no_price_list stands for them"
-        r = await _fill(client, admin, t["id"], shop, place_of_supply_territory_id=ap[0], as_of=None)
-        assert ("portal_rates_expected", None) in await _codes(r)
+        r = await _fill(client, admin, t["id"], shop, place_of_supply_territory_id=ap[2], as_of=None)
+        codes = await _codes(r)
+        assert ("portal_rates_expected", None) in codes and ("head_unit_not_taken", None) not in codes
     finally:
         c = sessions()
-        await c.execute(text("DELETE FROM territory WHERE id = ANY(CAST(:d AS uuid[]))"), {"d": [cg[0], ap[0]]})
+        schemes, places = [cg[0], ap[0]], [cg[2], ap[2], cg[1], ap[1]]
+        await c.execute(text("DELETE FROM subsidy_system WHERE scheme_id = ANY(CAST(:s AS uuid[]))"), {"s": schemes})
+        await c.execute(text("DELETE FROM subsidy_scheme WHERE id = ANY(CAST(:s AS uuid[]))"), {"s": schemes})
+        for place in places:
+            await c.execute(text("DELETE FROM territory WHERE id = CAST(:d AS uuid)"), {"d": place})
         await c.commit()
 
 
@@ -575,5 +592,6 @@ async def test_the_filled_lines_pass_the_real_calculator(client: httpx.AsyncClie
                 "qty": ln["qty"] or "150", "product_id": ln["product_id"]}
     body = {"scheme": d["scheme"]["code"], "system_type": "drip", "head_lines": [strip(x) for x in d["head_lines"]],
             "crops": [{"area": c["area"], "lateral_spacing": "1.2", "lines": [strip(x) for x in c["lines"]]} for c in d["crops"]]}
-    r = await client.post(f"{V1}/subsidy/calculate", json=body, headers=admin)
+    # a date CI's GGRC tables cover (tests/api/test_subsidy_endpoints.py uses it too)
+    r = await client.post(f"{V1}/subsidy/calculate", json=body | {"as_of": "2026-06-30"}, headers=admin)
     assert r.status_code == 200, r.text
