@@ -74,6 +74,7 @@ They use the semantic tokens below.
 | `text-foreground` | Primary text | sand-950 | ink-50 |
 | `text-muted-foreground` | Secondary text, labels | sand-600 | 68% L |
 | `text-subtle-foreground` | Placeholders, meta, disabled | 50% L (as muted) | 63% L: at least 4.5:1 on the darkest surface it sits on, the popover |
+| `text-avatar-foreground` | An avatar's initials only | as muted | 80% L: the avatar's translucent fill lightens on hovered and pressed rows, where muted text falls below 4.5:1 |
 
 ### Interaction fills (translucent — they work on any surface)
 

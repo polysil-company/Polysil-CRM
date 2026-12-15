@@ -147,6 +147,9 @@
 
   /* Text emphasis */
   --muted-foreground: var(--sand-600); /* secondary text */
+  /* An avatar's initials (MSG-006). Its fill is translucent and lightens on a hovered or selected
+     row, so the initials have their own colour: the same grey as muted text in light mode. */
+  --avatar-foreground: var(--muted-foreground);
   /* Placeholders, meta, disabled. As dark as muted in light mode: any lighter grey
      fails WCAG AA (4.5:1) on tinted rows — 56% L measured 3.8:1. Hierarchy comes
      from size and weight instead. */
@@ -294,6 +297,9 @@
   --overlay: oklch(0 0 0 / 55%);
 
   --muted-foreground: oklch(0.68 0.005 270);
+  /* Brighter than muted text: at least 4.5:1 on an avatar in a hovered or pressed row on the
+     popover, where three translucent fills stack (DS-001, #133). */
+  --avatar-foreground: oklch(0.8 0.005 270);
   /* 0.63, not 0.6: 0.6 measured 4.27:1 on --popover, under the 4.5:1 that small text needs. */
   --subtle-foreground: oklch(0.63 0.006 270);
 
@@ -523,6 +529,7 @@
 
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-avatar-foreground: var(--avatar-foreground);
   --color-subtle-foreground: var(--subtle-foreground);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
