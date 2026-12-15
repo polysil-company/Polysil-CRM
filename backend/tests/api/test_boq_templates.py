@@ -579,9 +579,21 @@ async def test_fill_from_a_subsidised_quotation(client: httpx.AsyncClient, offic
     assert r.status_code == 422 and "system_type" in r.json()["error"]["fields"]
 
 
-async def test_the_filled_lines_pass_the_real_calculator(client: httpx.AsyncClient, office: Any, kit: Kit) -> None:
+async def test_the_filled_lines_pass_the_real_calculator(client: httpx.AsyncClient, office: Any, kit: Kit,
+                                                         sessions: Callable[[], AsyncSession]) -> None:
     """Code review F-4: not only the request model; /subsidy/calculate's own product
-    and line checks run on the fill's lines, blanks typed."""
+    and line checks run on the fill's lines, blanks typed. The endpoint loads the
+    scheme's tables before those checks, so it needs the masters loaded: CI has
+    none and skips, as tests/api/test_subsidy_endpoints.py does."""
+    s = sessions()
+    loaded = (await s.execute(text(
+        "SELECT 1 FROM unit_cost_matrix m JOIN subsidy_scheme g ON g.id = m.scheme_id "
+        "WHERE g.code = 'GGRC' AND m.system_type = 'drip' AND m.variant = 'regular' "
+        "AND m.effective_from <= CURRENT_DATE AND (m.effective_to IS NULL OR CURRENT_DATE < m.effective_to) "
+        "LIMIT 1"))).first()
+    await s.close()
+    if loaded is None:
+        pytest.skip("the subsidy masters are not loaded (they come from the client's workbooks)")
     shop_ = office.shop
     admin = await endpoints._as(client, shop_, "admin_sales")
     t = await _create(client, admin, _body(kit))
@@ -592,6 +604,5 @@ async def test_the_filled_lines_pass_the_real_calculator(client: httpx.AsyncClie
                 "qty": ln["qty"] or "150", "product_id": ln["product_id"]}
     body = {"scheme": d["scheme"]["code"], "system_type": "drip", "head_lines": [strip(x) for x in d["head_lines"]],
             "crops": [{"area": c["area"], "lateral_spacing": "1.2", "lines": [strip(x) for x in c["lines"]]} for c in d["crops"]]}
-    # a date CI's GGRC tables cover (tests/api/test_subsidy_endpoints.py uses it too)
-    r = await client.post(f"{V1}/subsidy/calculate", json=body | {"as_of": "2026-06-30"}, headers=admin)
+    r = await client.post(f"{V1}/subsidy/calculate", json=body, headers=admin)
     assert r.status_code == 200, r.text
