@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-146 changes, newest first. Each title opens its entry.
+147 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-15 | [The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md) | `feature` | `SITE-001` |
 | 2026-12-11 | [CI also builds the frontend as the test box does](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md) | `chore` | `SITE-001` |
 | 2026-12-09 | [The front page builds with mocks off](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md) | `fix` | `SITE-001` `SITE-002` |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
@@ -157,6 +158,72 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 15 December 2026
+
+### The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene
+
+`feature` · `SITE-001` · Claude · [entry](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md)
+
+#### Before
+
+- The website's address (`/`) opened on a landing page: a hero, "Who we are", the product range, a member band and contact details. Signing in was a dialog opened from its buttons (`/?sign-in=1`).
+- The developer pointed out that the client asked for a login page, with every detail visible only after sign-in.
+- The website used the CRM's dense type scale (13px card text), which is too small for farmers reading on a phone.
+- The CRM's sign-in panel showed an abstract animation of drip lines and drops. The developer asked for a picture of the business instead.
+
+#### Now
+
+- **`/` is the website's sign-in.**
+  - The mobile number and code form comes first, with what a farmer gets after signing in and a toll-free number for trouble.
+  - Beside the form on a desktop (below it on a phone) is a teal panel with the admin's headline and line and the products marked for the public page, by name. It shows over the admin's picture, or over a drawn farm scene when there is none (there is none on the live site today).
+  - At the foot are the admin's paragraph about Polysil, the contact details, the social links and **Staff and dealer sign-in**.
+  - A browser that signed in before is offered **Go to my page** or **Use another number**.
+  - SEO is unchanged: server-rendered metadata, Open Graph and JSON-LD from `GET /public/site`.
+- **Sign-in links:** a signed-out visitor to a member page goes to `/?next=/portal/…` and returns there after signing in. Old `/?sign-in=1` links still land on the sign-in.
+- **Larger text on the website:** a new token utility, `type-reading`, raises every size up to `text-lg` by one step inside the website (on `/` and the `/portal` pages). The same `text-sm` class reads 15px there and 13px in the CRM, and body text is 16px.
+- **The farm scene** (`FarmScene`, a shared pattern) replaces the drip animation on the CRM's sign-in panel too.
+  - It shows a sunrise over the Polysil works on a hill, trees, and curved crop rows on tilled soil with a drip lateral along each row, watered by a mini sprinkler.
+  - Natural colours come from new `--scene-*` tokens. They are the same in light and dark, as a photo would be.
+  - Only the sprinkler's water moves, and nothing moves with reduced motion.
+- **Admin wording:** "Front page" now reads "Sign-in page" (the settings group, the picture, the products toggle "Also named on the sign-in page", the tab "Sign-in page & SEO").
+- **Mock:** the mock site has no hero picture, as on the live API, so it shows the farm scene. The unused sample `hero.svg` is removed.
+
+#### Discussion
+
+- **This reverses locked decision 2 of 4 Dec**, which made `/` a public front door. `Docs/Decisions.md` records the change.
+- The admin's words still have a place on the page. Search engines and strangers still learn what Polysil does, and nothing the admin edits goes unused.
+- **Rejected: keeping the landing page with a bigger sign-in.** The client asked for a login page.
+- **Rejected: scaling the whole site with the root font size.** That would also change control heights and spacing, which are set in `rem`. Overriding only the text tokens keeps layouts as designed.
+- **Rejected: a stock photo for the scene.** We have no photos of the client's own, and a stock farm would not show their works. The drawing uses the brand's teal, sun and sand with natural greens and soil.
+- **Follow-up:** when the client sends photos of the plant or a field, the admin uploads one as the sign-in page picture, and it replaces the drawing.
+
+#### Files changed
+
+- `src/app/(site)/page.tsx`, `src/app/(site)/layout.tsx` — `/` renders the sign-in page and reads `next`. The layout carries the display face and `type-reading`.
+- `src/features/website/components/site-sign-in-page.tsx` — new: the sign-in page (the form, the signed-in card, the brand panel, the contact foot).
+- `src/features/website/components/site-front-page.tsx`, `website-sign-in-dialog.tsx` — removed.
+- `src/components/patterns/farm-scene.tsx`, `farm-scene.stories.tsx` — new: the drawn farm scene and its stories.
+- `src/features/auth/components/auth-frame.tsx` — the CRM's sign-in panel shows the farm scene. `drip-field.tsx` is removed.
+- `src/components/layout/website-shell.tsx` — only the signed-in variant remains. The public header, footer sign-in and anchor links are gone.
+- `src/app/(portal)/portal/layout.tsx` — `type-reading` on the member pages.
+- `src/lib/auth/redirects.ts`, `src/features/auth/components/auth-gate.tsx` — `websiteSignInPath` gives `/` or `/?next=…`.
+- `src/styles/tokens.css`, `Docs/Design-System.md` — the `type-reading` utility and the `--scene-*` colours, with their explanation.
+- `src/features/website/components/admin/*`, `src/components/layout/navigation.ts`, `src/features/website/lib/site-sections.ts`, `src/features/website/api/website.schemas.ts` — wording from "front page" to "sign-in page".
+- `src/mocks/data/website.ts`, `public/website-samples/hero.svg` — no hero picture in the mock, and the unused sample is removed.
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Decisions.md`, `Docs/Tested-Features.md` — SITE-001 described as the sign-in page.
+- `Docs/screenshots/website/sign-in-page-*`, `company-*`, `products-*`, `Docs/screenshots/auth/sign-in-sarthi-*` — new and retaken screenshots. `front-page-*` and `sign-in-dialog-*` are removed.
+
+#### Tests
+
+- `src/features/website/components/website.test.tsx`, "[SITE-001] The website opens on its sign-in": the form comes first, beside the admin's headline and public product names (a hidden product is not listed), with the staff link.
+- `src/components/layout/website-shell.test.tsx`, "[SITE-004] The website's frame for signed-in visitors": member links, the open page marked, sign-out, and the footer pages.
+- `src/lib/auth/redirects.test.ts`, "[SITE-002] websiteSignInPath" and the proxy cases: `/` and `/?next=…`.
+- `src/components/patterns/farm-scene.stories.tsx`: renders the panel and the phone band, with accessibility checks.
+- **By hand:**
+  - Open `/` on a phone and a desktop, in light and dark: the form comes first, and the scene shows the works, rows and sprinkler.
+  - Open `/portal/team` signed out: it lands on `/?next=%2Fportal%2Fteam`.
+  - Open `/sign-in`: the CRM panel shows the same scene behind the chariot.
 
 ## 11 December 2026
 

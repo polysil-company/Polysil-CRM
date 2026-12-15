@@ -115,7 +115,7 @@ export interface SiteSection {
   readonly group?: true;
   /** A product's sizes, features, benefits and advantages. */
   readonly lists?: true;
-  /** A product may also show on the public front page. */
+  /** A product may also be named on the public sign-in page (`on_front_page`). */
   readonly frontPage?: true;
   readonly media: SiteMediaRule | null;
 }

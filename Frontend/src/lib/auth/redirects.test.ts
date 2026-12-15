@@ -47,13 +47,14 @@ describe("[AUTH-006] signInPath", () => {
 });
 
 describe("[SITE-002] websiteSignInPath", () => {
-  it("opens the front page's sign-in, remembering a member page", () => {
-    expect(websiteSignInPath()).toBe("/?sign-in=1");
-    expect(websiteSignInPath({ next: "/portal/team" })).toBe("/?sign-in=1&next=%2Fportal%2Fteam");
-    expect(websiteSignInPath({ next: "https://evil.example" })).toBe("/?sign-in=1");
+  it("opens the website's sign-in at /, remembering a member page", () => {
+    expect(websiteSignInPath()).toBe("/");
+    expect(websiteSignInPath({ next: "/portal" })).toBe("/");
+    expect(websiteSignInPath({ next: "/portal/team" })).toBe("/?next=%2Fportal%2Fteam");
+    expect(websiteSignInPath({ next: "https://evil.example" })).toBe("/");
   });
 
-  it("lands a visitor who signed out on the plain front page", () => {
+  it("lands a visitor who signed out on the plain sign-in", () => {
     expect(websiteSignInPath({ next: "/portal", reason: "signed-out" })).toBe("/");
   });
 });
@@ -84,18 +85,16 @@ describe("[AUTH-006] decideAuthRedirect", () => {
     );
   });
 
-  it("lets anyone open the website's front page, signed in or not", () => {
+  it("lets anyone open the website's sign-in at /, signed in or not", () => {
     expect(decideAuthRedirect({ pathname: "/", search: "", hasSession: false })).toBeNull();
     expect(decideAuthRedirect({ pathname: "/", search: "", hasSession: true })).toBeNull();
   });
 
-  it("sends a signed-out visitor of the website's member pages to the front page's sign-in", () => {
-    expect(decideAuthRedirect({ pathname: "/portal", search: "", hasSession: false })).toBe(
-      "/?sign-in=1",
-    );
+  it("sends a signed-out visitor of the website's member pages to the website's sign-in", () => {
+    expect(decideAuthRedirect({ pathname: "/portal", search: "", hasSession: false })).toBe("/");
     expect(
       decideAuthRedirect({ pathname: "/portal/products", search: "", hasSession: false }),
-    ).toBe("/?sign-in=1&next=%2Fportal%2Fproducts");
+    ).toBe("/?next=%2Fportal%2Fproducts");
     // Only the portal itself: look-alikes still go to the staff sign-in.
     expect(decideAuthRedirect({ pathname: "/portals", search: "", hasSession: false })).toBe(
       "/sign-in?next=%2Fportals",

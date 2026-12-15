@@ -1,10 +1,9 @@
 import type * as React from "react";
 
 import { BrandLogo } from "@/components/patterns/brand-mark";
+import { FarmScene } from "@/components/patterns/farm-scene";
 import { SarthiChariot, SarthiVision } from "@/components/patterns/sarthi-vision";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
-
-import { DripField } from "./drip-field";
 
 /**
  * The frame of the sign-in screens: the form alone on a phone, with a brand panel beside it on
@@ -43,10 +42,10 @@ export function AuthFrame({ children }: { children: React.ReactNode }): React.JS
         aria-label={`About ${APP_NAME}`}
         className="relative m-3 hidden overflow-hidden rounded-2xl bg-primary text-primary-foreground lg:flex lg:flex-col lg:justify-end"
       >
-        <DripField className="absolute inset-0" />
+        <FarmScene className="absolute inset-0 size-full" />
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-3/4 bg-linear-to-t from-primary via-primary/90 to-transparent"
+          className="absolute inset-0 bg-linear-to-t from-primary from-28% via-primary/75 via-40% to-transparent to-58%"
         />
         <div className="relative flex flex-col gap-8 p-10">
           <SarthiChariot

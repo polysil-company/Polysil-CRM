@@ -41,8 +41,8 @@ export function AuthGate({
 }: {
   children: React.ReactNode;
   /**
-   * Where a signed-out visitor goes: the app's sign-in page, or the website's front page with
-   * its sign-in open (SITE-002), for the website's member pages.
+   * Where a signed-out visitor goes: the app's sign-in page, or the website's sign-in at "/"
+   * (SITE-002), for the website's member pages.
    */
   signIn?: "app" | "website";
 }): React.JSX.Element {

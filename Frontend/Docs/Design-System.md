@@ -166,6 +166,23 @@ tracking-wider`, with the number in `font-mono`.
 | `text-3xl`, `text-4xl` | 36, 48 | Public website only |
 | `text-5xl` | 64 / 66 | The website's hero headline on wide screens only |
 
+### The website's reading scale (SITE-001)
+
+The dense scale suits staff who scan the CRM all day; farmers read the website on a phone, often
+outdoors. The website's outermost element carries `type-reading` (in `tokens.css`), which raises
+every size up to `text-lg` by one step inside it, so the same classes read larger there:
+
+| Class | CRM | Website |
+|---|---|---|
+| `text-2xs` | 11 | 12 |
+| `text-xs` | 12 | 14 |
+| `text-sm` | 13 | 15 |
+| `text-base` | 14 | 16 |
+| `text-md` | 16 | 18 |
+| `text-lg` | 18 | 20 |
+
+Dialogs and sheets render outside the page, so they keep the CRM's sizes.
+
 **Three weights:** `font-normal` 400, `font-medium` 500, `font-semibold` 600. Hierarchy comes from
 size and colour, not boldness. `font-bold` does not exist.
 

@@ -283,7 +283,7 @@ function ItemRow({
           )}
           {item.onFrontPage ? (
             <Badge variant="info" size="sm">
-              On front page
+              On sign-in page
             </Badge>
           ) : null}
         </span>
