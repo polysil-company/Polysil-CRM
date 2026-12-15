@@ -2988,6 +2988,24 @@ def f_visits_km() -> None:
          ("n2", "A SAVED DAY NEVER SHRINKS\n\nAfter the 90-day purge, fewer points would mean\nless km. The save refuses fewer points than saved.", RED),
          ("n3", "Ours: mock km counted, flagged; daily km kept\nindefinitely; no row per day (GAP-659 to 663,\nquestions 56.1 to 56.3).", YELLOW)])
 
+
+def f_boq_templates() -> None:
+    _columns(
+        "77-boq-templates", "BOQ templates for the subsidy calculator",
+        "Head office keeps product lists per system; a co-ordinator fills one into calculator lines.",
+        "BUILT. FS-108 (client item 6): migration 105, /subsidy/boq-templates, fill stores nothing.",
+        [("s1", "head office (masters.edit): a template per system,\nfor a state or all; rows fixed, per Ha or typed", BLUE),
+         ("s2", "PUT replaces it whole with the version read;\nretire and restore bump the version", BLUE),
+         ("s3", "co-ordinator: GET the templates for the system\nand the lead's state (a district resolves up)", BLUE),
+         ("s4", "POST fill: crop areas, group area, place of supply\nor a subsidised quotation's own context", VIOLET),
+         ("s5", "lines in the calculator's shape: head once, field\nper crop; blanks typed, then /subsidy/calculate", GREEN)],
+        [("d1", "per Ha: x the crop's area (head: the group's area,\nelse the crops' sum); rounded up to the unit", GREY),
+         ("d2", "rates: resolve_scope, chosen_list, load_rates, pick;\nnever price_document, so nothing refuses the fill", GREEN),
+         ("d3", "unit HA (3 decimals) for fittings and transport:\n1.61 Ha gives 1.610, as the workbook", YELLOW)],
+        [("n1", "NEVER DEFAULT A NULL TO 0\n\nA null rate or qty must be typed. 0 prices the line\nat nothing and the calculator says nothing.", RED),
+         ("n2", "ROWS ARE SKIPPED, NEVER MOVED\n\nA product no longer sold, ineligible or now in the\nother block is left out with row_skipped.", RED),
+         ("n3", "Ours: whole-unit rounding, fixed field rows per\ncrop, rate source, per-Ha head rows (GAP-667 to\n670, questions 58.1 to 58.4).", YELLOW)])
+
 if __name__ == "__main__":
     print("generating flows:")
     f_system(); f_request(); f_permissions(); f_lead()
@@ -3004,5 +3022,5 @@ if __name__ == "__main__":
     f_price_lists_by_sale_type(); f_excel_import(); f_ap_subsidy(); f_live_checks()
     f_partner_recruitment(); f_report_exports(); f_email_notices(); f_forecast_insights()
     f_district_offices(); f_website(); f_price_list_choice()
-    f_partner_confirmed_win(); f_visits_km()
+    f_partner_confirmed_win(); f_visits_km(); f_boq_templates()
     print(f"\nwrote to {OUT}")

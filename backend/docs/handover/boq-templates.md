@@ -92,7 +92,7 @@ Before calling `/subsidy/calculate` or `PUT /quotations/{id}/subsidy`, send only
 | `409 stale_version` | "Someone changed this template. Reload to see their version." |
 | `409 name_taken` | on the name field: "A template with this name exists (it may be retired)." |
 | `409 template_retired` | fill: "This template was retired. Pick another." Edit: "Restore it first." |
-| `422 validation_failed` | field errors: `name`, `version`, `system_type`, `state_territory_id`, `rows`, `rows[i].product_id`, `rows[i].qty`, `crops`, `crops[i].area`, `group_total_area`, `as_of`, `place_of_supply_territory_id`, `quotation_id`, `chosen_price_list_id` |
+| `422 validation_error` | field errors: `name`, `version`, `system_type`, `state_territory_id`, `rows`, `rows[i].product_id`, `rows[i].qty`, `crops`, `crops[i].area`, `group_total_area`, `as_of`, `place_of_supply_territory_id`, `quotation_id`, `chosen_price_list_id` |
 
 ## Screens
 

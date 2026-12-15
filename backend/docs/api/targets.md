@@ -103,7 +103,7 @@ matched than are counted.
 | `month` | query | string | yes | YYYY-MM |
 | `user_id` | query | string \| null |  | One person. Not with team_of, roles or group_by=team. |
 | `team_of` | query | string \| null |  | FS-107: only this person and everyone below them on the org chart, among the people you may see. You, someone below you, or anyone with users.view at global scope; `404 not_in_your_line` otherwise. Staff only. |
-| `roles` | query | string \| null |  | FS-107: up to 10 role codes, comma-separated. Only people holding one of these roles now. With `group_by=team`, that role's figures split by team. Staff only. |
+| `roles` | query | string \| null |  | FS-107: up to 10 role codes, comma-separated. Only the people you may see who hold one of these roles now. With `team_of`, within that chain. With `group_by=team`, that role's figures split by team. Staff only. |
 | `group_by` | query | `person` \| `team` |  | `person`: a row per person (default). `team`: your own row, a row per direct report's team, and `others`. Rows can overlap; `totals` count each person once. Staff only. |
 
 **Responses**
