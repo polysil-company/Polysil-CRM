@@ -15,6 +15,16 @@ import { renderWithProviders } from "@/test/render";
 
 import { SubsidyCalculator } from "./subsidy-calculator";
 
+/**
+ * The figures' status line. An idle async button (SUBS-021's "Fill lines") keeps an empty
+ * status region of its own for its announcements, so skip the empty ones.
+ */
+function figuresStatus(): HTMLElement {
+  const [status] = screen.getAllByRole("status").filter((region) => region.textContent !== "");
+  if (status === undefined) throw new Error("No status line");
+  return status;
+}
+
 /** The calculation waits for typing to pause; give it room. */
 const SETTLE = { timeout: 3000 };
 
@@ -48,7 +58,7 @@ describe("[SUBS-002] SubsidyCalculator", () => {
 
     const preview = await screen.findByRole("list", { name: "Farmer categories" });
     expect(within(preview).getAllByRole("listitem")).toHaveLength(8);
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(figuresStatus()).toHaveTextContent(
       "Enter each crop's area and lateral spacing to see the subsidy.",
     );
 
@@ -57,7 +67,7 @@ describe("[SUBS-002] SubsidyCalculator", () => {
     const categories = await screen.findByRole("table", { name: /Farmer categories for/ }, SETTLE);
     // Header and all eight, always — a row that doesn't apply is greyed, not dropped.
     expect(within(categories).getAllByRole("row")).toHaveLength(9);
-    expect(screen.getByRole("status")).toHaveTextContent(/Figures from the masters in force/);
+    expect(figuresStatus()).toHaveTextContent(/Figures from the masters in force/);
     const summary = screen.getByRole("table", { name: "Quotation summary" });
     expect(within(summary).getByRole("rowheader", { name: "Total with GST" })).toBeInTheDocument();
     expect(
@@ -222,9 +232,7 @@ describe("[SUBS-019] No figures left from other inputs", () => {
     await user.type(screen.getByRole("textbox", { name: /^Item of field unit item 1/ }), "pipe");
 
     await waitFor(() => {
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "Correct the marked fields to see the subsidy.",
-      );
+      expect(figuresStatus()).toHaveTextContent("Correct the marked fields to see the subsidy.");
     }, SETTLE);
     // The subsidy and the summary of the inputs before are gone, not dimmed beside the mistake.
     expect(screen.queryByRole("table", { name: /Farmer categories for/ })).not.toBeInTheDocument();
@@ -239,5 +247,55 @@ describe("[SUBS-019] No figures left from other inputs", () => {
     expect(
       await screen.findByRole("table", { name: /Farmer categories for/ }, SETTLE),
     ).toBeInTheDocument();
+  });
+});
+
+describe("[SUBS-021] Start from template", () => {
+  afterEach(() => {
+    resetMockDb();
+    writeMockRole("admin");
+  });
+
+  it("fills the lines for the areas, keeps blanks blank, and offers to fill again after an area changes", async () => {
+    signInAs("employee");
+    const user = show();
+    const fill = await screen.findByRole("button", { name: "Fill lines" }, SETTLE);
+    // Per-hectare quantities follow the areas, so it waits for them.
+    expect(fill).toBeDisabled();
+    expect(screen.getByText(/Enter every crop block's area first/)).toBeInTheDocument();
+
+    await fillCrop(user, { area: "1.61", spacing: "1.2" });
+    await user.click(screen.getByRole("button", { name: "Fill lines" }));
+
+    expect(
+      await screen.findByDisplayValue("SCREEN FILTER 2 INCH 20 M3/HR", {}, SETTLE),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("BALL VALVE 2 INCH (OLD MODEL) is no longer sold, so it was left out."),
+    ).toBeInTheDocument();
+    // The elbow has no rate on the list, and its field row is typed each time: never 0.
+    expect(screen.getByText(/rates or quantities to type, marked in yellow/)).toBeInTheDocument();
+    expect(
+      (await screen.findAllByText("No rate on the price list. Type it.", {}, SETTLE)).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByPlaceholderText("Type it").length).toBeGreaterThanOrEqual(3);
+
+    const area = screen.getByRole("textbox", { name: /^Area/ });
+    await user.clear(area);
+    await user.type(area, "2");
+    expect(
+      await screen.findByText(/The areas changed since the lines were filled/),
+    ).toBeInTheDocument();
+
+    const [again] = screen.getAllByRole("button", { name: "Fill again" });
+    if (again === undefined) throw new Error("No Fill again button");
+    await user.click(again);
+    const dialog = await screen.findByRole("dialog", { name: "Replace the lines?" });
+    await user.click(within(dialog).getByRole("button", { name: "Replace lines" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/The areas changed since the lines were filled/),
+      ).not.toBeInTheDocument();
+    }, SETTLE);
   });
 });

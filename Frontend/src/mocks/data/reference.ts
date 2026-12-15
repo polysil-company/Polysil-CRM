@@ -40,6 +40,8 @@ export const MOCK_ID_SPACE = {
   orderBenefit: 0xbe,
   productCategory: 0xca7,
   uom: 0x00a,
+  boqTemplate: 0xb0a,
+  boqTemplateRow: 0xb0b,
 } as const;
 
 export const MOCK_STATE = { name: "Gujarat", code: "GJ" } as const;

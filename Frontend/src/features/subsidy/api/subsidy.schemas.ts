@@ -145,12 +145,14 @@ export type SubsidyCategory = z.output<typeof subsidyCategoriesSchema>[number];
 
 // ── the calculation (SUBS-002) ───────────────────────────────────────────────────
 
-/** One bill-of-quantities row, as the designer typed it. Rate ≤ 2 decimals, qty ≤ 3. */
+/** One bill-of-quantities row, as the designer typed it. Rate ≤ 4 decimals, qty ≤ 3. */
 export interface SubsidyLineRequest {
   readonly description: string;
   readonly uom: string;
   readonly rate: string;
   readonly qty: string;
+  /** SUBS-021 · The catalogue product, when a BOQ template filled the line. Optional. */
+  readonly product_id?: string;
 }
 
 export interface SubsidyCropRequest {

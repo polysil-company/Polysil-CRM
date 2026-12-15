@@ -30,24 +30,12 @@ describe("[APP-004] mock handler sets", () => {
     }
   });
 
-  it("mocks only the app's update check and the website in partial mode, until the dev API serves #280", () => {
-    const unbuilt = paths(unbuiltHandlers);
-    expect(unbuilt.length).toBeGreaterThan(0);
-    for (const path of unbuilt) {
-      const allowed = [
-        "/app/android/latest",
-        // SITE-001 … SITE-012: the website's content, and the farmer's new requests from it.
-        "/public/site",
-        "/portal/site",
-        "/portal/profile",
-        "/portal/complaints",
-        "/portal/enquiries",
-        "/portal/feedback",
-        "/website/",
-      ];
+  it("mocks nothing in partial mode now the dev API serves #280: the app update and the website", () => {
+    expect(paths(unbuiltHandlers)).toEqual([]);
+    for (const fragment of ["/app/android/latest", "/public/site", "/portal/site", "/website/"]) {
       expect(
-        allowed.some((fragment) => path.includes(fragment)),
-        path,
+        paths(handlers).some((path) => path.includes(fragment)),
+        fragment,
       ).toBe(true);
     }
   });
