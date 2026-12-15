@@ -31,6 +31,7 @@ from api.redact import install_access_log_filter, redact_path
 from api.routers import (
     app_release,
     auth,
+    boq_templates,
     commission,
     complaints,
     dashboard,
@@ -229,6 +230,7 @@ def create_app() -> FastAPI:
     app.include_router(masters.territories, prefix=API_PREFIX)
     app.include_router(masters.partners, prefix=API_PREFIX)
     app.include_router(subsidy.router, prefix=API_PREFIX)
+    app.include_router(boq_templates.router, prefix=API_PREFIX)  # FS-108
     app.include_router(products.router, prefix=API_PREFIX)
     app.include_router(products.tax_rates, prefix=API_PREFIX)
     app.include_router(pricing.price_lists, prefix=API_PREFIX)

@@ -118,7 +118,7 @@ its note. At most three leads a day, the profile's included: past that it answer
 | `product_ids` | string[] |  | Website products: `product` items from GET /portal/site. A hidden or deleted one is left out. |
 | `land_hectares` | number \| string \| null |  |  |
 | `note` | string \| null |  |  |
-| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  |  |
+| `inquiry_type` | `commercial` \| `subsidised` \| `industrial` \| null |  |  |
 | `mis_system` | string \| null |  |  |
 
 **Responses**
@@ -282,7 +282,7 @@ only: `409 profile_complete` after.
 | `village` | string \| null |  |  |
 | `crops` | string[] |  | Crop codes from GET /lookups/crops, at most 10. [] for none. |
 | `note` | string \| null |  |  |
-| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  | Blank means commercial (GAP-617). |
+| `inquiry_type` | `commercial` \| `subsidised` \| `industrial` \| null |  | Blank means commercial (GAP-617). |
 | `mis_system` | string \| null |  | A code from mis_systems. Blank means other (GAP-617). |
 
 **Responses**
@@ -556,7 +556,7 @@ dealers too; a farmer only while the portal is on (`403 portal_off`).
 | `product_ids` | string[] |  | Website products: `product` items from GET /portal/site. A hidden or deleted one is left out. |
 | `land_hectares` | number \| string \| null |  |  |
 | `note` | string \| null |  |  |
-| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  |  |
+| `inquiry_type` | `commercial` \| `subsidised` \| `industrial` \| null |  |  |
 | `mis_system` | string \| null |  |  |
 
 **`PortalEnquiryMade`**
@@ -624,7 +624,7 @@ dealers too; a farmer only while the portal is on (`403 portal_off`).
 | `village` | string \| null |  |  |
 | `crops` | string[] |  | Crop codes from GET /lookups/crops, at most 10. [] for none. |
 | `note` | string \| null |  |  |
-| `inquiry_type` | `commercial` \| `industrial` \| `subsidised` \| null |  | Blank means commercial (GAP-617). |
+| `inquiry_type` | `commercial` \| `subsidised` \| `industrial` \| null |  | Blank means commercial (GAP-617). |
 | `mis_system` | string \| null |  | A code from mis_systems. Blank means other (GAP-617). |
 
 **`PortalQuotation`**
