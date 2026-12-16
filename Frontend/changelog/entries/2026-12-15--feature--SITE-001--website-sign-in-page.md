@@ -56,6 +56,7 @@ breaking: false
 - `src/features/website/components/admin/*`, `src/components/layout/navigation.ts`, `src/features/website/lib/site-sections.ts`, `src/features/website/api/website.schemas.ts` — wording from "front page" to "sign-in page".
 - `src/mocks/data/website.ts`, `public/website-samples/hero.svg` — no hero picture in the mock, and the unused sample is removed.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Decisions.md`, `Docs/Tested-Features.md` — SITE-001 described as the sign-in page.
+- `e2e/smoke.spec.ts` — the `[APP-001]` journey goes from `/` through **Go to my page** (the signed-in card) instead of the old header's **My account**.
 - `Docs/screenshots/website/sign-in-page-*`, `company-*`, `products-*`, `Docs/screenshots/auth/sign-in-sarthi-*` — new and retaken screenshots. `front-page-*` and `sign-in-dialog-*` are removed.
 
 ## Tests
@@ -63,6 +64,7 @@ breaking: false
 - `src/features/website/components/website.test.tsx`, "[SITE-001] The website opens on its sign-in": the form comes first, beside the admin's headline and public product names (a hidden product is not listed), with the staff link.
 - `src/components/layout/website-shell.test.tsx`, "[SITE-004] The website's frame for signed-in visitors": member links, the open page marked, sign-out, and the footer pages.
 - `src/lib/auth/redirects.test.ts`, "[SITE-002] websiteSignInPath" and the proxy cases: `/` and `/?next=…`.
+- `e2e/smoke.spec.ts`, "[APP-001] App shell": a signed-in visitor at `/` sees the sign-in page, goes on to My page, then back to the main app (desktop and phone).
 - `src/components/patterns/farm-scene.stories.tsx`: renders the panel and the phone band, with accessibility checks.
 - **By hand:**
   - Open `/` on a phone and a desktop, in light and dark: the form comes first, and the scene shows the works, rows and sprinkler.
