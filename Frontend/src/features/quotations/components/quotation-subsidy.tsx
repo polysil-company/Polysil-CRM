@@ -408,6 +408,10 @@ function StepCalculator({
         draft={draft}
         onDraftChange={setDraft}
         after={(calculation) => <SaveSubsidy quotation={quotation} calculation={calculation} />}
+        template={{
+          quotationId: quotation.id,
+          placeOfSupplyTerritoryId: quotation.placeOfSupply.territory.id,
+        }}
       />
     </div>
   );

@@ -256,6 +256,11 @@ function StartForLead({
         draft={draft}
         onDraftChange={setDraft}
         after={(calculation) => <CategoryPick lead={lead} calculation={calculation} />}
+        template={{
+          quotationId: null,
+          placeOfSupplyTerritoryId: lead.territory.id,
+          scheme: scheme?.code ?? null,
+        }}
       />
     </div>
   );

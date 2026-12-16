@@ -79,11 +79,14 @@ const decimal = (places: number): z.ZodType<string> =>
       message: `at most ${String(places)} decimals`,
     });
 
-const lineSchema = z.object({
+const lineSchema = z.strictObject({
   description: z.string().trim().min(1).max(300),
   uom: z.string().trim().min(1).max(20),
-  rate: decimal(2),
+  // FS-056: a line's rate carries paise per metre.
+  rate: decimal(4),
   qty: decimal(3),
+  // SUBS-021: the catalogue row a BOQ template filled it from. The backend refuses unknown keys.
+  product_id: z.uuid().optional(),
 });
 
 const requestSchema = z.object({

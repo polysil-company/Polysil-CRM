@@ -27,6 +27,7 @@ import { schemeListQueryOptions } from "@/features/subsidy/api/subsidy-schemes.q
 import { todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 
+import { BoqTemplatesPanel } from "./boq-templates-panel";
 import { DocumentChecklistPanel } from "./document-checklist-panel";
 import {
   CATEGORY_CONFIG,
@@ -51,6 +52,7 @@ const TABLES = [
   "crop-spacings",
   "unit-costs",
   "quantities",
+  "templates",
   "documents",
   "commission",
 ] as const;
@@ -64,6 +66,7 @@ const TABLE_LABELS: Readonly<Record<Table, string>> = {
   "crop-spacings": "Crop spacings",
   "unit-costs": "Unit costs",
   quantities: "Quantities",
+  templates: "BOQ templates",
   documents: "Documents",
   commission: "Commission rates",
 };
@@ -200,7 +203,8 @@ export function SubsidyMasters(): React.JSX.Element {
         }}
       >
         <TabsList aria-label="Subsidy master" className="scrollbar-none overflow-x-auto">
-          {TABLES.map((table) => (
+          {/* SUBS-020 · BOQ templates are head office's alone. */}
+          {TABLES.filter((table) => canEdit || table !== "templates").map((table) => (
             <TabsTrigger key={table} value={table}>
               {TABLE_LABELS[table]}
             </TabsTrigger>
@@ -235,6 +239,10 @@ export function SubsidyMasters(): React.JSX.Element {
         </TabsContent>
         <TabsContent value="quantities">
           <MatrixPanel kind="quantity" scheme={scheme} on={on} canEdit={canEdit} />
+        </TabsContent>
+        {/* SUBS-020 · Not tied to the scheme: a template is for a state, or every state. */}
+        <TabsContent value="templates">
+          <BoqTemplatesPanel canEdit={canEdit} />
         </TabsContent>
         <TabsContent value="documents">
           <DocumentChecklistPanel />

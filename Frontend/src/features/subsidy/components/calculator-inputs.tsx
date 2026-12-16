@@ -96,6 +96,17 @@ export function LinesEditor({
   const change = (next: DraftLine): void => {
     onChange(lines.map((line) => (line.key === next.key ? next : line)));
   };
+  /** SUBS-021 · Renaming a filled item drops its product; typing a field clears its notes. */
+  const edit = (line: DraftLine, field: LineField, value: string): DraftLine => {
+    const { productId, notes, ...rest } = line;
+    const kept = (notes ?? []).filter((note) => note.field !== field);
+    return {
+      ...rest,
+      [field]: value,
+      ...(productId === undefined || field === "description" ? {} : { productId }),
+      ...(kept.length === 0 ? {} : { notes: kept }),
+    };
+  };
 
   return (
     <div className="flex flex-col gap-2">
@@ -133,6 +144,8 @@ export function LinesEditor({
                 const id = `${idPrefix}-${line.key}-${field}`;
                 const invalid = path !== undefined && problems[`${path}.${field}`] !== undefined;
                 const numeric = field === "rate" || field === "qty";
+                // SUBS-021 · A filled line's blank rate or quantity waits to be typed.
+                const toType = numeric && line.productId !== undefined && line[field].trim() === "";
                 return (
                   <div
                     key={field}
@@ -155,12 +168,15 @@ export function LinesEditor({
                       value={line[field]}
                       inputMode={numeric ? "decimal" : undefined}
                       autoComplete="off"
-                      placeholder={field === "uom" ? "Mtr." : undefined}
-                      className={numeric ? "tabular-nums" : undefined}
+                      placeholder={field === "uom" ? "Mtr." : toType ? "Type it" : undefined}
+                      className={cn(
+                        numeric && "tabular-nums",
+                        toType && "border-warning bg-warning-soft",
+                      )}
                       aria-invalid={invalid || undefined}
                       aria-describedby={message === undefined ? undefined : messageId}
                       onChange={(event) => {
-                        change({ ...line, [field]: event.target.value });
+                        change(edit(line, field, event.target.value));
                       }}
                     />
                   </div>
@@ -184,6 +200,13 @@ export function LinesEditor({
               {message === undefined ? null : (
                 <p id={messageId} className="col-span-12 text-xs text-danger">
                   {message}
+                </p>
+              )}
+              {line.notes === undefined || line.notes.length === 0 ? null : (
+                <p className="col-span-12 text-xs text-warning">
+                  {line.notes
+                    .map((note) => `${LINE_FIELD_LABELS[note.field]}: ${note.text}`)
+                    .join(" · ")}
                 </p>
               )}
             </li>

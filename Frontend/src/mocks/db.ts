@@ -38,6 +38,7 @@ import type { OfficeWire } from "@/features/users/api/users.schemas";
 import type { WarrantyTermWire } from "@/features/warranty/api/warranty.schemas";
 
 import { seedApprovals, seedThresholds, type MockApprovalStep } from "./data/approvals";
+import { seedBoqTemplates, type MockBoqTemplate } from "./data/boq-templates";
 import { seedCampaigns, tagLeadsWithCampaigns, type MockCampaign } from "./data/campaigns";
 import { seedCommissionRates } from "./data/commission";
 import { generateComplaints, seedSlaPolicies, type MockComplaint } from "./data/complaints";
@@ -238,6 +239,8 @@ export interface MockDb {
   subsidyMasters: Map<string, MockSubsidyMasters>;
   /** The subsidy schemes, one per state (SUBS-014). */
   subsidySchemes: MockScheme[];
+  /** BOQ templates, retired ones included (SUBS-020). */
+  boqTemplates: MockBoqTemplate[];
   /** How many events the mock has written, for their ids. */
   writtenEvents: number;
   /** The catalogue (MSTR-004): the quotation mock's six priced products first. */
@@ -396,6 +399,7 @@ function createMockDb(): MockDb {
     subsidyWrites: new Map(),
     subsidyMasters: new Map([[MOCK_DEFAULT_SCHEME, seedSubsidyMasters()]]),
     subsidySchemes: seedSubsidySchemes(),
+    boqTemplates: seedBoqTemplates(),
     writtenEvents: 1,
     products,
     hsnHistory: seedHsnHistory(products),
