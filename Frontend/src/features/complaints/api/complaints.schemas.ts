@@ -233,8 +233,10 @@ export const complaintWireSchema = z.object({
   reopen_reason: z.string().nullish(),
   can: canWireSchema,
   /**
-   * CMPL-013 · The complaint's PDF, as on an order (asked as BE-031): none for a draft, pending
-   * while it renders, ready, or failed. Absent until the backend ships it, and then no button.
+   * CMPL-013 · The complaint's PDF (BE-031). The backend always sends it, on the complaint and on
+   * its list rows: `ready` once the complaint has a number and is not a draft, otherwise `none`.
+   * The file is rendered on request by `GET /complaints/{id}/pdf`, so Download PDF shows only on
+   * `ready`. Pending and failed are still accepted, as on an order, and offer no button.
    */
   pdf_state: z.enum(["none", ...PDF_STATES]).nullish(),
   created_at: isoDateTime,

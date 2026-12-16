@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-148 changes, newest first. Each title opens its entry.
+149 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-16 | [Download PDF shows only when the complaint's PDF is ready](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md) | `fix` | `CMPL-013` |
 | 2026-12-15 | [The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md) | `feature` | `SITE-001` |
 | 2026-12-15 | [Avatar initials meet 4.5:1 on hovered rows in dark mode](changelog/entries/2026-12-15--fix--DS-001--avatar-initials-contrast-dark.md) | `fix` | `DS-001` |
 | 2026-12-11 | [CI also builds the frontend as the test box does](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md) | `chore` | `SITE-001` |
@@ -160,6 +161,43 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
+## 16 December 2026
+
+### Download PDF shows only when the complaint's PDF is ready
+
+`fix` · `CMPL-013` · Claude · [entry](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md)
+
+#### Before
+
+A complaint showed **Download PDF** whenever the backend sent a `pdf_state` other than `none`. That included `pending` and `failed`, where the button showed but was disabled. The backend now always sends `pdf_state` on a complaint and on its list rows. It said on 15 Dec to show the button on `ready` only, not merely when the field is present.
+
+#### Now
+
+- **Download PDF** shows only when `pdf_state` is `ready`. That is once the complaint has a number and is not a draft.
+- On a draft (`none`), or any other state, or with no field at all (an older backend), there is no button.
+- The file still comes from `GET /complaints/{id}/pdf`, a ten-minute link opened in a new tab.
+
+#### Discussion
+
+- The schema still accepts `pending` and `failed`, as on an order, so a future backend that renders ahead of time doesn't break the screen. Neither of them offers the button.
+- On the test box, the file store returns `storage_unavailable` (15 Dec) until the backend fixes it. The button then shows the existing failure toast with a reference.
+
+#### Files changed
+
+- `src/features/complaints/components/complaint-detail.tsx`: the button shows on `ready` only.
+- `src/features/complaints/api/complaints.schemas.ts`: the `pdf_state` note now says what the backend sends.
+- `src/features/complaints/components/complaint-pdf.test.tsx`: a new case for `pending`, which shows no button.
+- `Docs/Tested-Features.md`: the CMPL-013 story now gives the rule.
+
+#### Tests
+
+- `complaint-pdf.test.tsx`, `[CMPL-013] Download PDF on the complaint`:
+  - a closed complaint opens its PDF;
+  - a draft has no button;
+  - `pending` has no button (new);
+  - a missing `pdf_state` has no button.
+- By hand with `npm run dev`: open a closed complaint, which shows Download PDF, and then a draft, which does not.
+
 ## 15 December 2026
 
 ### The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene
@@ -213,6 +251,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - `src/features/website/components/admin/*`, `src/components/layout/navigation.ts`, `src/features/website/lib/site-sections.ts`, `src/features/website/api/website.schemas.ts` — wording from "front page" to "sign-in page".
 - `src/mocks/data/website.ts`, `public/website-samples/hero.svg` — no hero picture in the mock, and the unused sample is removed.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Decisions.md`, `Docs/Tested-Features.md` — SITE-001 described as the sign-in page.
+- `e2e/smoke.spec.ts` — the `[APP-001]` journey goes from `/` through **Go to my page** (the signed-in card) instead of the old header's **My account**.
 - `Docs/screenshots/website/sign-in-page-*`, `company-*`, `products-*`, `Docs/screenshots/auth/sign-in-sarthi-*` — new and retaken screenshots. `front-page-*` and `sign-in-dialog-*` are removed.
 
 #### Tests
@@ -220,6 +259,7 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - `src/features/website/components/website.test.tsx`, "[SITE-001] The website opens on its sign-in": the form comes first, beside the admin's headline and public product names (a hidden product is not listed), with the staff link.
 - `src/components/layout/website-shell.test.tsx`, "[SITE-004] The website's frame for signed-in visitors": member links, the open page marked, sign-out, and the footer pages.
 - `src/lib/auth/redirects.test.ts`, "[SITE-002] websiteSignInPath" and the proxy cases: `/` and `/?next=…`.
+- `e2e/smoke.spec.ts`, "[APP-001] App shell": a signed-in visitor at `/` sees the sign-in page, goes on to My page, then back to the main app (desktop and phone).
 - `src/components/patterns/farm-scene.stories.tsx`: renders the panel and the phone band, with accessibility checks.
 - **By hand:**
   - Open `/` on a phone and a desktop, in light and dark: the form comes first, and the scene shows the works, rows and sprinkler.
