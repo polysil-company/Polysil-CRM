@@ -209,6 +209,8 @@ Lines filled from a template send `product_id` to `/subsidy/calculate` and `PUT 
 
 `unbuiltHandlers` is empty: the dev API serves #280 (seen in `/openapi.json` on 15 Dec), so `partial` mode now sends the app's update check and the website to the real API.
 
+**No blank overscroll below the app.** Labels hidden for screen readers (`sr-only`, absolutely placed) inside the scrolling content were placed against `<body>`, not the scroller. They escaped its clipping and made the page itself scroll into empty space below the shell: about 430 px on a BOQ template, more on a phone, and on the calculator's line editor before. The scroller (`<main>`) is now `relative`, so they stay inside it. The page is exactly the window's height on the dashboard, leads, calculator, Subsidy masters, quotations and products, on desktop and phone.
+
 Everything works on a phone and in dark mode; screenshots are in `Docs/screenshots/subsidy/` (`boq-templates-*`, `boq-template-editor-*`, `start-from-template-*`).
 
 #### Discussion
@@ -235,6 +237,7 @@ Everything works on a phone and in dark mode; screenshots are in `Docs/screensho
 - `src/features/subsidy/lib/calculator-draft.ts`, `src/features/subsidy/api/subsidy.schemas.ts` — `productId` and notes on a line, `filledFrom` on the draft, `product_id` sent, four-decimal rates.
 - `src/features/subsidy/components/subsidy-masters.tsx` — the BOQ templates tab.
 - `src/features/schemes/components/record-pickers.tsx` — `SearchCombobox` exported.
+- `src/components/layout/app-shell.tsx` — the scroller is `relative`: no blank overscroll below the app.
 - `src/mocks/handlers/boq-templates.ts`, `src/mocks/data/boq-templates.ts`, `src/mocks/db.ts`, `src/mocks/data/reference.ts` — the mock and its seed.
 - `src/mocks/handlers/subsidy.ts` — the calculation mock takes `product_id` and four-decimal rates, and refuses unknown keys like the backend.
 - `src/mocks/handlers/index.ts`, `index.test.ts` — the template handlers; `unbuiltHandlers` emptied.
@@ -253,6 +256,7 @@ Everything works on a phone and in dark mode; screenshots are in `Docs/screensho
 - `src/features/subsidy/components/subsidy-calculator.test.tsx` — `[SUBS-021] Start from template`: waits for the areas; fills; blanks marked and counted; the skipped row; an area change offers Fill again; confirm before replacing. The status checks now skip the async button's empty status region.
 - `src/features/subsidy/lib/calculator-draft.test.ts` — a line's rate takes four decimals.
 - `src/mocks/handlers/index.test.ts` — `partial` mode mocks nothing.
+- The overscroll, by hand in Chromium: `document.documentElement.scrollHeight` equals `innerHeight` on six screens at 1440 and 360 wide (it was 1,433 against 1,000 on a BOQ template).
 - By hand: `npm run dev`, then sign in as Admin:
   1. Open Subsidy masters → BOQ templates. Open "Drip 16 mm inline, 1.2 m lateral", remove the old ball valve, and save.
   2. Open Subsidy → Calculator → Drip. Enter an area and a spacing, then **Fill lines**.
