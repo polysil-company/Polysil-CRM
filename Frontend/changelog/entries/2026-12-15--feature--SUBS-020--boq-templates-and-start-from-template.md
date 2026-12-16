@@ -48,6 +48,7 @@ The app's update check (APP-017) and the website (SITE-001…012) stayed mocked 
 - Head-unit lines come once; field-unit lines come in every crop block.
 - A rate or quantity the backend leaves null stays blank, **never 0**. It is marked in yellow ("Type it"), counted ("4 rates or quantities to type"), and the subsidy waits until it is typed.
 - Line warnings (Provisional rate, Rate from the general list, Quantity rounded up) show under their line, and go when that field is typed. Warnings for the whole fill (a skipped row by its product, no price list, mixed lists, another state's template, the scheme's GST or portal rates, no head unit, no scheme) show once above.
+- The **Lines filled** confirmation names the template and the price lists the rates came from (the response's `price_lists`), a provisional one marked so. A fill without a quotation sends the place of supply. The backend then prices from the subsidised list in force for that state, at the farmer tier, on today's date. It falls back to a general list (`rate_from_general_list`), or leaves the rate blank (`no_rate`), and that line stays typeable.
 - After an area or the group area changes, it says so and offers **Fill again**.
 - A refused fill says why: a retired template ("Pick another.", and the list reloads), too many crop blocks for a large template, or the quotation's refusal.
 
@@ -74,7 +75,7 @@ Everything works on a phone and in dark mode; screenshots are in `Docs/screensho
 
 - `src/features/subsidy/api/boq-templates.schemas.ts`, `.api.ts`, `.queries.ts`, `.mutations.ts` — the contract: list, get, create, `PUT`, retire, restore, fill.
 - `src/features/subsidy/lib/boq-template-draft.ts` — the editor's working copy, its checks, the request, and the backend's `rows[i]` fields mapped back to rows.
-- `src/features/subsidy/lib/template-fill.ts` — the fill's areas, applying it to the calculator, the warnings by line and once, and whether the areas changed.
+- `src/features/subsidy/lib/template-fill.ts` — the fill's areas, applying it to the calculator, the warnings by line and once, whether the areas changed, and the confirmation's source (`fillSourceText`).
 - `src/features/subsidy/components/boq-templates-panel.tsx`, `boq-template-editor.tsx`, `boq-product-picker.tsx` — the admin tab.
 - `src/features/subsidy/components/start-from-template.tsx` — Start from a BOQ template.
 - `src/features/subsidy/components/subsidy-calculator.tsx` — `SystemCalculator` takes a `template` source; the calculator passes the scheme's state.
@@ -96,7 +97,7 @@ Everything works on a phone and in dark mode; screenshots are in `Docs/screensho
   - `[SUBS-020] BOQ templates`: list by state with the all-states ones; retired ones only on request; row problems; 403 and 404 for a co-ordinator; create; name taken; wrong block; a typed row with a quantity; replace with the version; stale version; retired; restore.
   - `[SUBS-021] Fill a BOQ template`: head lines once and field lines per crop, rounded up; a skipped row; four-decimal rates; `no_rate` paths; too many crops; a retired template; another state; a group area below the crops.
 - `src/features/subsidy/lib/template-fill.test.ts`:
-  - `[SUBS-021]`: areas only when every crop has one; nulls stay blank and block the calculation; `product_id` sent; rates tidied; banners; areas changed.
+  - `[SUBS-021]`: areas only when every crop has one; nulls stay blank and block the calculation; `product_id` sent; rates tidied; banners; areas changed; the confirmation names the price lists.
   - `[SUBS-020] BOQ template editor draft`: the checks, the request order, `rows[i]` mapped back, moving rows, starting from a template.
 - `src/features/subsidy/components/boq-templates-ui.test.tsx` — `[SUBS-020] BOQ templates in Subsidy masters`: list and Show retired; a row problem blocks saving until removed, then saves; a taken name on its field; stale version with Reload; retire and restore; no tab for an employee.
 - `src/features/subsidy/components/subsidy-calculator.test.tsx` — `[SUBS-021] Start from template`: waits for the areas; fills; blanks marked and counted; the skipped row; an area change offers Fill again; confirm before replacing. The status checks now skip the async button's empty status region.

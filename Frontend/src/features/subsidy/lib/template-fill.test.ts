@@ -17,6 +17,7 @@ import {
   areasChangedSinceFill,
   fillAreas,
   fillBanners,
+  fillSourceText,
   hasTypedLines,
   tidyRate,
 } from "./template-fill";
@@ -182,6 +183,17 @@ describe("[SUBS-021] Start from template: filling the calculator", () => {
     const moved = { ...filled, crops: filled.crops.map((crop) => ({ ...crop, area: "2" })) };
     expect(areasChangedSinceFill(moved, DRIP)).toBe(true);
     expect(areasChangedSinceFill({ ...filled, groupTotalArea: "3" }, DRIP)).toBe(true);
+  });
+
+  it("names the template and the price lists its rates came from", () => {
+    expect(fillSourceText(FILL)).toBe(
+      `From ${FILL.template.name}. Rates from GJ 2026-27 (provisional).`,
+    );
+    const general = { id: "pl-2", name: "General 2026", salesType: "farmer", provisional: false };
+    expect(fillSourceText({ ...FILL, priceLists: [...FILL.priceLists, general] })).toBe(
+      `From ${FILL.template.name}. Rates from GJ 2026-27 (provisional), General 2026.`,
+    );
+    expect(fillSourceText({ ...FILL, priceLists: [] })).toBe(`From ${FILL.template.name}.`);
   });
 });
 

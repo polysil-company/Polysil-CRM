@@ -43,6 +43,7 @@ import {
   areasChangedSinceFill,
   fillAreas,
   fillBanners,
+  fillSourceText,
   hasTypedLines,
   type FillAreas,
 } from "@/features/subsidy/lib/template-fill";
@@ -160,7 +161,7 @@ export function StartFromTemplate({
     onSuccess: ({ result, areas: filledFor }) => {
       setBanners(fillBanners(result));
       onDraftChange(applyFill(draft, result, filledFor, system));
-      toast.success("Lines filled", { description: `From ${result.template.name}.` });
+      toast.success("Lines filled", { description: fillSourceText(result) });
     },
     onError: (error) => {
       if (isApiError(error) && error.code === "template_retired") void templates.refetch();

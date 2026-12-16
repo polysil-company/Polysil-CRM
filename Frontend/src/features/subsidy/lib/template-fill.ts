@@ -123,6 +123,18 @@ export function fillBanners(fill: FillResult): readonly string[] {
     .filter((text, index, all) => all.indexOf(text) === index);
 }
 
+/**
+ * What a fill came from, for its confirmation: the template, then the price lists its rates
+ * were taken from (the response's `price_lists`), a provisional one marked so.
+ */
+export function fillSourceText(fill: FillResult): string {
+  const lists = fill.priceLists.map((list) =>
+    list.provisional ? `${list.name} (provisional)` : list.name,
+  );
+  const from = `From ${fill.template.name}.`;
+  return lists.length === 0 ? from : `${from} Rates from ${lists.join(", ")}.`;
+}
+
 /** "4850.0000" reads "4850.00", "15.2500" "15.25"; paise per metre ("1.2345") stay. */
 export function tidyRate(rate: string): string {
   const match = /^(\d+)\.(\d{2})(\d*?)0*$/.exec(rate);
