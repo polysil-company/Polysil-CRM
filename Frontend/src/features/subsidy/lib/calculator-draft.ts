@@ -24,6 +24,27 @@ export interface DraftLine {
   readonly uom: string;
   readonly rate: string;
   readonly qty: string;
+  /**
+   * SUBS-021 · The catalogue product a BOQ template filled this line from, sent as `product_id`
+   * so the backend can check its block and eligibility. Editing the item's name drops it.
+   */
+  readonly productId?: string;
+  /** SUBS-021 · What the fill said about the rate or quantity; typing that field clears it. */
+  readonly notes?: readonly LineNote[];
+}
+
+/** SUBS-021 · A fill warning on one of a line's fields. */
+export interface LineNote {
+  readonly field: "rate" | "qty";
+  readonly text: string;
+}
+
+/** SUBS-021 · The BOQ template the lines were filled from, and the areas it was filled for. */
+export interface FilledFrom {
+  readonly templateId: string;
+  readonly templateName: string;
+  /** The crop areas and group area the per-hectare quantities were worked out for. */
+  readonly areas: string;
 }
 
 export interface DraftCrop {
@@ -47,6 +68,8 @@ export interface CalculatorDraft {
   readonly nozzle: Nozzle;
   /** The scheme's extra inputs; each is sent only when the system's config lists it. */
   readonly scheme: SchemeInputsDraft;
+  /** SUBS-021 · Null until a BOQ template fills the lines. */
+  readonly filledFrom: FilledFrom | null;
 }
 
 /** What the designer chose for a scheme's extra inputs, as typed. */
@@ -88,7 +111,8 @@ export interface CalculationPlan {
   readonly missing: readonly string[];
 }
 
-const MAX_DECIMALS = { money: 2, area: 3, spacing: 2, qty: 3 } as const;
+/** A line's rate takes paise per metre (four decimals, FS-056); other money takes two. */
+const MAX_DECIMALS = { money: 2, rate: 4, area: 3, spacing: 2, qty: 3 } as const;
 
 export function emptyLine(): DraftLine {
   return { key: createRequestId(), description: "", uom: "", rate: "", qty: "" };
@@ -116,6 +140,7 @@ export function emptyDraft(systemType: SystemType): CalculatorDraft {
     installationRate: "",
     nozzle: "plastic",
     scheme: emptySchemeInputs(),
+    filledFrom: null,
   };
 }
 
@@ -162,15 +187,22 @@ function lineProblems(
       const at = `${path}[${String(index)}]`;
       if (line.description.trim() === "") problems[`${at}.description`] = "Name the item.";
       if (line.uom.trim() === "") problems[`${at}.uom`] = "Give its unit, like Mtr. or No.";
-      const rate = decimalProblem(line.rate, MAX_DECIMALS.money, "the rate");
+      const rate =
+        line.rate.trim() === "" && line.productId !== undefined
+          ? "No rate on the price list. Type it."
+          : decimalProblem(line.rate, MAX_DECIMALS.rate, "the rate");
       if (rate !== null) problems[`${at}.rate`] = rate;
-      const qty = decimalProblem(line.qty, MAX_DECIMALS.qty, "the quantity");
+      const qty =
+        line.qty.trim() === "" && line.productId !== undefined
+          ? "Type the quantity."
+          : decimalProblem(line.qty, MAX_DECIMALS.qty, "the quantity");
       if (qty !== null) problems[`${at}.qty`] = qty;
       out.push({
         description: line.description.trim(),
         uom: line.uom.trim(),
         rate: line.rate.trim(),
         qty: line.qty.trim(),
+        ...(line.productId === undefined ? {} : { product_id: line.productId }),
       });
     });
   return out;

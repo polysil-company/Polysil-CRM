@@ -27,15 +27,15 @@ export interface PickedRecord {
 
 const SEARCH_DEBOUNCE_MS = 250;
 
-interface SearchResults {
+export interface SearchResults {
   readonly items: readonly PickedRecord[];
   readonly pending: boolean;
   readonly failed: boolean;
   readonly fetching: boolean;
 }
 
-/** A search box that lists what the server finds; choosing one hands it back and clears. */
-function SearchCombobox({
+/** A search box that lists what the server finds; choosing one hands it back and clears. Shared with SUBS-020's product picker. */
+export function SearchCombobox({
   id,
   placeholder,
   noun,
