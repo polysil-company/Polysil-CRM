@@ -346,7 +346,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | ADMN-009 | Setup check — people and partners set up so that leads, dealers or approvals go astray (`GET /users/setup-check`, FS-082) | shared | in-progress |
 | ADMN-010 | Reports to: a staff member's named manager (`GET /users/reports-to-choices`, `reports_to_user_id`), and who a step or check waits on (FS-099) | shared | in-progress |
 | ADMN-011 | Deposit per state: a new dealer's and distributor's deposit for each state (`PATCH /settings`, kind `state_amounts`, FS-102) | shared | in-progress |
-| SITE-001 | Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`) | shared | mocked |
+| SITE-001 | Public website at `/`: the farmers' sign-in beside the admin's headline, picture and product names, contact, social links and SEO (`GET /public/site`) | shared | mocked |
 | SITE-002 | Website sign-in for any mobile number: a new number becomes a website lead automatically (`POST /auth/otp/request`, `POST /auth/otp/verify` with `purpose: website`) | shared | mocked |
 | SITE-003 | A new website visitor gives their name and place once, completing their lead (`POST /portal/profile`) | shared | mocked |
 | SITE-004 | The signed-in website: welcome, vision, mission, values, milestones, story, certifications, team, services, products, gallery, downloads, CSR, contact (`GET /portal/site`) | shared | mocked |

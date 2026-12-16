@@ -531,7 +531,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         id: "public-website",
         label: "Public website",
         description:
-          "The website farmers see: front page, products, team, gallery, downloads, contact and SEO.",
+          "The website farmers see: sign-in page, products, team, gallery, downloads, contact and SEO.",
         icon: Globe02Icon,
         module: "website",
         // GET /website/content is staff only (BE-049).

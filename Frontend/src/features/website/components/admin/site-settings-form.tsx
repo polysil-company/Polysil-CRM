@@ -40,7 +40,7 @@ const HERO_RULE: SiteMediaRule = {
   shape: "portrait",
   min: 0,
   max: 1,
-  label: "Front page picture",
+  label: "Sign-in page picture",
 };
 const SHARE_RULE: SiteMediaRule = {
   purpose: "image",
@@ -188,7 +188,8 @@ const WIRE_FIELDS: Readonly<Record<string, keyof SettingsDraft>> = {
 
 /**
  * SITE-012, SITE-013 · Everything about the website that isn't a section: the welcome after
- * sign-in, the public front page's words and picture, the contact details every page shows, and
+ * sign-in, the words and picture beside the sign-in at the website's address, the contact details,
+ * and
  * what search engines and link previews read, with a preview of the search result.
  */
 export function SiteSettingsForm({
@@ -218,7 +219,7 @@ export function SiteSettingsForm({
     onSuccess: () => {
       idempotency.reset();
       toast.success("Website settings saved", {
-        description: "The public front page shows them within a few minutes.",
+        description: "The website shows them within a few minutes.",
       });
     },
     onError: (error) => {
@@ -326,8 +327,8 @@ export function SiteSettingsForm({
       </SettingsGroup>
 
       <SettingsGroup
-        title="Public front page"
-        description="What anyone sees at the website's address, before signing in."
+        title="Sign-in page"
+        description="What anyone sees beside the sign-in at the website's address, before signing in."
       >
         {text("heroHeadline", "Headline", { hint: "Short and bold: 4 to 8 words." })}
         {text("heroSubline", "Line under the headline", { multiline: true })}
@@ -343,7 +344,7 @@ export function SiteSettingsForm({
         />
         {text("intro", "About Polysil", {
           multiline: true,
-          hint: "A short paragraph under “Who we are”. Leave a blank line between paragraphs.",
+          hint: "A short paragraph at the foot of the sign-in page. Leave a blank line between paragraphs.",
         })}
       </SettingsGroup>
 
@@ -371,7 +372,7 @@ export function SiteSettingsForm({
 
       <SettingsGroup
         title="Search engines & sharing"
-        description="How the website appears on Google and when its link is shared on WhatsApp or Facebook. Only the public front page is shown to search engines; everything else is behind sign-in."
+        description="How the website appears on Google and when its link is shared on WhatsApp or Facebook. Only the sign-in page is shown to search engines; everything else is behind sign-in."
       >
         <SearchPreview draft={draft} />
         {text("seoTitle", "Title", {
@@ -454,7 +455,7 @@ function SettingsGroup({
   );
 }
 
-/** Roughly how the front page shows in Google's results, cut where Google cuts. */
+/** Roughly how the sign-in page shows in Google's results, cut where Google cuts. */
 function SearchPreview({ draft }: { draft: SettingsDraft }): React.JSX.Element {
   const address = isWebUrl(draft.siteUrl.trim()) ? draft.siteUrl.trim() : "https://your-website";
   const cut = (value: string, limit: number): string =>

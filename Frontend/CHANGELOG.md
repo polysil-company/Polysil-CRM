@@ -7,11 +7,14 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-147 changes, newest first. Each title opens its entry.
+150 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-16 | [Download PDF shows only when the complaint's PDF is ready](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md) | `fix` | `CMPL-013` |
+| 2026-12-15 | [The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md) | `feature` | `SITE-001` |
 | 2026-12-15 | [BOQ templates in Subsidy masters, and Start from template in the calculator](changelog/entries/2026-12-15--feature--SUBS-020--boq-templates-and-start-from-template.md) | `feature` | `SUBS-020` `SUBS-021` `APP-017` `SITE-001` |
+| 2026-12-15 | [Avatar initials meet 4.5:1 on hovered rows in dark mode](changelog/entries/2026-12-15--fix--DS-001--avatar-initials-contrast-dark.md) | `fix` | `DS-001` |
 | 2026-12-11 | [CI also builds the frontend as the test box does](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md) | `chore` | `SITE-001` |
 | 2026-12-09 | [The front page builds with mocks off](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md) | `fix` | `SITE-001` `SITE-002` |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
@@ -159,7 +162,110 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
+## 16 December 2026
+
+### Download PDF shows only when the complaint's PDF is ready
+
+`fix` · `CMPL-013` · Claude · [entry](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md)
+
+#### Before
+
+A complaint showed **Download PDF** whenever the backend sent a `pdf_state` other than `none`. That included `pending` and `failed`, where the button showed but was disabled. The backend now always sends `pdf_state` on a complaint and on its list rows. It said on 15 Dec to show the button on `ready` only, not merely when the field is present.
+
+#### Now
+
+- **Download PDF** shows only when `pdf_state` is `ready`. That is once the complaint has a number and is not a draft.
+- On a draft (`none`), or any other state, or with no field at all (an older backend), there is no button.
+- The file still comes from `GET /complaints/{id}/pdf`, a ten-minute link opened in a new tab.
+
+#### Discussion
+
+- The schema still accepts `pending` and `failed`, as on an order, so a future backend that renders ahead of time doesn't break the screen. Neither of them offers the button.
+- On the test box, the file store returns `storage_unavailable` (15 Dec) until the backend fixes it. The button then shows the existing failure toast with a reference.
+
+#### Files changed
+
+- `src/features/complaints/components/complaint-detail.tsx`: the button shows on `ready` only.
+- `src/features/complaints/api/complaints.schemas.ts`: the `pdf_state` note now says what the backend sends.
+- `src/features/complaints/components/complaint-pdf.test.tsx`: a new case for `pending`, which shows no button.
+- `Docs/Tested-Features.md`: the CMPL-013 story now gives the rule.
+
+#### Tests
+
+- `complaint-pdf.test.tsx`, `[CMPL-013] Download PDF on the complaint`:
+  - a closed complaint opens its PDF;
+  - a draft has no button;
+  - `pending` has no button (new);
+  - a missing `pdf_state` has no button.
+- By hand with `npm run dev`: open a closed complaint, which shows Download PDF, and then a draft, which does not.
+
 ## 15 December 2026
+
+### The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene
+
+`feature` · `SITE-001` · Claude · [entry](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md)
+
+#### Before
+
+- The website's address (`/`) opened on a landing page: a hero, "Who we are", the product range, a member band and contact details. Signing in was a dialog opened from its buttons (`/?sign-in=1`).
+- The developer pointed out that the client asked for a login page, with every detail visible only after sign-in.
+- The website used the CRM's dense type scale (13px card text), which is too small for farmers reading on a phone.
+- The CRM's sign-in panel showed an abstract animation of drip lines and drops. The developer asked for a picture of the business instead.
+
+#### Now
+
+- **`/` is the website's sign-in.**
+  - The mobile number and code form comes first, with what a farmer gets after signing in and a toll-free number for trouble.
+  - Beside the form on a desktop (below it on a phone) is a teal panel with the admin's headline and line and the products marked for the public page, by name. It shows over the admin's picture, or over a drawn farm scene when there is none (there is none on the live site today).
+  - At the foot are the admin's paragraph about Polysil, the contact details, the social links and **Staff and dealer sign-in**.
+  - A browser that signed in before is offered **Go to my page** or **Use another number**.
+  - SEO is unchanged: server-rendered metadata, Open Graph and JSON-LD from `GET /public/site`.
+- **Sign-in links:** a signed-out visitor to a member page goes to `/?next=/portal/…` and returns there after signing in. Old `/?sign-in=1` links still land on the sign-in.
+- **Larger text on the website:** a new token utility, `type-reading`, raises every size up to `text-lg` by one step inside the website (on `/` and the `/portal` pages). The same `text-sm` class reads 15px there and 13px in the CRM, and body text is 16px.
+- **The farm scene** (`FarmScene`, a shared pattern) replaces the drip animation on the CRM's sign-in panel too.
+  - It shows a sunrise over the Polysil works on a hill, trees, and curved crop rows on tilled soil with a drip lateral along each row, watered by a mini sprinkler.
+  - Natural colours come from new `--scene-*` tokens. They are the same in light and dark, as a photo would be.
+  - Only the sprinkler's water moves, and nothing moves with reduced motion.
+- **Admin wording:** "Front page" now reads "Sign-in page" (the settings group, the picture, the products toggle "Also named on the sign-in page", the tab "Sign-in page & SEO").
+- **Mock:** the mock site has no hero picture, as on the live API, so it shows the farm scene. The unused sample `hero.svg` is removed.
+
+#### Discussion
+
+- **This reverses locked decision 2 of 4 Dec**, which made `/` a public front door. `Docs/Decisions.md` records the change.
+- The admin's words still have a place on the page. Search engines and strangers still learn what Polysil does, and nothing the admin edits goes unused.
+- **Rejected: keeping the landing page with a bigger sign-in.** The client asked for a login page.
+- **Rejected: scaling the whole site with the root font size.** That would also change control heights and spacing, which are set in `rem`. Overriding only the text tokens keeps layouts as designed.
+- **Rejected: a stock photo for the scene.** We have no photos of the client's own, and a stock farm would not show their works. The drawing uses the brand's teal, sun and sand with natural greens and soil.
+- **Follow-up:** when the client sends photos of the plant or a field, the admin uploads one as the sign-in page picture, and it replaces the drawing.
+
+#### Files changed
+
+- `src/app/(site)/page.tsx`, `src/app/(site)/layout.tsx` — `/` renders the sign-in page and reads `next`. The layout carries the display face and `type-reading`.
+- `src/features/website/components/site-sign-in-page.tsx` — new: the sign-in page (the form, the signed-in card, the brand panel, the contact foot).
+- `src/features/website/components/site-front-page.tsx`, `website-sign-in-dialog.tsx` — removed.
+- `src/components/patterns/farm-scene.tsx`, `farm-scene.stories.tsx` — new: the drawn farm scene and its stories.
+- `src/features/auth/components/auth-frame.tsx` — the CRM's sign-in panel shows the farm scene. `drip-field.tsx` is removed.
+- `src/components/layout/website-shell.tsx` — only the signed-in variant remains. The public header, footer sign-in and anchor links are gone.
+- `src/app/(portal)/portal/layout.tsx` — `type-reading` on the member pages.
+- `src/lib/auth/redirects.ts`, `src/features/auth/components/auth-gate.tsx` — `websiteSignInPath` gives `/` or `/?next=…`.
+- `src/styles/tokens.css`, `Docs/Design-System.md` — the `type-reading` utility and the `--scene-*` colours, with their explanation.
+- `src/features/website/components/admin/*`, `src/components/layout/navigation.ts`, `src/features/website/lib/site-sections.ts`, `src/features/website/api/website.schemas.ts` — wording from "front page" to "sign-in page".
+- `src/mocks/data/website.ts`, `public/website-samples/hero.svg` — no hero picture in the mock, and the unused sample is removed.
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Decisions.md`, `Docs/Tested-Features.md` — SITE-001 described as the sign-in page.
+- `e2e/smoke.spec.ts` — the `[APP-001]` journey goes from `/` through **Go to my page** (the signed-in card) instead of the old header's **My account**.
+- `Docs/screenshots/website/sign-in-page-*`, `company-*`, `products-*`, `Docs/screenshots/auth/sign-in-sarthi-*` — new and retaken screenshots. `front-page-*` and `sign-in-dialog-*` are removed.
+
+#### Tests
+
+- `src/features/website/components/website.test.tsx`, "[SITE-001] The website opens on its sign-in": the form comes first, beside the admin's headline and public product names (a hidden product is not listed), with the staff link.
+- `src/components/layout/website-shell.test.tsx`, "[SITE-004] The website's frame for signed-in visitors": member links, the open page marked, sign-out, and the footer pages.
+- `src/lib/auth/redirects.test.ts`, "[SITE-002] websiteSignInPath" and the proxy cases: `/` and `/?next=…`.
+- `e2e/smoke.spec.ts`, "[APP-001] App shell": a signed-in visitor at `/` sees the sign-in page, goes on to My page, then back to the main app (desktop and phone).
+- `src/components/patterns/farm-scene.stories.tsx`: renders the panel and the phone band, with accessibility checks.
+- **By hand:**
+  - Open `/` on a phone and a desktop, in light and dark: the form comes first, and the scene shows the works, rows and sprinkler.
+  - Open `/portal/team` signed out: it lands on `/?next=%2Fportal%2Fteam`.
+  - Open `/sign-in`: the CRM panel shows the same scene behind the chariot.
 
 ### BOQ templates in Subsidy masters, and Start from template in the calculator
 
@@ -261,6 +367,42 @@ Everything works on a phone and in dark mode; screenshots are in `Docs/screensho
 - By hand: `npm run dev`, then sign in as Admin:
   1. Open Subsidy masters → BOQ templates. Open "Drip 16 mm inline, 1.2 m lateral", remove the old ball valve, and save.
   2. Open Subsidy → Calculator → Drip. Enter an area and a spacing, then **Fill lines**.
+
+### Avatar initials meet 4.5:1 on hovered rows in dark mode
+
+`fix` · `DS-001` · Claude · [entry](changelog/entries/2026-12-15--fix--DS-001--avatar-initials-contrast-dark.md)
+
+#### Before
+
+In dark mode, a colleague's initials in **New message** and **New group** fell to 4.13:1 when their row was hovered, below WCAG AA's 4.5:1 (axe: `#97989b` on `#363739`). It was found with group chats (#133) and listed in `plan-13oct-2026.md`.
+
+The avatar's fill (`bg-muted`) is translucent. On a dialog it stacks over the popover and the row's hover fill (`bg-accent`), so it gets lighter, while the initials kept the muted text grey.
+
+#### Now
+
+- An avatar's initials use a new token, `text-avatar-foreground`.
+  - **Light mode:** the same grey as muted text, so nothing changes.
+  - **Dark mode:** a lighter grey (80% L), which passes 4.5:1 on hovered and pressed rows.
+- Every avatar in the app gets it, through the `Avatar` component.
+
+#### Discussion
+
+- **Rejected: lightening `--muted-foreground` in dark mode.** It would change every piece of secondary text, and it still fails on a pressed row (`bg-accent-strong`), where three translucent fills stack.
+- **Rejected: an opaque avatar fill.** It would stand out as a solid disc on cards and rows. The translucent fill is what lets the avatar sit quietly on any surface.
+
+#### Files changed
+
+- `src/styles/tokens.css` — `--avatar-foreground` in light and dark, and `--color-avatar-foreground`.
+- `src/components/ui/avatar.tsx` — initials use `text-avatar-foreground`.
+- `Docs/Design-System.md` — the token in the colour table.
+- `Docs/plan-13oct-2026.md` — the polish item ticked.
+- `Docs/screenshots/messages-notifications/new-message-hover-desktop-dark.jpg`, `new-group-hover-desktop-dark.jpg` — the hovered rows in dark mode.
+
+#### Tests
+
+- **By hand:** axe-core's `color-contrast` rule run in a browser on both dialogs with the first row hovered, in dark and light. There were 2 violations before (4.13:1) and 0 after.
+- `src/components/ui/avatar.stories.tsx` passes the Storybook accessibility run.
+- jsdom can't compute contrast, so no unit test covers it. A colour change to the token is the regression to watch, and the story's axe check runs on every change.
 
 ## 11 December 2026
 

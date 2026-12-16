@@ -146,7 +146,7 @@ const itemWireSchema = z.object({
   media: z.array(mediaWireSchema),
   /** A product's sizes, features, benefits and advantages. Empty lists elsewhere. */
   lists: listsWireSchema,
-  /** A product shown on the public front page as well (name and first photo only). */
+  /** A product named on the public sign-in page as well (`on_front_page`). */
   on_front_page: z.boolean(),
   updated_at: isoDateTime,
 });
@@ -248,7 +248,7 @@ const settingsWireSchema = z.object({
   hero_headline: z.string(),
   hero_subline: z.string(),
   hero_image: mediaWireSchema.nullable(),
-  /** A short paragraph about Polysil on the public front page. */
+  /** A short paragraph about Polysil at the foot of the public sign-in page. */
   intro: z.string(),
   contact: contactWireSchema,
   seo: seoWireSchema,

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type * as NextNavigation from "next/navigation";
@@ -26,7 +26,7 @@ import { renderWithProviders } from "@/test/render";
 import { SiteSectionCard } from "./admin/site-section-card";
 import { FarmerActionDialogs, farmerRefusal } from "./farmer-actions";
 import { ProfileForm } from "./profile-form";
-import { SiteFrontPage } from "./site-front-page";
+import { SiteSignInPage } from "./site-sign-in-page";
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof NextNavigation>()),
@@ -54,28 +54,24 @@ function signInAsFarmer(mobile: string): void {
   server.use(http.get(buildApiUrl("/auth/me"), () => HttpResponse.json(mockConsumerMe())));
 }
 
-describe("[SITE-001] The public front page", () => {
+describe("[SITE-001] The website opens on its sign-in", () => {
   afterEach(reset);
 
-  it("shows what the admin wrote, the front-page products, and opens the sign-in", async () => {
+  it("asks for a mobile number first, beside what the admin wrote about Polysil", async () => {
     reset();
-    const user = userEvent.setup();
-    const urls: string[] = [];
-    renderWithProviders(<SiteFrontPage initialSite={null} />, {
-      onUrlChange: (query) => urls.push(query),
-    });
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-      "Water every root. Waste no drop.",
-    );
+    renderWithProviders(<SiteSignInPage initialSite={null} next={null} themeToggle={null} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Sign in to Polysil");
+    expect(screen.getByRole("button", { name: "Send code" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Water every root. Waste no drop." }),
+    ).toBeInTheDocument();
+    // The products the admin marked for the public page, by name only.
     expect(await screen.findByText("Inline drip lateral")).toBeInTheDocument();
-    // Hidden from the front page by the admin: not listed.
     expect(screen.queryByText("Screen & disc filters")).not.toBeInTheDocument();
-    await user.click(
-      screen.getAllByRole("button", { name: "Sign in with mobile" })[0] ?? document.body,
+    expect(screen.getByRole("link", { name: "Staff and dealer sign-in" })).toHaveAttribute(
+      "href",
+      "/sign-in",
     );
-    await waitFor(() => {
-      expect(urls.at(-1)).toContain("sign-in=1");
-    });
   });
 });
 

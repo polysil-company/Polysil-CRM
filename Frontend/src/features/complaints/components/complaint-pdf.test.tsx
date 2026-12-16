@@ -101,6 +101,27 @@ describe("[CMPL-013] Download PDF on the complaint", () => {
     expect(screen.queryByRole("button", { name: "Download PDF" })).not.toBeInTheDocument();
   });
 
+  it("shows the button only when pdf_state is ready, not merely present", async () => {
+    signInAs("employee");
+    const id = seeded("closed");
+    const response = await fetch(buildApiUrl(`/complaints/${id}`));
+    const json: unknown = await response.json();
+    const pending = JSON.stringify(json, (key, value: unknown) =>
+      key === "pdf_state" ? "pending" : value,
+    );
+    server.use(
+      http.get(
+        buildApiUrl(`/complaints/${id}`),
+        () => new HttpResponse(pending, { headers: { "content-type": "application/json" } }),
+      ),
+    );
+
+    show(id);
+    const number = mockDb.complaints.find((item) => item.id === id)?.complaint_no ?? "";
+    await screen.findByRole("heading", { name: number });
+    expect(screen.queryByRole("button", { name: "Download PDF" })).not.toBeInTheDocument();
+  });
+
   it("shows no button while the backend doesn't send pdf_state (before BE-031)", async () => {
     signInAs("employee");
     const id = seeded("closed");

@@ -25,7 +25,6 @@ export interface MockWebsite {
 const SEEDED_AT = "2026-11-20T06:30:00.000Z";
 
 const SAMPLE_SIZES: Readonly<Record<string, readonly [number, number]>> = {
-  "hero.svg": [1200, 1600],
   "drip-closeup.svg": [1200, 1600],
   "pipes-stack.svg": [1200, 1600],
   "sprinkler.svg": [1200, 1600],
@@ -445,9 +444,7 @@ export function seedWebsite(): MockWebsite {
   });
   const media = new Map<string, SiteMediaWire>();
   for (const item of items) for (const file of item.media) media.set(file.id, file);
-  const hero = sampleImage("hero.svg", "A drip-irrigated field at sunrise");
   const share = sampleImage("share.svg");
-  media.set(hero.id, hero);
   media.set(share.id, share);
 
   return {
@@ -457,7 +454,8 @@ export function seedWebsite(): MockWebsite {
       hero_headline: "Water every root. Waste no drop.",
       hero_subline:
         "Drip and sprinkler systems, pipes and service for Indian farms and industry, made in Vadodara, Gujarat.",
-      hero_image: hero,
+      // As on the live site (15 Dec): no picture yet, so the sign-in shows the drawn farm scene.
+      hero_image: null,
       intro:
         "Polysil Irrigation Systems Limited designs, makes and services micro-irrigation systems. From a survey of your field to the last fitting, one team, one toll-free number.",
       contact: {

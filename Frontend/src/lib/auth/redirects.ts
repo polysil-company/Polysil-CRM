@@ -18,10 +18,10 @@ const PUBLIC_PATHS: readonly string[] = [SIGN_IN_PATH];
  * They call only the backend's `/public` endpoints.
  */
 const OPEN_PATH_PREFIXES: readonly string[] = ["/q/", "/dealer-apply/"];
-/** `/` is the public website's front page (SITE-001): anyone, signed in or not. */
+/** `/` is the website's sign-in (SITE-001): anyone, signed in or not. */
 const OPEN_PATHS: readonly string[] = ["/", "/enquiry"];
 
-/** The website's signed-in pages (SITE-004): a signed-out visitor signs in on the front page. */
+/** The website's signed-in pages (SITE-004): a signed-out visitor signs in at "/". */
 export const WEBSITE_MEMBER_PATH = "/portal";
 
 function isWebsiteMemberPath(pathname: string): boolean {
@@ -108,21 +108,14 @@ export function signInPath({ next, reason }: SignInPathOptions = {}): Route {
   return isRoute(path) ? path : "/sign-in";
 }
 
-/** The query parameter that opens the website's sign-in dialog on the front page. */
-export const WEBSITE_SIGN_IN_PARAM = "sign-in";
-
 /**
- * SITE-002 · `/?sign-in=1&next=%2Fportal%2Fproducts`: the website's front page with its sign-in
- * dialog open. A visitor who chose to sign out lands on the plain front page.
+ * SITE-002 · `/?next=%2Fportal%2Fproducts`: the website's sign-in, opening that member page
+ * afterwards. A visitor who chose to sign out lands on the plain sign-in.
  */
 export function websiteSignInPath({ next, reason }: SignInPathOptions = {}): Route {
-  if (reason === "signed-out") return "/";
-  const params = new URLSearchParams({ [WEBSITE_SIGN_IN_PARAM]: "1" });
-  const safeNext = safeNextPath(next);
-  if (safeNext !== null && safeNext !== "/" && safeNext !== WEBSITE_MEMBER_PATH) {
-    params.set("next", safeNext);
-  }
-  const path = `/?${params.toString()}`;
+  const safeNext = reason === "signed-out" ? null : safeNextPath(next);
+  if (safeNext === null || safeNext === "/" || safeNext === WEBSITE_MEMBER_PATH) return "/";
+  const path = `/?${new URLSearchParams({ next: safeNext }).toString()}`;
   return isRoute(path) ? path : "/";
 }
 

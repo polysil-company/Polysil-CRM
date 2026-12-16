@@ -1944,7 +1944,7 @@ export const DATA_IDS = {
   "SITE-001": {
     domain: "SITE",
     title:
-      "Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`)",
+      "Public website at `/`: the farmers' sign-in beside the admin's headline, picture and product names, contact, social links and SEO (`GET /public/site`)",
     owner: "shared",
     status: "mocked",
     endpoints: ["GET /public/site"],

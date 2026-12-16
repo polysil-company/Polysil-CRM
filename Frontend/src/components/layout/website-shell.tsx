@@ -6,67 +6,52 @@ import {
   Logout01Icon,
   Mail01Icon,
   Menu01Icon,
-  UserCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense, useState } from "react";
+import { useState } from "react";
 import type * as React from "react";
 
 import { BrandLogo } from "@/components/patterns/brand-mark";
 import { Button } from "@/components/ui/button";
-import { buttonVariants } from "@/components/ui/button-variants";
 import { Icon } from "@/components/ui/icon";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useSignOut } from "@/features/auth/hooks/use-sign-out";
 import { publicSiteQueryOptions } from "@/features/website/api/website.queries";
 import { DripLine } from "@/features/website/components/drip-line";
 import { SocialIconLinks } from "@/features/website/components/social-links";
-import { useWebsiteSignIn } from "@/features/website/components/website-sign-in-dialog";
 import { DEFAULT_PUBLIC_SITE, ORGANIZATION_NAME } from "@/features/website/lib/site-defaults";
 import { mailHref, telHref } from "@/features/website/lib/site-links";
 import { SITE_PAGE_INFO } from "@/features/website/lib/site-sections";
-import { useHasSessionHint } from "@/hooks/use-has-session-hint";
 import { formatIndianPhone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { ThemeToggle } from "./theme-toggle";
 
 interface NavLink {
-  readonly href: string;
   readonly label: string;
-  /** A page of its own (a client-side link) rather than a section of this page (an anchor). */
-  readonly route: Route | null;
+  readonly route: Route;
 }
-
-/** The front page's sections, for visitors who haven't signed in. */
-const PUBLIC_LINKS: readonly NavLink[] = [
-  { href: "#about", label: "About", route: null },
-  { href: "#products", label: "Products", route: null },
-  { href: "#contact", label: "Contact", route: null },
-];
 
 /** The member pages: their own record first, then the company's pages. */
 const MEMBER_LINKS: readonly NavLink[] = [
-  { href: "/portal", label: "My page", route: "/portal" },
-  ...SITE_PAGE_INFO.map((info) => ({ href: info.href, label: info.label, route: info.href })),
+  { label: "My page", route: "/portal" },
+  ...SITE_PAGE_INFO.map((info) => ({ label: info.label, route: info.href })),
 ];
 
 export interface WebsiteShellProps {
-  /** `public`: the front page, for anyone. `member`: the pages behind sign-in. */
-  variant: "public" | "member";
   children: React.ReactNode;
 }
 
 /**
- * SITE-001, SITE-004 · The public website's frame: the logo, the pages, the theme, sign-in or
+ * SITE-004 · The frame of the website's signed-in pages: the logo, the pages, the theme,
  * sign-out, and a footer with the toll-free number and address on every page. One column on a
- * phone, with the pages in a menu; a full bar on a desktop.
+ * phone, with the pages in a menu; a full bar on a desktop. Signing in happens at "/".
  */
-export function WebsiteShell({ variant, children }: WebsiteShellProps): React.JSX.Element {
-  const links = variant === "public" ? PUBLIC_LINKS : MEMBER_LINKS;
+export function WebsiteShell({ children }: WebsiteShellProps): React.JSX.Element {
+  const links = MEMBER_LINKS;
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <a
@@ -78,8 +63,8 @@ export function WebsiteShell({ variant, children }: WebsiteShellProps): React.JS
       <header className="sticky top-0 layer-sticky border-b border-border bg-background/90 backdrop-blur-sm">
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link
-            href={variant === "public" ? "/" : "/portal"}
-            aria-label={variant === "public" ? `${ORGANIZATION_NAME}, home` : "My page"}
+            href="/portal"
+            aria-label="My page"
             className="shrink-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <BrandLogo className="h-9 sm:h-10" priority />
@@ -87,21 +72,20 @@ export function WebsiteShell({ variant, children }: WebsiteShellProps): React.JS
           <SiteNav links={links} className="hidden lg:flex" />
           <div className="flex items-center gap-1">
             <ThemeToggle />
-            {variant === "public" ? <PublicAccountActionSlot /> : <SignOutButton />}
-            <MobileMenu links={links} variant={variant} />
+            <SignOutButton />
+            <MobileMenu links={links} />
           </div>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
         {children}
       </main>
-      <SiteFooter variant={variant} />
+      <SiteFooter />
     </div>
   );
 }
 
 function isActive(link: NavLink, pathname: string): boolean {
-  if (link.route === null) return false;
   return link.route === "/portal" ? pathname === "/portal" : pathname.startsWith(link.route);
 }
 
@@ -130,68 +114,20 @@ function SiteNav({
               : "text-muted-foreground hover:bg-muted hover:text-foreground",
           );
           return (
-            <li key={link.href}>
-              {link.route === null ? (
-                <a href={link.href} className={className} onClick={() => onNavigate?.()}>
-                  {link.label}
-                </a>
-              ) : (
-                <Link
-                  href={link.route}
-                  aria-current={active ? "page" : undefined}
-                  className={className}
-                  onClick={() => onNavigate?.()}
-                >
-                  {link.label}
-                </Link>
-              )}
+            <li key={link.route}>
+              <Link
+                href={link.route}
+                aria-current={active ? "page" : undefined}
+                className={className}
+                onClick={() => onNavigate?.()}
+              >
+                {link.label}
+              </Link>
             </li>
           );
         })}
       </ul>
     </nav>
-  );
-}
-
-/**
- * The header's account action. The sign-in's open state lives in the URL, which needs a Suspense
- * boundary; until the URL is read (only while the page loads) the same "Sign in" button shows.
- */
-function PublicAccountActionSlot(): React.JSX.Element {
-  return (
-    <Suspense fallback={<SignInButtonFace />}>
-      <PublicAccountAction />
-    </Suspense>
-  );
-}
-
-function SignInButtonFace({ onClick }: { onClick?: () => void }): React.JSX.Element {
-  return (
-    <Button onClick={onClick}>
-      <Icon icon={UserCircleIcon} />
-      Sign in
-    </Button>
-  );
-}
-
-/** "Sign in", or "My account" once this browser has signed in. */
-function PublicAccountAction(): React.JSX.Element {
-  const signedIn = useHasSessionHint();
-  const { setOpen } = useWebsiteSignIn();
-  if (signedIn) {
-    return (
-      <Link href="/portal" className={buttonVariants({ variant: "primary", size: "md" })}>
-        <Icon icon={UserCircleIcon} />
-        <span className="max-sm:sr-only">My account</span>
-      </Link>
-    );
-  }
-  return (
-    <SignInButtonFace
-      onClick={() => {
-        setOpen(true);
-      }}
-    />
   );
 }
 
@@ -213,13 +149,7 @@ function SignOutButton(): React.JSX.Element {
   );
 }
 
-function MobileMenu({
-  links,
-  variant,
-}: {
-  links: readonly NavLink[];
-  variant: "public" | "member";
-}): React.JSX.Element {
+function MobileMenu({ links }: { links: readonly NavLink[] }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const { signOut, isSigningOut } = useSignOut();
   return (
@@ -243,20 +173,18 @@ function MobileMenu({
               setOpen(false);
             }}
           />
-          {variant === "member" ? (
-            <Button
-              variant="outline"
-              size="lg"
-              state={isSigningOut ? "loading" : "idle"}
-              loadingLabel="Signing out…"
-              onClick={() => {
-                void signOut();
-              }}
-            >
-              <Icon icon={Logout01Icon} />
-              Sign out
-            </Button>
-          ) : null}
+          <Button
+            variant="outline"
+            size="lg"
+            state={isSigningOut ? "loading" : "idle"}
+            loadingLabel="Signing out…"
+            onClick={() => {
+              void signOut();
+            }}
+          >
+            <Icon icon={Logout01Icon} />
+            Sign out
+          </Button>
         </div>
       </SheetContent>
     </Sheet>
@@ -267,7 +195,7 @@ function MobileMenu({
  * The footer: how to reach Polysil, on every page. Reads the public content (the same cache as
  * the front page), and shows the built-in details until it arrives.
  */
-function SiteFooter({ variant }: { variant: "public" | "member" }): React.JSX.Element {
+function SiteFooter(): React.JSX.Element {
   const site = useQuery({
     ...publicSiteQueryOptions(),
     placeholderData: DEFAULT_PUBLIC_SITE,
@@ -316,21 +244,17 @@ function SiteFooter({ variant }: { variant: "public" | "member" }): React.JSX.El
         </address>
         <div className="flex flex-col gap-3 text-sm">
           <h2 className="text-2xs font-medium tracking-wider text-subtle-foreground uppercase">
-            {variant === "public" ? "For farmers" : "Explore"}
+            Explore
           </h2>
-          {variant === "public" ? (
-            <FooterSignInSlot />
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {SITE_PAGE_INFO.map((info) => (
-                <li key={info.page}>
-                  <Link href={info.href} className="text-foreground hover:text-primary-text">
-                    {info.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ul className="flex flex-col gap-2">
+            {SITE_PAGE_INFO.map((info) => (
+              <li key={info.page}>
+                <Link href={info.href} className="text-foreground hover:text-primary-text">
+                  {info.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
       <div className="border-t border-border">
@@ -342,38 +266,5 @@ function SiteFooter({ variant }: { variant: "public" | "member" }): React.JSX.El
         </div>
       </div>
     </footer>
-  );
-}
-
-/** The footer's sign-in, behind a Suspense boundary because it reads the URL (as in the header). */
-function FooterSignInSlot(): React.JSX.Element {
-  return (
-    <>
-      <p className="text-muted-foreground">
-        Sign in with your mobile to track orders and complaints, or ask for a quote.
-      </p>
-      <Suspense fallback={<FooterSignInButton />}>
-        <FooterSignIn />
-      </Suspense>
-    </>
-  );
-}
-
-function FooterSignInButton({ onClick }: { onClick?: () => void }): React.JSX.Element {
-  return (
-    <Button variant="outline" className="self-start" onClick={onClick}>
-      Sign in with mobile
-    </Button>
-  );
-}
-
-function FooterSignIn(): React.JSX.Element {
-  const { setOpen } = useWebsiteSignIn();
-  return (
-    <FooterSignInButton
-      onClick={() => {
-        setOpen(true);
-      }}
-    />
   );
 }

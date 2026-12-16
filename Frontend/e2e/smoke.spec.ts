@@ -110,14 +110,15 @@ test.describe("[AUTH-001] Mobile sign-in", () => {
 });
 
 test.describe("[APP-001] App shell", () => {
-  // SITE-001 · `/` is the public website for everyone; staff find their way back from My page.
+  // SITE-001 · `/` is the website's sign-in for everyone; a signed-in visitor goes on to My page,
+  // and staff find their way back to the main app from there.
   test("opens the website at the root URL, with the way back to the main app", async ({ page }) => {
     await signIn(page);
     await page.goto("/");
 
     await expect(page).toHaveURL(/:\d+\/$/);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await page.getByRole("link", { name: "My account" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in to Polysil" })).toBeVisible();
+    await page.getByRole("link", { name: "Go to my page" }).click();
     // Each is a route of its own, which a first visit can take a while to load.
     await expect(page).toHaveURL(/\/portal$/, { timeout: 15_000 });
     await page.getByRole("link", { name: "Go to the main app" }).click();
