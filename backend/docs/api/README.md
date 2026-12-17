@@ -11,6 +11,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Approvals | 5 | [`approvals.md`](approvals.md) |
 | Assistant | 2 | [`assistant.md`](assistant.md) |
 | Auth | 8 | [`auth.md`](auth.md) |
+| Boq Templates | 7 | [`boq-templates.md`](boq-templates.md) |
 | Campaigns | 6 | [`campaigns.md`](campaigns.md) |
 | Complaints | 23 | [`complaints.md`](complaints.md) |
 | Customers | 5 | [`customers.md`](customers.md) |

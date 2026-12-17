@@ -74,6 +74,7 @@ They use the semantic tokens below.
 | `text-foreground` | Primary text | sand-950 | ink-50 |
 | `text-muted-foreground` | Secondary text, labels | sand-600 | 68% L |
 | `text-subtle-foreground` | Placeholders, meta, disabled | 50% L (as muted) | 63% L: at least 4.5:1 on the darkest surface it sits on, the popover |
+| `text-avatar-foreground` | An avatar's initials only | as muted | 80% L: the avatar's translucent fill lightens on hovered and pressed rows, where muted text falls below 4.5:1 |
 
 ### Interaction fills (translucent — they work on any surface)
 
@@ -165,6 +166,23 @@ tracking-wider`, with the number in `font-mono`.
 | `text-2xl` | 28 / 34 | KPI values |
 | `text-3xl`, `text-4xl` | 36, 48 | Public website only |
 | `text-5xl` | 64 / 66 | The website's hero headline on wide screens only |
+
+### The website's reading scale (SITE-001)
+
+The dense scale suits staff who scan the CRM all day; farmers read the website on a phone, often
+outdoors. The website's outermost element carries `type-reading` (in `tokens.css`), which raises
+every size up to `text-lg` by one step inside it, so the same classes read larger there:
+
+| Class | CRM | Website |
+|---|---|---|
+| `text-2xs` | 11 | 12 |
+| `text-xs` | 12 | 14 |
+| `text-sm` | 13 | 15 |
+| `text-base` | 14 | 16 |
+| `text-md` | 16 | 18 |
+| `text-lg` | 18 | 20 |
+
+Dialogs and sheets render outside the page, so they keep the CRM's sizes.
 
 **Three weights:** `font-normal` 400, `font-medium` 500, `font-semibold` 600. Hierarchy comes from
 size and colour, not boldness. `font-bold` does not exist.

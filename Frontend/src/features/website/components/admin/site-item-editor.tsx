@@ -376,8 +376,8 @@ export function SiteItemEditor({
               <CheckRow
                 id={`${idPrefix}-front`}
                 checked={draft.onFrontPage}
-                label="Also on the public front page"
-                hint="Anyone sees its name and first photo; the rest stays behind sign-in."
+                label="Also named on the sign-in page"
+                hint="Anyone sees its name; the rest stays behind sign-in."
                 onChange={(checked) => {
                   set("onFrontPage", checked);
                 }}

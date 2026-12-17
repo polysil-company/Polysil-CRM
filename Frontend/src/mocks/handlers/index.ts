@@ -4,6 +4,7 @@ import { appUpdateHandlers } from "./app-update";
 import { approvalHandlers } from "./approvals";
 import { assistantHandlers } from "./assistant";
 import { authHandlers } from "./auth";
+import { boqTemplateHandlers } from "./boq-templates";
 import { campaignHandlers } from "./campaigns";
 import { commissionHandlers } from "./commission";
 import { complaintHandlers } from "./complaints";
@@ -54,11 +55,10 @@ import { websiteHandlers } from "./website";
 /**
  * What the backend does not serve yet, so it stays mocked even against a real API
  * (NEXT_PUBLIC_API_MOCKING=partial). A module built before its endpoints exist goes here;
- * remove it the moment its screens are connected. The Android app's update check (APP-017) and
- * the website (SITE-001 … SITE-012) were built before the backend's #280 (FS-101, FS-096, FS-097),
- * and stay here until the dev API serves it.
+ * remove it the moment its screens are connected. Empty since the dev API served #280: the
+ * Android app's update check (APP-017) and the website (SITE-001 … SITE-012) are connected.
  */
-export const unbuiltHandlers: readonly HttpHandler[] = [...appUpdateHandlers, ...websiteHandlers];
+export const unbuiltHandlers: readonly HttpHandler[] = [];
 
 /**
  * Every mock endpoint: the full mock backend (NEXT_PUBLIC_API_MOCKING=enabled) and the
@@ -115,6 +115,8 @@ export const handlers: readonly HttpHandler[] = [
   ...subsidyReportHandlers,
   ...subsidyMasterHandlers,
   ...subsidySchemeHandlers,
+  ...boqTemplateHandlers,
   ...partnerStockHandlers,
-  ...unbuiltHandlers,
+  ...appUpdateHandlers,
+  ...websiteHandlers,
 ];

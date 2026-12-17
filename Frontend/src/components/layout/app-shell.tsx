@@ -47,10 +47,13 @@ export function AppShell({ children }: { children: React.ReactNode }): React.JSX
         <div className="flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel text-panel-foreground lg:rounded-2xl lg:shadow-panel">
             <AppHeader className="vt-app-header" />
+            {/* `relative` makes the scroller the containing block of absolutely placed children,
+                such as `sr-only` labels: without it they are placed against <body>, escape the
+                scroller's clipping and stretch the page below the shell (blank overscroll). */}
             <main
               id="main-content"
               tabIndex={-1}
-              className="min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-y-none outline-none"
+              className="relative min-h-0 flex-1 scrollbar-thin overflow-y-auto overscroll-y-none outline-none"
             >
               <RouteGuard>{children}</RouteGuard>
             </main>

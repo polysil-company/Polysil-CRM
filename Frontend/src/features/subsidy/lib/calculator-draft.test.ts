@@ -84,7 +84,7 @@ describe("[SUBS-002] planCalculation", () => {
           {
             ...crop,
             area: "1.2345",
-            lines: [emptyLine(), { ...emptyLine(), description: "Lateral", rate: "1.234" }],
+            lines: [emptyLine(), { ...emptyLine(), description: "Lateral", rate: "1.23456" }],
           },
         ],
         groupTotalArea: "0",
@@ -95,7 +95,7 @@ describe("[SUBS-002] planCalculation", () => {
     expect(plan.problems).toMatchObject({
       "crops[0].area": "Use at most 3 decimals.",
       "crops[0].lines[0].uom": expect.any(String),
-      "crops[0].lines[0].rate": "Use at most 2 decimals.",
+      "crops[0].lines[0].rate": "Use at most 4 decimals.",
       "crops[0].lines[0].qty": expect.any(String),
       group_total_area: "The group's area must be more than 0.",
     });

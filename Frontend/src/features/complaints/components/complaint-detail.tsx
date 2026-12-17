@@ -171,16 +171,16 @@ function ComplaintView({ complaint }: { complaint: Complaint }): React.JSX.Eleme
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* CMPL-013 · its PDF, like a quotation's or an order's, once the backend makes one */}
-          {complaint.pdfState === null || complaint.pdfState === "none" ? null : (
+          {/* CMPL-013 · its PDF, only once the backend says "ready" (numbered, not a draft) */}
+          {complaint.pdfState === "ready" ? (
             <PdfLinkButton
               getLink={() => getComplaintPdf(complaint.id)}
-              pdfState={complaint.pdfState}
+              pdfState="ready"
               logger={log}
               dataId="CMPL-013"
               label="Download PDF"
             />
-          )}
+          ) : null}
           <ComplaintActions complaint={complaint} />
         </div>
       </div>

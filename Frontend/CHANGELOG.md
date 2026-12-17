@@ -7,10 +7,16 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-144 changes, newest first. Each title opens its entry.
+150 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-16 | [Download PDF shows only when the complaint's PDF is ready](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md) | `fix` | `CMPL-013` |
+| 2026-12-15 | [The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md) | `feature` | `SITE-001` |
+| 2026-12-15 | [BOQ templates in Subsidy masters, and Start from template in the calculator](changelog/entries/2026-12-15--feature--SUBS-020--boq-templates-and-start-from-template.md) | `feature` | `SUBS-020` `SUBS-021` `APP-017` `SITE-001` |
+| 2026-12-15 | [Avatar initials meet 4.5:1 on hovered rows in dark mode](changelog/entries/2026-12-15--fix--DS-001--avatar-initials-contrast-dark.md) | `fix` | `DS-001` |
+| 2026-12-11 | [CI also builds the frontend as the test box does](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md) | `chore` | `SITE-001` |
+| 2026-12-09 | [The front page builds with mocks off](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md) | `fix` | `SITE-001` `SITE-002` |
 | 2026-12-08 | [Dealer stock on the real backend, stock import, MD/CEO order limits, and the December client items (#280)](changelog/entries/2026-12-08--feature--CHNL-010--dealer-stock-on-the-real-backend-stock-import-from-excel.md) | `feature` | `CHNL-010` `CHNL-009` `CHNL-011` `MSTR-020` `APPR-002` `SO-014` `RWD-005` `RPT-002` `MKT-007` `ADMN-010` `ADMN-011` `QUOT-018` `LEAD-021` `RPT-007` `TGT-003` `APP-017` |
 | 2026-12-04 | [The public website, with farmers' sign-in and an Admin tab to edit it](changelog/entries/2026-12-04--feature--SITE-001--the-public-website-with-farmers-sign-in-and-an-admin-tab-to.md) | `feature` | `SITE-001` `SITE-002` `SITE-003` `SITE-004` `SITE-005` `SITE-006` `SITE-007` `SITE-008` `SITE-009` `SITE-010` `SITE-011` `SITE-012` `SITE-013` `CMPL-004` `RATE-002` `LEAD-021` `RWD-005` `MKT-007` `ADMN-010` `QUOT-018` `RPT-007` `TGT-003` |
 | 2026-12-03 | [Dealers keep their own stock and invoices](changelog/entries/2026-12-03--feature--CHNL-009--dealers-keep-their-own-stock-and-invoices.md) | `feature` | `CHNL-009` `CHNL-010` `CHNL-011` |
@@ -155,6 +161,312 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 16 December 2026
+
+### Download PDF shows only when the complaint's PDF is ready
+
+`fix` · `CMPL-013` · Claude · [entry](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md)
+
+#### Before
+
+A complaint showed **Download PDF** whenever the backend sent a `pdf_state` other than `none`. That included `pending` and `failed`, where the button showed but was disabled. The backend now always sends `pdf_state` on a complaint and on its list rows. It said on 15 Dec to show the button on `ready` only, not merely when the field is present.
+
+#### Now
+
+- **Download PDF** shows only when `pdf_state` is `ready`. That is once the complaint has a number and is not a draft.
+- On a draft (`none`), or any other state, or with no field at all (an older backend), there is no button.
+- The file still comes from `GET /complaints/{id}/pdf`, a ten-minute link opened in a new tab.
+
+#### Discussion
+
+- The schema still accepts `pending` and `failed`, as on an order, so a future backend that renders ahead of time doesn't break the screen. Neither of them offers the button.
+- On the test box, the file store returns `storage_unavailable` (15 Dec) until the backend fixes it. The button then shows the existing failure toast with a reference.
+
+#### Files changed
+
+- `src/features/complaints/components/complaint-detail.tsx`: the button shows on `ready` only.
+- `src/features/complaints/api/complaints.schemas.ts`: the `pdf_state` note now says what the backend sends.
+- `src/features/complaints/components/complaint-pdf.test.tsx`: a new case for `pending`, which shows no button.
+- `Docs/Tested-Features.md`: the CMPL-013 story now gives the rule.
+
+#### Tests
+
+- `complaint-pdf.test.tsx`, `[CMPL-013] Download PDF on the complaint`:
+  - a closed complaint opens its PDF;
+  - a draft has no button;
+  - `pending` has no button (new);
+  - a missing `pdf_state` has no button.
+- By hand with `npm run dev`: open a closed complaint, which shows Download PDF, and then a draft, which does not.
+
+## 15 December 2026
+
+### The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene
+
+`feature` · `SITE-001` · Claude · [entry](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md)
+
+#### Before
+
+- The website's address (`/`) opened on a landing page: a hero, "Who we are", the product range, a member band and contact details. Signing in was a dialog opened from its buttons (`/?sign-in=1`).
+- The developer pointed out that the client asked for a login page, with every detail visible only after sign-in.
+- The website used the CRM's dense type scale (13px card text), which is too small for farmers reading on a phone.
+- The CRM's sign-in panel showed an abstract animation of drip lines and drops. The developer asked for a picture of the business instead.
+
+#### Now
+
+- **`/` is the website's sign-in.**
+  - The mobile number and code form comes first, with what a farmer gets after signing in and a toll-free number for trouble.
+  - Beside the form on a desktop (below it on a phone) is a teal panel with the admin's headline and line and the products marked for the public page, by name. It shows over the admin's picture, or over a drawn farm scene when there is none (there is none on the live site today).
+  - At the foot are the admin's paragraph about Polysil, the contact details, the social links and **Staff and dealer sign-in**.
+  - A browser that signed in before is offered **Go to my page** or **Use another number**.
+  - SEO is unchanged: server-rendered metadata, Open Graph and JSON-LD from `GET /public/site`.
+- **Sign-in links:** a signed-out visitor to a member page goes to `/?next=/portal/…` and returns there after signing in. Old `/?sign-in=1` links still land on the sign-in.
+- **Larger text on the website:** a new token utility, `type-reading`, raises every size up to `text-lg` by one step inside the website (on `/` and the `/portal` pages). The same `text-sm` class reads 15px there and 13px in the CRM, and body text is 16px.
+- **The farm scene** (`FarmScene`, a shared pattern) replaces the drip animation on the CRM's sign-in panel too.
+  - It shows a sunrise over the Polysil works on a hill, trees, and curved crop rows on tilled soil with a drip lateral along each row, watered by a mini sprinkler.
+  - Natural colours come from new `--scene-*` tokens. They are the same in light and dark, as a photo would be.
+  - Only the sprinkler's water moves, and nothing moves with reduced motion.
+- **Admin wording:** "Front page" now reads "Sign-in page" (the settings group, the picture, the products toggle "Also named on the sign-in page", the tab "Sign-in page & SEO").
+- **Mock:** the mock site has no hero picture, as on the live API, so it shows the farm scene. The unused sample `hero.svg` is removed.
+
+#### Discussion
+
+- **This reverses locked decision 2 of 4 Dec**, which made `/` a public front door. `Docs/Decisions.md` records the change.
+- The admin's words still have a place on the page. Search engines and strangers still learn what Polysil does, and nothing the admin edits goes unused.
+- **Rejected: keeping the landing page with a bigger sign-in.** The client asked for a login page.
+- **Rejected: scaling the whole site with the root font size.** That would also change control heights and spacing, which are set in `rem`. Overriding only the text tokens keeps layouts as designed.
+- **Rejected: a stock photo for the scene.** We have no photos of the client's own, and a stock farm would not show their works. The drawing uses the brand's teal, sun and sand with natural greens and soil.
+- **Follow-up:** when the client sends photos of the plant or a field, the admin uploads one as the sign-in page picture, and it replaces the drawing.
+
+#### Files changed
+
+- `src/app/(site)/page.tsx`, `src/app/(site)/layout.tsx` — `/` renders the sign-in page and reads `next`. The layout carries the display face and `type-reading`.
+- `src/features/website/components/site-sign-in-page.tsx` — new: the sign-in page (the form, the signed-in card, the brand panel, the contact foot).
+- `src/features/website/components/site-front-page.tsx`, `website-sign-in-dialog.tsx` — removed.
+- `src/components/patterns/farm-scene.tsx`, `farm-scene.stories.tsx` — new: the drawn farm scene and its stories.
+- `src/features/auth/components/auth-frame.tsx` — the CRM's sign-in panel shows the farm scene. `drip-field.tsx` is removed.
+- `src/components/layout/website-shell.tsx` — only the signed-in variant remains. The public header, footer sign-in and anchor links are gone.
+- `src/app/(portal)/portal/layout.tsx` — `type-reading` on the member pages.
+- `src/lib/auth/redirects.ts`, `src/features/auth/components/auth-gate.tsx` — `websiteSignInPath` gives `/` or `/?next=…`.
+- `src/styles/tokens.css`, `Docs/Design-System.md` — the `type-reading` utility and the `--scene-*` colours, with their explanation.
+- `src/features/website/components/admin/*`, `src/components/layout/navigation.ts`, `src/features/website/lib/site-sections.ts`, `src/features/website/api/website.schemas.ts` — wording from "front page" to "sign-in page".
+- `src/mocks/data/website.ts`, `public/website-samples/hero.svg` — no hero picture in the mock, and the unused sample is removed.
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Decisions.md`, `Docs/Tested-Features.md` — SITE-001 described as the sign-in page.
+- `e2e/smoke.spec.ts` — the `[APP-001]` journey goes from `/` through **Go to my page** (the signed-in card) instead of the old header's **My account**.
+- `Docs/screenshots/website/sign-in-page-*`, `company-*`, `products-*`, `Docs/screenshots/auth/sign-in-sarthi-*` — new and retaken screenshots. `front-page-*` and `sign-in-dialog-*` are removed.
+
+#### Tests
+
+- `src/features/website/components/website.test.tsx`, "[SITE-001] The website opens on its sign-in": the form comes first, beside the admin's headline and public product names (a hidden product is not listed), with the staff link.
+- `src/components/layout/website-shell.test.tsx`, "[SITE-004] The website's frame for signed-in visitors": member links, the open page marked, sign-out, and the footer pages.
+- `src/lib/auth/redirects.test.ts`, "[SITE-002] websiteSignInPath" and the proxy cases: `/` and `/?next=…`.
+- `e2e/smoke.spec.ts`, "[APP-001] App shell": a signed-in visitor at `/` sees the sign-in page, goes on to My page, then back to the main app (desktop and phone).
+- `src/components/patterns/farm-scene.stories.tsx`: renders the panel and the phone band, with accessibility checks.
+- **By hand:**
+  - Open `/` on a phone and a desktop, in light and dark: the form comes first, and the scene shows the works, rows and sprinkler.
+  - Open `/portal/team` signed out: it lands on `/?next=%2Fportal%2Fteam`.
+  - Open `/sign-in`: the CRM panel shows the same scene behind the chariot.
+
+### BOQ templates in Subsidy masters, and Start from template in the calculator
+
+`feature` · `SUBS-020` `SUBS-021` `APP-017` `SITE-001` · Claude · [entry](changelog/entries/2026-12-15--feature--SUBS-020--boq-templates-and-start-from-template.md)
+
+#### Before
+
+A co-ordinator typed every head-unit and field-unit line of a subsidy calculation by hand: item, unit, rate and quantity, for each crop block. The client keeps these as BOQ workbooks (client item 6, "subsidy templates"). The backend shipped BOQ templates (FS-108, #288, handover `boq-templates.md` rev 3), and nothing on the frontend used them.
+
+A line's rate took two decimals, though the backend takes four (FS-056: paise per metre), and a line carried no product.
+
+The app's update check (APP-017) and the website (SITE-001…012) stayed mocked in `partial` mode, waiting for the dev API to serve #280.
+
+#### Now
+
+**Subsidy masters → BOQ templates** (SUBS-020), for whoever may edit masters:
+
+- The list shows each template's system, its state or "All states", its head-unit and field-unit row counts, and when and by whom it was saved. **Show retired** adds the retired ones, marked.
+- **New template**, or a template opened, gives the editor:
+  - name, system (drip or mini sprinkler, fixed once made), a state or every state, and notes;
+  - **Head unit** and **Field unit** rows. Each row is a product, a quantity kind (Fixed, Per hectare, Typed each time) and a quantity. Rows move up and down, or are removed.
+  - The product search offers only active, subsidy-eligible products that suit the block (head or both for the head unit; field or both for the field unit). The same product may be added twice.
+- A row fill would leave out shows why: "No longer sold", "Not subsidy-eligible", "Now a head-unit item". It must be removed or replaced before saving.
+- The checks the backend makes are shown on the field before sending: a name of 2 to 120 characters, at least one row, a quantity above 0 with at most three decimals, and whole numbers for a fixed NOS quantity.
+- Refusals from the backend land where they belong:
+  - `rows[i].qty` and `rows[i].product_id` on their row;
+  - `name_taken` on the name: "A template with this name exists (it may be retired).";
+  - `stale_version`: "Someone changed this template. Reload to see their version.", with **Reload their version**;
+  - `template_retired`: "Restore it first."
+- **Retire** and **Restore** work in place. A retired template is read-only until restored.
+- Anyone without `masters.edit` sees no tab. A link to it explains that only administrators of masters manage templates.
+
+**Start from a BOQ template** (SUBS-021), above the lines on the subsidy calculator, **Start a subsidy application** and a subsidised quotation's subsidy step (drip and mini sprinkler; Sprinkler works out its own lines):
+
+- It lists the system's templates for the farmer's state:
+  - the chosen scheme's state on the calculator;
+  - the lead's area when starting an application;
+  - the quotation's place of supply on a quotation, which sends `quotation_id` so its price date, tier and chosen list are used.
+- **Fill lines** waits until every crop block has an area: per-hectare quantities follow it. When lines are already typed, it asks "Replace the lines?" first.
+- Head-unit lines come once; field-unit lines come in every crop block.
+- A rate or quantity the backend leaves null stays blank, **never 0**. It is marked in yellow ("Type it"), counted ("4 rates or quantities to type"), and the subsidy waits until it is typed.
+- Line warnings (Provisional rate, Rate from the general list, Quantity rounded up) show under their line, and go when that field is typed. Warnings for the whole fill (a skipped row by its product, no price list, mixed lists, another state's template, the scheme's GST or portal rates, no head unit, no scheme) show once above.
+- The **Lines filled** confirmation names the template and the price lists the rates came from (the response's `price_lists`), a provisional one marked so. A fill without a quotation sends the place of supply. The backend then prices from the subsidised list in force for that state, at the farmer tier, on today's date. It falls back to a general list (`rate_from_general_list`), or leaves the rate blank (`no_rate`), and that line stays typeable.
+- After an area or the group area changes, it says so and offers **Fill again**.
+- A refused fill says why: a retired template ("Pick another.", and the list reloads), too many crop blocks for a large template, or the quotation's refusal.
+
+Lines filled from a template send `product_id` to `/subsidy/calculate` and `PUT /quotations/{id}/subsidy`. Renaming the item drops it. A line's rate now takes four decimals, and filled rates show "4850.00" rather than "4850.0000".
+
+`unbuiltHandlers` is empty: the dev API serves #280 (seen in `/openapi.json` on 15 Dec), so `partial` mode now sends the app's update check and the website to the real API.
+
+**No blank overscroll below the app.** Labels hidden for screen readers (`sr-only`, absolutely placed) inside the scrolling content were placed against `<body>`, not the scroller. They escaped its clipping and made the page itself scroll into empty space below the shell: about 430 px on a BOQ template, more on a phone, and on the calculator's line editor before. The scroller (`<main>`) is now `relative`, so they stay inside it. The page is exactly the window's height on the dashboard, leads, calculator, Subsidy masters, quotations and products, on desktop and phone.
+
+Everything works on a phone and in dark mode; screenshots are in `Docs/screenshots/subsidy/` (`boq-templates-*`, `boq-template-editor-*`, `start-from-template-*`).
+
+#### Discussion
+
+- **Where the admin screen lives.** The handover says "Admin › Subsidy › BOQ templates". It is a tab in Subsidy masters, beside the tables it belongs with, hidden from anyone without `masters.edit`. A template is not a scheme's: the scheme picker above the tabs doesn't filter it.
+- **The editor's URL.** `?table=templates&template=<id>` (or `new`) opens the editor, and `&retired=true` the retired ones, so a template can be shared as a link.
+- **Which state, on the standalone calculator.** It has no lead, so the chosen scheme's state is the place of supply. A scheme not linked to a state shows no templates, rather than guessing.
+- **Blank lines are never 0.** The handover's rule. The calculation's own check refuses a blank rate or quantity on a filled line ("No rate on the price list. Type it.", "Type the quantity."). The `no_rate` warning isn't repeated under the line.
+- **The fill keeps no Idempotency-Key.** It stores nothing; the API client still adds one, which the backend ignores.
+- The mock follows the backend's rules (`domain/boq_templates.py`): round up to the unit's decimals, per-hectare head rows on the group area or else the crops' total, at most 200 lines in all and 10 crops, the warnings in the same words, and the permissions.
+- `SearchCombobox` in `record-pickers.tsx` is now exported, so the template's product picker reuses it.
+- Not yet checked signed in against the dev API (no 🔌). Next: walk Subsidy masters → BOQ templates and a fill on the test box, once a template exists there.
+
+#### Files changed
+
+- `src/features/subsidy/api/boq-templates.schemas.ts`, `.api.ts`, `.queries.ts`, `.mutations.ts` — the contract: list, get, create, `PUT`, retire, restore, fill.
+- `src/features/subsidy/lib/boq-template-draft.ts` — the editor's working copy, its checks, the request, and the backend's `rows[i]` fields mapped back to rows.
+- `src/features/subsidy/lib/template-fill.ts` — the fill's areas, applying it to the calculator, the warnings by line and once, whether the areas changed, and the confirmation's source (`fillSourceText`).
+- `src/features/subsidy/components/boq-templates-panel.tsx`, `boq-template-editor.tsx`, `boq-product-picker.tsx` — the admin tab.
+- `src/features/subsidy/components/start-from-template.tsx` — Start from a BOQ template.
+- `src/features/subsidy/components/subsidy-calculator.tsx` — `SystemCalculator` takes a `template` source; the calculator passes the scheme's state.
+- `src/features/subsidy/components/start-application.tsx`, `src/features/quotations/components/quotation-subsidy.tsx` — pass the lead's area, or the quotation.
+- `src/features/subsidy/components/calculator-inputs.tsx` — filled lines: blanks marked "Type it", notes under the line, renaming drops the product.
+- `src/features/subsidy/lib/calculator-draft.ts`, `src/features/subsidy/api/subsidy.schemas.ts` — `productId` and notes on a line, `filledFrom` on the draft, `product_id` sent, four-decimal rates.
+- `src/features/subsidy/components/subsidy-masters.tsx` — the BOQ templates tab.
+- `src/features/schemes/components/record-pickers.tsx` — `SearchCombobox` exported.
+- `src/components/layout/app-shell.tsx` — the scroller is `relative`: no blank overscroll below the app.
+- `src/mocks/handlers/boq-templates.ts`, `src/mocks/data/boq-templates.ts`, `src/mocks/db.ts`, `src/mocks/data/reference.ts` — the mock and its seed.
+- `src/mocks/handlers/subsidy.ts` — the calculation mock takes `product_id` and four-decimal rates, and refuses unknown keys like the backend.
+- `src/mocks/handlers/index.ts`, `index.test.ts` — the template handlers; `unbuiltHandlers` emptied.
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md` — SUBS-020, SUBS-021.
+- `Docs/Plan.md` §9, `Docs/Tested-Features.md`, `Docs/screenshots/subsidy/` — records.
+
+#### Tests
+
+- `src/features/subsidy/api/boq-templates.test.ts`:
+  - `[SUBS-020] BOQ templates`: list by state with the all-states ones; retired ones only on request; row problems; 403 and 404 for a co-ordinator; create; name taken; wrong block; a typed row with a quantity; replace with the version; stale version; retired; restore.
+  - `[SUBS-021] Fill a BOQ template`: head lines once and field lines per crop, rounded up; a skipped row; four-decimal rates; `no_rate` paths; too many crops; a retired template; another state; a group area below the crops.
+- `src/features/subsidy/lib/template-fill.test.ts`:
+  - `[SUBS-021]`: areas only when every crop has one; nulls stay blank and block the calculation; `product_id` sent; rates tidied; banners; areas changed; the confirmation names the price lists.
+  - `[SUBS-020] BOQ template editor draft`: the checks, the request order, `rows[i]` mapped back, moving rows, starting from a template.
+- `src/features/subsidy/components/boq-templates-ui.test.tsx` — `[SUBS-020] BOQ templates in Subsidy masters`: list and Show retired; a row problem blocks saving until removed, then saves; a taken name on its field; stale version with Reload; retire and restore; no tab for an employee.
+- `src/features/subsidy/components/subsidy-calculator.test.tsx` — `[SUBS-021] Start from template`: waits for the areas; fills; blanks marked and counted; the skipped row; an area change offers Fill again; confirm before replacing. The status checks now skip the async button's empty status region.
+- `src/features/subsidy/lib/calculator-draft.test.ts` — a line's rate takes four decimals.
+- `src/mocks/handlers/index.test.ts` — `partial` mode mocks nothing.
+- The overscroll, by hand in Chromium: `document.documentElement.scrollHeight` equals `innerHeight` on six screens at 1440 and 360 wide (it was 1,433 against 1,000 on a BOQ template).
+- By hand: `npm run dev`, then sign in as Admin:
+  1. Open Subsidy masters → BOQ templates. Open "Drip 16 mm inline, 1.2 m lateral", remove the old ball valve, and save.
+  2. Open Subsidy → Calculator → Drip. Enter an area and a spacing, then **Fill lines**.
+
+### Avatar initials meet 4.5:1 on hovered rows in dark mode
+
+`fix` · `DS-001` · Claude · [entry](changelog/entries/2026-12-15--fix--DS-001--avatar-initials-contrast-dark.md)
+
+#### Before
+
+In dark mode, a colleague's initials in **New message** and **New group** fell to 4.13:1 when their row was hovered, below WCAG AA's 4.5:1 (axe: `#97989b` on `#363739`). It was found with group chats (#133) and listed in `plan-13oct-2026.md`.
+
+The avatar's fill (`bg-muted`) is translucent. On a dialog it stacks over the popover and the row's hover fill (`bg-accent`), so it gets lighter, while the initials kept the muted text grey.
+
+#### Now
+
+- An avatar's initials use a new token, `text-avatar-foreground`.
+  - **Light mode:** the same grey as muted text, so nothing changes.
+  - **Dark mode:** a lighter grey (80% L), which passes 4.5:1 on hovered and pressed rows.
+- Every avatar in the app gets it, through the `Avatar` component.
+
+#### Discussion
+
+- **Rejected: lightening `--muted-foreground` in dark mode.** It would change every piece of secondary text, and it still fails on a pressed row (`bg-accent-strong`), where three translucent fills stack.
+- **Rejected: an opaque avatar fill.** It would stand out as a solid disc on cards and rows. The translucent fill is what lets the avatar sit quietly on any surface.
+
+#### Files changed
+
+- `src/styles/tokens.css` — `--avatar-foreground` in light and dark, and `--color-avatar-foreground`.
+- `src/components/ui/avatar.tsx` — initials use `text-avatar-foreground`.
+- `Docs/Design-System.md` — the token in the colour table.
+- `Docs/plan-13oct-2026.md` — the polish item ticked.
+- `Docs/screenshots/messages-notifications/new-message-hover-desktop-dark.jpg`, `new-group-hover-desktop-dark.jpg` — the hovered rows in dark mode.
+
+#### Tests
+
+- **By hand:** axe-core's `color-contrast` rule run in a browser on both dialogs with the first row hovered, in dark and light. There were 2 violations before (4.13:1) and 0 after.
+- `src/components/ui/avatar.stories.tsx` passes the Storybook accessibility run.
+- jsdom can't compute contrast, so no unit test covers it. A colour change to the token is the regression to watch, and the story's axe check runs on every change.
+
+## 11 December 2026
+
+### CI also builds the frontend as the test box does
+
+`chore` · `SITE-001` · Nakul Srivastava · [entry](changelog/entries/2026-12-11--chore--SITE-001--ci-also-builds-the-frontend-as-the-test-box-does.md)
+
+#### Before
+
+CI built the frontend once, with `NEXT_PUBLIC_APP_ENV=feature`. There the mock gate holds pages back until the mocks start, so the build never reaches some of the code a deployed build renders. The test box builds with `staging`, where mocks are forced off. In #284 the front page read the URL without a Suspense boundary. CI passed, and the box's build stopped on `/`. #285 fixed the page.
+
+#### Now
+
+_Frontend: checks and build_ builds a second time, as the test box does: `NEXT_PUBLIC_APP_ENV=staging`, `NEXT_PUBLIC_API_BASE_URL=/api/v1`, `NEXT_PUBLIC_API_MOCKING=disabled` and `API_PROXY_TARGET=http://polysil-api:8000`. These are the values in `backend/infra/frontend/Dockerfile`. A pull request that would break the box's build now fails CI first.
+
+#### Discussion
+
+- The step needs no backend and no secrets. Nothing the build renders calls the API: `/` reads the site while it serves a request, not while it builds. The step's log has no connection to `polysil-api`.
+- It adds one build, about as long as the feature build, to the job. It runs in the same job so it reuses the installed dependencies.
+- If the Dockerfile's values change, this step should change with them. The comment on the step says where they come from.
+
+#### Files changed
+
+- `.github/workflows/checks.yml`: the staging build step in _Frontend: checks and build_.
+- `docs/CI-CD.md`: the job's commands, and why there are two builds.
+
+#### Tests
+
+- With `.env.local` moved aside, as on CI: the same command as the new step, run on the front page as it was before #285, failed with "useSearchParams() should be wrapped in a suspense boundary at page "/"". On the current code it passes.
+
+## 9 December 2026
+
+### The front page builds with mocks off
+
+`fix` · `SITE-001` `SITE-002` · Nakul Srivastava · [entry](changelog/entries/2026-12-09--fix--SITE-001--the-front-page-builds-with-mocks-off.md)
+
+#### Before
+
+Integration at 7bad1bf (#284) did not build on the test box. `next build` stopped on `/` with "useSearchParams() should be wrapped in a suspense boundary". The website's sign-in keeps its open state in the URL through nuqs (`?sign-in=1`). Four parts of the front page read it without a Suspense boundary: the header's "Sign in", the footer's "Sign in with mobile", the hero's sign-in buttons and the sign-in dialog.
+
+CI passed because it builds with `NEXT_PUBLIC_APP_ENV=feature`. There the mock gate holds the page back until the mocks start, so the server never reached those parts. The test box builds with `staging`, and staging and production force mocks off.
+
+#### Now
+
+- Each part that reads the URL sits behind its own `<Suspense>`. Until the URL is read, which only happens while the page loads, the same button shows without its click handler, so nothing shifts. The dialog shows nothing until then.
+- The rest of `/` still renders on the server: the hero, about, products and contact, with the JSON-LD. `/` stays a dynamic route (ƒ).
+- `next build` passes with `NEXT_PUBLIC_APP_ENV=staging` and with `production`, both with mocks off.
+
+#### Discussion
+
+- Wrapping the whole page in one boundary would also have built, but the server would have sent an empty page. Search engines and slow phones would lose the front page's text.
+- CI still builds only with `feature`, so a mistake like this can reach integration again. A second build with `NEXT_PUBLIC_APP_ENV=staging` in `checks.yml` would catch it. It is not in this pull request.
+
+#### Files changed
+
+- `src/components/layout/website-shell.tsx`: the header's and footer's sign-in buttons behind Suspense, with the same button as the fallback.
+- `src/features/website/components/site-front-page.tsx`: the hero's sign-in buttons and the sign-in dialog behind Suspense.
+- `src/components/layout/website-shell.test.tsx`: new.
+
+#### Tests
+
+- `src/components/layout/website-shell.test.tsx`: "[SITE-001] The website shell's sign-in buttons" opens the sign-in from the header and from the footer.
+- `src/features/website/components/website.test.tsx`: "[SITE-001] The public front page" still opens the sign-in from the hero.
+- `NEXT_PUBLIC_APP_ENV=staging NEXT_PUBLIC_API_MOCKING=disabled npx next build` and the same with `production`: both pass. Before the fix, the staging build failed on `/`.
 
 ## 8 December 2026
 

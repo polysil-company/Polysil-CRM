@@ -330,6 +330,8 @@ The registry file is the source of truth; this snapshot helps reading.
 | SUBS-017 | Dealer commissions for Accounts: approve, return, cancel, pay, Excel (`/dealer-commissions*`) | shared | in-progress |
 | SUBS-018 | Commission rates by scheme, from a date (`GET`/`POST /commission-rates`) | shared | in-progress |
 | SUBS-019 | The subsidy shows no figures left from other inputs: a mistake or a missing field clears them | frontend | in-progress |
+| SUBS-020 | BOQ templates: head office's product lists per system (`/subsidy/boq-templates*`: list, get, create, `PUT`, retire, restore) | shared | in-progress |
+| SUBS-021 | Start from template: fill a BOQ template into the calculator (`POST /subsidy/boq-templates/{id}/fill`) | shared | in-progress |
 | DISP-001 | Dispatch work queue — orders to ship, and the dispatch log (`GET /orders?status=approved,partially_dispatched`, `GET /dispatches`) | shared | in-progress |
 | DISP-002 | Record a dispatch on an order, void it, close the rest short (`POST /orders/{orderId}/dispatches`, `POST /dispatches/{dispatchId}/void`, `POST /orders/{orderId}/close-short`) | shared | in-progress |
 | DISP-003 | Stock on orders: Order to, availability per line, the order's warehouse and the dispatch's (`GET /stock/availability`, `warehouse_id`) | shared | in-progress |
@@ -344,7 +346,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | ADMN-009 | Setup check — people and partners set up so that leads, dealers or approvals go astray (`GET /users/setup-check`, FS-082) | shared | in-progress |
 | ADMN-010 | Reports to: a staff member's named manager (`GET /users/reports-to-choices`, `reports_to_user_id`), and who a step or check waits on (FS-099) | shared | in-progress |
 | ADMN-011 | Deposit per state: a new dealer's and distributor's deposit for each state (`PATCH /settings`, kind `state_amounts`, FS-102) | shared | in-progress |
-| SITE-001 | Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`) | shared | mocked |
+| SITE-001 | Public website at `/`: the farmers' sign-in beside the admin's headline, picture and product names, contact, social links and SEO (`GET /public/site`) | shared | mocked |
 | SITE-002 | Website sign-in for any mobile number: a new number becomes a website lead automatically (`POST /auth/otp/request`, `POST /auth/otp/verify` with `purpose: website`) | shared | mocked |
 | SITE-003 | A new website visitor gives their name and place once, completing their lead (`POST /portal/profile`) | shared | mocked |
 | SITE-004 | The signed-in website: welcome, vision, mission, values, milestones, story, certifications, team, services, products, gallery, downloads, CSR, contact (`GET /portal/site`) | shared | mocked |

@@ -55,6 +55,7 @@ import {
   SchemeInputsCard,
 } from "./calculator-inputs";
 import { CalculatorResults, CalculatorResultsSkeleton } from "./calculator-results";
+import { StartFromTemplate, type TemplateSource } from "./start-from-template";
 
 type Drafts = Readonly<Record<SystemType, CalculatorDraft>>;
 
@@ -93,6 +94,16 @@ export function SubsidyCalculator(): React.JSX.Element {
   const config = useQuery(subsidyConfigQueryOptions(scheme));
   const crops = useQuery(subsidyCropsQueryOptions(scheme));
   const active = (schemes.data ?? []).filter((row) => row.active);
+  // SUBS-021 · Templates and rates follow the chosen scheme's state; none linked hides them.
+  const schemeRow = active.find((row) => row.code === (scheme ?? DEFAULT_SUBSIDY_SCHEME));
+  const template: TemplateSource | undefined =
+    schemeRow?.state == null
+      ? undefined
+      : {
+          quotationId: null,
+          placeOfSupplyTerritoryId: schemeRow.state.id,
+          scheme: schemeRow.code,
+        };
   const [drafts, setDrafts] = useState<Drafts>(() => ({
     drip: emptyDraft("drip"),
     mini_sprinkler: emptyDraft("mini_sprinkler"),
@@ -164,6 +175,7 @@ export function SubsidyCalculator(): React.JSX.Element {
                         setDrafts((current) => ({ ...current, [type]: next }));
                       }}
                       scheme={scheme}
+                      template={template}
                     />
                   )}
                 </TabsContent>
@@ -233,6 +245,8 @@ export interface SystemCalculatorProps {
   after?: (calculation: SubsidyCalculationState) => React.ReactNode;
   /** The scheme to calculate under; null leaves the backend's default (GGRC). */
   scheme?: string | null;
+  /** SUBS-021 · Where the farmer is, to offer "Start from template"; absent hides it. */
+  template?: TemplateSource | undefined;
 }
 
 /** SUBS-002 · One system's inputs beside its figures. */
@@ -246,6 +260,7 @@ export function SystemCalculator({
   onDraftChange,
   after,
   scheme = null,
+  template,
 }: SystemCalculatorProps): React.JSX.Element {
   const calculation = useSubsidyCalculation(draft, system, scheme);
   const categories = useQuery(subsidyCategoriesQueryOptions(system.systemType, scheme));
@@ -290,6 +305,14 @@ export function SystemCalculator({
             </Button>
           </Notice>
         ) : null}
+        {template === undefined ? null : (
+          <StartFromTemplate
+            system={system}
+            source={template}
+            draft={draft}
+            onDraftChange={onDraftChange}
+          />
+        )}
         {/* SUBS-002 · The head unit (A) comes before the field unit (B), as the figures list
             them (the client's ask, 3 Dec). */}
         {system.hasHeadUnit ? (

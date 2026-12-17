@@ -79,12 +79,12 @@ The frontend developer owns these checks. Every command runs inside `Frontend/`.
 
 | Job | Runs | Commands |
 | --- | --- | --- |
-| Frontend: checks and build | Whenever the frontend is checked | `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run knip`, the changelog checks, `npm run build` |
+| Frontend: checks and build | Whenever the frontend is checked | `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`, `npm run knip`, the changelog checks, `npm run build`, then `npm run build` again as staging |
 | Frontend: Storybook accessibility | Pull requests that aren't drafts, after merge, and nightly | `npm run test:storybook` |
 | Frontend: Playwright smoke tests | Same as Storybook | `npm run test:e2e`, which builds and starts the app with the mocked API |
 
 Notes:
-- **Builds:** they use `NEXT_PUBLIC_APP_ENV=feature`, so the API is mocked and no secrets are needed.
+- **Builds:** they use `NEXT_PUBLIC_APP_ENV=feature`, so the API is mocked and no secrets are needed. _Frontend: checks and build_ then builds a second time as the test box does: `staging`, mocks off, with the values in `backend/infra/frontend/Dockerfile`. No backend is needed, because nothing it renders at build time calls the API. The feature build alone missed a failure only a mocks-off build shows (#285).
 - **Changelog:** a pull request that changes the frontend needs an entry in `Frontend/changelog/entries/`; see `Frontend/changelog/README.md`. Dependabot pull requests are exempt, so if an update changes behaviour, add an entry by hand.
 - **Running locally:** `npm run verify` runs the fast checks on your machine.
 - **`Frontend/.github/`:** holds the CI and pull request template from when the frontend was a standalone repository. GitHub only reads the root `.github/`, so those files have no effect here.

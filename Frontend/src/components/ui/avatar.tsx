@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 
 /** Based on shadcn/ui (base-nova) — restyled. Falls back to initials. */
 const avatarVariants = cva(
-  "relative flex shrink-0 overflow-hidden rounded-full bg-muted font-medium text-muted-foreground select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border",
+  "relative flex shrink-0 overflow-hidden rounded-full bg-muted font-medium text-avatar-foreground select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border",
   {
     variants: {
       size: {

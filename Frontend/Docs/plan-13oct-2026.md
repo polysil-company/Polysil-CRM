@@ -211,7 +211,7 @@ Measured against `integration` at `33901f8` (#225). Every backend commit since 2
 
 - [x] A "Deleted leads" view with `deleted=true`, for `leads.delete` holders. LEAD-019, read-only; BE-033 asks for a restore (`feature/LEAD-019-deleted-leads`).
 - [ ] The mock's quotation pricing reads `mockDb.products` and the in-force price list, rather than the six `MOCK_PRODUCTS`.
-- [ ] Dark mode: a hovered row with an avatar fails colour contrast (the avatar's 5% white background on `bg-accent`; initials below 4.5:1). Seen in New message and New group (#133). A token change in `tokens.css`, so it reaches every screen.
+- [x] Dark mode: a hovered row with an avatar fails colour contrast (the avatar's 5% white background on `bg-accent`; initials below 4.5:1). Seen in New message and New group (#133). A token change in `tokens.css`, so it reaches every screen. **Done 15 Dec:** the initials have their own token, `--avatar-foreground` (80% L in dark), and pass 4.5:1 on hovered and pressed rows (PR #290).
 
 ## Done
 

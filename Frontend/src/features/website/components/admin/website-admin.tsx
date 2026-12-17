@@ -32,12 +32,12 @@ const TABS = ["settings", ...SITE_PAGES] as const;
 type AdminTab = (typeof TABS)[number];
 
 function tabLabel(tab: AdminTab): string {
-  return tab === "settings" ? "Front page & SEO" : pageInfoOf(tab).label;
+  return tab === "settings" ? "Sign-in page & SEO" : pageInfoOf(tab).label;
 }
 
 /**
  * SITE-008 · The Admin's "Public website" tab: everything on the website, editable in one
- * place. The first tab holds the front page, contact details and search settings; one tab per
+ * place. The first tab holds the sign-in page, contact details and search settings; one tab per
  * website page holds its sections (vision, products, team, gallery…), each a list to add to,
  * reorder, hide or delete. Without `website` edit rights it reads only.
  */
@@ -144,8 +144,7 @@ function PortalOffWarning(): React.JSX.Element | null {
   if (portal?.kind !== "choice" || portal.value !== "off") return null;
   return (
     <Notice tone="warning">
-      Farmers can&apos;t sign in to the website while the farmers&apos; portal is off. The public
-      front page still shows.{" "}
+      Farmers can&apos;t sign in to the website while the farmers&apos; portal is off.{" "}
       <Link href="/settings" className="font-medium underline underline-offset-4">
         Turn it on in Company settings
       </Link>

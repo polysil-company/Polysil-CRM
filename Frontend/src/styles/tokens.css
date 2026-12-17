@@ -147,6 +147,9 @@
 
   /* Text emphasis */
   --muted-foreground: var(--sand-600); /* secondary text */
+  /* An avatar's initials (MSG-006). Its fill is translucent and lightens on a hovered or selected
+     row, so the initials have their own colour: the same grey as muted text in light mode. */
+  --avatar-foreground: var(--muted-foreground);
   /* Placeholders, meta, disabled. As dark as muted in light mode: any lighter grey
      fails WCAG AA (4.5:1) on tinted rows — 56% L measured 3.8:1. Hierarchy comes
      from size and weight instead. */
@@ -226,6 +229,22 @@
   --chart-4: var(--sun-600);
   --chart-5: var(--rose-500);
 
+  /* The sign-in screens' farm scene (FarmScene, SITE-001/APP-013): a sunrise over the works,
+     hills and crop rows. Natural colours, kept here so the picture follows light and dark. */
+  --scene-sky: oklch(0.66 0.085 195);
+  --scene-sky-glow: oklch(0.94 0.075 88);
+  --scene-sun: var(--sun-400);
+  --scene-cloud: oklch(0.97 0.02 90);
+  --scene-hill-far: oklch(0.76 0.055 175);
+  --scene-hill-mid: oklch(0.66 0.075 165);
+  --scene-hill-near: oklch(0.58 0.095 152);
+  --scene-tree: oklch(0.44 0.08 158);
+  --scene-crop: oklch(0.7 0.15 135);
+  --scene-crop-deep: oklch(0.5 0.12 145);
+  --scene-soil: oklch(0.55 0.075 62);
+  --scene-works: oklch(0.9 0.015 200);
+  --scene-water: oklch(0.95 0.04 220);
+
   /* Sidebar */
   --sidebar: var(--background);
   --sidebar-foreground: var(--sand-700);
@@ -278,6 +297,9 @@
   --overlay: oklch(0 0 0 / 55%);
 
   --muted-foreground: oklch(0.68 0.005 270);
+  /* Brighter than muted text: at least 4.5:1 on an avatar in a hovered or pressed row on the
+     popover, where three translucent fills stack (DS-001, #133). */
+  --avatar-foreground: oklch(0.8 0.005 270);
   /* 0.63, not 0.6: 0.6 measured 4.27:1 on --popover, under the 4.5:1 that small text needs. */
   --subtle-foreground: oklch(0.63 0.006 270);
 
@@ -342,6 +364,21 @@
   --chart-3: var(--violet-400);
   --chart-4: var(--sun-500);
   --chart-5: var(--rose-400);
+
+  /* The farm scene is a picture, like a photo: the same colours in dark mode. */
+  --scene-sky: oklch(0.66 0.085 195);
+  --scene-sky-glow: oklch(0.94 0.075 88);
+  --scene-sun: var(--sun-400);
+  --scene-cloud: oklch(0.97 0.02 90);
+  --scene-hill-far: oklch(0.76 0.055 175);
+  --scene-hill-mid: oklch(0.66 0.075 165);
+  --scene-hill-near: oklch(0.58 0.095 152);
+  --scene-tree: oklch(0.44 0.08 158);
+  --scene-crop: oklch(0.7 0.15 135);
+  --scene-crop-deep: oklch(0.5 0.12 145);
+  --scene-soil: oklch(0.55 0.075 62);
+  --scene-works: oklch(0.9 0.015 200);
+  --scene-water: oklch(0.95 0.04 220);
 
   --sidebar: var(--background);
   --sidebar-foreground: var(--ink-300);
@@ -492,6 +529,7 @@
 
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-avatar-foreground: var(--avatar-foreground);
   --color-subtle-foreground: var(--subtle-foreground);
   --color-accent: var(--accent);
   --color-accent-strong: var(--accent-strong);
@@ -550,6 +588,19 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-scene-sky: var(--scene-sky);
+  --color-scene-sky-glow: var(--scene-sky-glow);
+  --color-scene-sun: var(--scene-sun);
+  --color-scene-cloud: var(--scene-cloud);
+  --color-scene-hill-far: var(--scene-hill-far);
+  --color-scene-hill-mid: var(--scene-hill-mid);
+  --color-scene-hill-near: var(--scene-hill-near);
+  --color-scene-tree: var(--scene-tree);
+  --color-scene-crop: var(--scene-crop);
+  --color-scene-crop-deep: var(--scene-crop-deep);
+  --color-scene-soil: var(--scene-soil);
+  --color-scene-works: var(--scene-works);
+  --color-scene-water: var(--scene-water);
 
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
@@ -564,6 +615,27 @@
 /* ───────────────────────────────────────────────────────────────────────────
  * 5. UTILITIES — named behaviours so components never hand-roll them
  * ─────────────────────────────────────────────────────────────────────────── */
+
+/*
+ * SITE-001 · The website's reading scale. The CRM's scale is dense (13px table text, 14px body)
+ * because staff scan screens all day; farmers read the website on a phone, often outdoors, so
+ * every size up to text-lg is one step larger inside it. Put `type-reading` on the website's
+ * outermost element: the same `text-sm` class then reads 15px there and 13px in the CRM.
+ */
+@utility type-reading {
+  --text-2xs: 0.75rem; /* 12px */
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.875rem; /* 14px */
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.9375rem; /* 15px */
+  --text-sm--line-height: 1.5rem;
+  --text-base: 1rem; /* 16px */
+  --text-base--line-height: 1.625rem;
+  --text-md: 1.125rem; /* 18px */
+  --text-md--line-height: 1.75rem;
+  --text-lg: 1.25rem; /* 20px */
+  --text-lg--line-height: 1.75rem;
+}
 
 /* Named durations. Numeric duration-150 etc. are lint errors — use these. */
 @utility duration-instant {

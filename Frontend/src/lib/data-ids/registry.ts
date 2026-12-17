@@ -1731,6 +1731,32 @@ export const DATA_IDS = {
     endpoints: ["GET /commission-rates", "POST /commission-rates"],
     notes: "masters.edit adds. Rates are never edited: a later one supersedes, a 0% one retires.",
   },
+  "SUBS-020": {
+    domain: "SUBS",
+    title:
+      "BOQ templates — head office's named product lists per system, for the calculator (FS-108)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /subsidy/boq-templates",
+      "GET /subsidy/boq-templates/{id}",
+      "POST /subsidy/boq-templates",
+      "PUT /subsidy/boq-templates/{id}",
+      "POST /subsidy/boq-templates/{id}/retire",
+      "POST /subsidy/boq-templates/{id}/restore",
+    ],
+    notes:
+      "masters.edit writes and sees retired ones; subsidy.view reads. A tab in Subsidy masters.",
+  },
+  "SUBS-021": {
+    domain: "SUBS",
+    title: "Start from template — fill a BOQ template into the calculator's lines (FS-108)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["POST /subsidy/boq-templates/{id}/fill"],
+    notes:
+      "On the calculator, Start a subsidy application and a quotation's subsidy step. A null rate or quantity stays blank, never 0.",
+  },
 
   "REPO-001": {
     domain: "REPO",
@@ -1918,7 +1944,7 @@ export const DATA_IDS = {
   "SITE-001": {
     domain: "SITE",
     title:
-      "Public website front page — hero, about, product families, contact, social links and SEO (`GET /public/site`)",
+      "Public website at `/`: the farmers' sign-in beside the admin's headline, picture and product names, contact, social links and SEO (`GET /public/site`)",
     owner: "shared",
     status: "mocked",
     endpoints: ["GET /public/site"],
