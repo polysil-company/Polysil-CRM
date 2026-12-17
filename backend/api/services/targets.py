@@ -287,11 +287,11 @@ async def _achieved(db: AsyncSession, caller: Caller, f: reports.Filters,
         out["orders"] = {str(r[0]): Decimal(r[1]) for r in rows}
         out["order_value"] = {str(r[0]): Decimal(r[2] or 0) for r in rows}
     if "leads" in caller.scopes:
-        rows = (await db.execute(sa.select(reports.L.c.owner_user_id, sa.func.count())
-                                 .where(*reports._leads(caller, f), sa.cast(reports.L.c.stage, sa.Text) == "won",
-                                        *f.window(reports.L.c.won_at), reports.L.c.owner_user_id.in_(ids))
-                                 .group_by(reports.L.c.owner_user_id))).all()
-        out["leads_won"] = {str(r[0]): Decimal(r[1]) for r in rows}
+        won = (await db.execute(sa.select(reports.L.c.owner_user_id, sa.func.count())
+                                .where(*reports._leads(caller, f), sa.cast(reports.L.c.stage, sa.Text) == "won",
+                                       *f.window(reports.L.c.won_at), reports.L.c.owner_user_id.in_(ids))
+                                .group_by(reports.L.c.owner_user_id))).all()
+        out["leads_won"] = {str(r[0]): Decimal(r[1]) for r in won}
     if "tracking" in caller.scopes:
         rows = (await db.execute(text(
             "SELECT user_id::text, count(*) FROM visit WHERE checkin_at >= :lo AND checkin_at < :hi "

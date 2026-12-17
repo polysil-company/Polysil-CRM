@@ -468,10 +468,10 @@ async def dealer_performance(db: AsyncSession, caller: Caller, f: Filters) -> di
             per[r.k]["dispatched_value"] = r.v
     has_l, has_p, has_c = _has(caller, "leads"), _has(caller, "payments"), _has(caller, "complaints")
     if has_l and ids:
-        for r in (await db.execute(sa.select(L.c.assigned_partner_id.label("k"), sa.func.count().label("n"))
-                                   .where(*_leads(caller, f), L.c.assigned_partner_id.in_(ids), *f.window(L.c.created_at))
-                                   .group_by(L.c.assigned_partner_id))).all():
-            per[str(r.k)]["leads_assigned"] = r.n
+        for lr in (await db.execute(sa.select(L.c.assigned_partner_id.label("k"), sa.func.count().label("n"))
+                                    .where(*_leads(caller, f), L.c.assigned_partner_id.in_(ids), *f.window(L.c.created_at))
+                                    .group_by(L.c.assigned_partner_id))).all():
+            per[str(lr.k)]["leads_assigned"] = lr.n
     if has_p and ids:
         # all-time positions (rule 9): the payable total of the dealer's live orders in
         # the caller's scope, and the receipts allocated to those same orders (review 1)
@@ -487,11 +487,11 @@ async def dealer_performance(db: AsyncSession, caller: Caller, f: Filters) -> di
                 {"o": [str(r.id) for r in payable], "d": today_ist()})).all():
             per[r.k].update(payable=r.payable, received=r.received)
     if has_c and ids:
-        for r in (await db.execute(sa.select(C.c.partner_id.label("k"), sa.func.count().label("n"))
-                                   .where(scope_predicate(SPECS["complaints"], caller, C), C.c.deleted_at.is_(None),
-                                          C.c.partner_id.in_(ids), *f.window(C.c.first_submitted_at))
-                                   .group_by(C.c.partner_id))).all():
-            per[str(r.k)]["complaints"] = r.n
+        for cr in (await db.execute(sa.select(C.c.partner_id.label("k"), sa.func.count().label("n"))
+                                    .where(scope_predicate(SPECS["complaints"], caller, C), C.c.deleted_at.is_(None),
+                                           C.c.partner_id.in_(ids), *f.window(C.c.first_submitted_at))
+                                    .group_by(C.c.partner_id))).all():
+            per[str(cr.k)]["complaints"] = cr.n
     names = await _partner_names(db, ids)
     out = [{"partner": {"id": k, "name": names.get(k, "")}, "orders": v.get("orders", 0),
             "order_value": _money(v.get("order_value")), "dispatched_value": _money(v.get("dispatched_value")),
@@ -545,8 +545,8 @@ async def campaign_figures(db: AsyncSession, caller: Caller, f: Filters, *, wind
                                   # wherever it was raised (FS-040 edge case 6)
                                   .where(*lw, *_sale_orders(caller), _sold_on(f).is_not(None))
                                   .group_by(L.c.campaign_id))).all()
-        for r in sold:
-            per[str(r.k)].update(sales_count=r.n, sales_value=r.v)
+        for sr in sold:
+            per[str(sr.k)].update(sales_count=sr.n, sales_value=sr.v)
     return per
 
 
