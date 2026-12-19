@@ -238,6 +238,9 @@ async def list_partners(
     parent_id: Annotated[str | None, Query(pattern=UUID_RE,
                                             description="Children of this partner.")] = None,
     is_active: Annotated[bool | None, Query()] = None,
+    employee_id: Annotated[str | None, Query(
+        pattern=UUID_RE, description="FS-109: the partners this staff user looks after now "
+                                     "(\"my dealers\" with your own id).")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(description="From a previous page's next_cursor.")] = None,
 ) -> PartnerPage:
@@ -245,8 +248,8 @@ async def list_partners(
     ones in its territories, a distributor or dealer its own subtree. An empty list
     means nothing in your scope; 403 means you may not view partners at all."""
     return await service.list_partners(db, caller, q=q, partner_type=partner_type,
-                                       parent_id=parent_id, is_active=is_active, limit=limit,
-                                       cursor=cursor)
+                                       parent_id=parent_id, is_active=is_active,
+                                       employee_id=employee_id, limit=limit, cursor=cursor)
 
 
 @partners.get("/export", response_class=Response, responses={**_ERRORS, **EXPORT_RESPONSE},

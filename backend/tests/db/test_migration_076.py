@@ -135,6 +135,7 @@ async def test_the_block_carries_the_quotations_dealer_the_chain_and_the_maker(
         "district": names[chain["district"]], "state": names[chain["state"]],
         "supply_state": names[other_state], "mis_system": got["mis_system"],
         "made_by": full_name,
+        "partner_buyer": False,   # FS-109 (migration 106): a lead's quotation
     }
     assert got["mis_system"] == (await db.execute(text(
         "SELECT name FROM mis_system WHERE code = 'drip'"))).scalar_one()

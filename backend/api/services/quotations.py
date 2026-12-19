@@ -225,6 +225,36 @@ async def _stage_lead(db: AsyncSession, quotation_id: str, to: str) -> str:
         raise _map_lead_error(exc) from exc
 
 
+async def _lock_head(db: AsyncSession, lead_id: Any, *, require_open: bool) -> str | None:
+    """FS-109 A11: the lead first when the quotation has one. A dealer's own purchase
+    has none, and its quotation row (on send, the predecessor's) is the first lock.
+    `lead_lock_for_quotation` asked for leads.edit, which every role holding
+    quotations.create has, so skipping it drops no gate."""
+    if lead_id is None:
+        return None
+    return await _lock_lead(db, str(lead_id), require_open=require_open)
+
+
+async def _stage_lead_of(db: AsyncSession, quotation_id: str, lead_id: Any, to: str
+                         ) -> str | None:
+    """FS-109 A10: a dealer's purchase moves no lead, so its events carry
+    lead_stage_before null."""
+    if lead_id is None:
+        return None
+    return await _stage_lead(db, quotation_id, to)
+
+
+async def _buyer_open(db: AsyncSession, quotation_id: str) -> None:
+    """FS-109 A13: a dealer's purchase is sent, answered, revised or ordered only
+    while its dealer is open. A definer answers: the caller may see the quotation
+    without seeing the dealer. Always true for a lead's quotation."""
+    open_: bool | None = (await db.execute(
+        text("SELECT quotation_buyer_open(CAST(:q AS uuid))"), {"q": quotation_id})).scalar_one()
+    if open_ is False:
+        raise ValidationFailed("The dealer buying on this quotation is closed. Reopen the dealer "
+                               "first.", code="partner_closed", fields={"partner_id": "closed"})
+
+
 async def _lock_quotation(db: AsyncSession, quotation_id: str) -> Any:
     """SELECT ... FOR UPDATE under the quotation UPDATE policy: a row the caller
     may see but not edit locks nothing and reads as 404."""
@@ -308,6 +338,38 @@ def _party_values(party: sch.Party | dict[str, Any]) -> dict[str, Any]:
         raise ValidationFailed(fields={"party.mobile": str(exc)}) from exc
     return {"party_name": p["name"], "party_mobile": mobile, "party_address": p.get("address"),
             "party_gstin": p["gstin"].upper() if p.get("gstin") else None}
+
+
+async def _partner_buyer(db: AsyncSession, partner_id: str) -> Any:
+    """FS-109 A3: the dealer as the caller reads it under channel_partner's own
+    policies, open. Its details become the party, so a dealer the caller cannot read
+    (a supplier distributor seen only through the order picker) is refused."""
+    row = (await db.execute(text(
+        "SELECT id, name, mobile, address, gstin, territory_id FROM channel_partner "
+        "WHERE id = CAST(:p AS uuid) AND is_active AND deleted_at IS NULL"),
+        {"p": partner_id})).one_or_none()
+    if row is None:
+        raise ValidationFailed("You cannot quote this dealer: it is outside your area or closed.",
+                               code="partner_not_readable",
+                               fields={"partner_id": "outside your area or closed"})
+    return row
+
+
+def _party_from_partner(p: Any) -> dict[str, Any]:
+    """FS-109 A5: the dealer's record as the party, checked against what a quotation
+    stores, so a bad record is a 422 naming the field and never a 500 (EC-9)."""
+    fix = "Fix the dealer record or type the party."
+    if not p.mobile:
+        raise ValidationFailed(f"The dealer has no mobile on record. {fix}",
+                               fields={"party.mobile": "the dealer has no mobile"})
+    if p.address and len(p.address) > domain.PARTY_ADDRESS_MAX:
+        raise ValidationFailed(f"The dealer's address is longer than a quotation takes. {fix}",
+                               fields={"party.address":
+                                       f"over {domain.PARTY_ADDRESS_MAX} characters"})
+    # the GSTIN needs no check here: ck_channel_partner_gstin_format is stricter than
+    # the quotation's own (code review F-6)
+    gstin = p.gstin.strip().upper() if p.gstin else None
+    return {"name": p.name, "mobile": p.mobile, "address": p.address, "gstin": gstin}
 
 
 async def _lead_defaults(db: AsyncSession, lead_id: str) -> Any:
@@ -590,6 +652,7 @@ def _to_quotation(row: Any, line_rows: list[Any], settings: Settings,
     return sch.Quotation(
         id=str(row.id), quote_no=row.quote_no, version=row.version, status=row.status,
         sales_type=row.sales_type, source=row.source, lead=_lead_ref(row),
+        buyer=domain.buyer_of(row.lead_id),
         party=sch.Party(name=row.party_name, mobile=row.party_mobile,
                         address=row.party_address, gstin=row.party_gstin),
         partner=partner, owner=owner,
@@ -641,7 +704,8 @@ def _to_summary(row: Any, names: people.Names) -> sch.QuotationSummary:
     partner, owner = _people(row, names)
     return sch.QuotationSummary(
         id=str(row.id), quote_no=row.quote_no, version=row.version, status=row.status,
-        sales_type=row.sales_type, lead=_lead_ref(row), party_name=row.party_name,
+        sales_type=row.sales_type, lead=_lead_ref(row), buyer=domain.buyer_of(row.lead_id),
+        party_name=row.party_name,
         party_mobile=row.party_mobile, partner=partner, owner=owner, totals=_totals(row),
         is_provisional=row.is_provisional, valid_until=_iso(row.valid_until),
         sent_at=_iso(row.sent_at), viewed_at=_iso(row.viewed_at), pdf_state=_pdf_state(row),
@@ -701,7 +765,7 @@ async def list_quotations(db: AsyncSession, caller: Caller, *, lead_id: str | No
                           owner: str | None = None, partner_id: str | None = None,
                           q: str | None = None, created_from: str | None = None,
                           created_to: str | None = None, current_only: bool = True,
-                          orderable: bool = False,
+                          orderable: bool = False, buyer: str | None = None,
                           limit: int = 25, cursor: str | None = None,
                           include_total: bool = False) -> sch.QuotationPage:
     """The list, keyset-paged by (created_at desc, id). A lead_id filter also
@@ -726,6 +790,10 @@ async def list_quotations(db: AsyncSession, caller: Caller, *, lead_id: str | No
         where.append(quotation_t.c.owner_user_id == owner)
     if partner_id:
         where.append(quotation_t.c.partner_id == partner_id)
+    if buyer == "partner":      # FS-109: a dealer's own purchase has no lead
+        where.append(quotation_t.c.lead_id.is_(None))
+    elif buyer == "farmer":
+        where.append(quotation_t.c.lead_id.is_not(None))
     if current_only:
         where.append(quotation_t.c.superseded_by_id.is_(None))
     if created_from:
@@ -886,6 +954,8 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
     if caller.partner_id is not None:
         raise ForbiddenError("Partner users do not raise quotations.")
     _need_lines(body.lines)
+    if body.lead_id is None:
+        return await _create_for_partner(db, caller, body, settings)
     stage = await _lock_lead(db, body.lead_id, require_open=True)
     if stage not in domain.CREATABLE_ON:
         raise ValidationFailed(
@@ -954,6 +1024,78 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
     return _with_pricing_warnings(await get_quotation(db, str(quotation_id), settings), ctx)
 
 
+async def _create_for_partner(db: AsyncSession, caller: Caller, body: sch.QuotationCreate,
+                              settings: Settings) -> sch.Quotation:
+    """FS-109 Part A: a dealer or distributor buying stock, with no lead. The party,
+    the place of supply and the territory come from the dealer; the owner is the
+    caller and the office follows the staff lead rule (A6)."""
+    if not body.partner_given or body.partner_id is None:
+        raise ValidationFailed("Name the lead, or the dealer who is buying.",
+                               code="lead_or_partner_required",
+                               fields={"lead_id": "required without a partner"})
+    sales_type = body.sales_type or domain.PARTNER_BUYER_DEFAULT_TYPE
+    if sales_type not in domain.PARTNER_BUYER_TYPES:
+        raise ValidationFailed(f"A {sales_type} quotation needs the farmer's lead; a dealer "
+                               "buying stock is quoted commercial or industrial.",
+                               code="sales_type_needs_lead", fields={"sales_type": sales_type})
+    p = await _partner_buyer(db, body.partner_id)
+    territory = str(p.territory_id)
+    # A9 (EC-15): numbered from this territory's state at send, so refuse now, not then
+    if not (await db.execute(text("SELECT lead_state_code(CAST(:t AS uuid))"),
+                             {"t": territory})).scalar_one_or_none():
+        raise ValidationFailed("The dealer's territory has no coded state, so the quotation "
+                               "could not be numbered. Fix the dealer's territory.",
+                               code="territory_without_state_code",
+                               fields={"partner_id": "territory without a coded state"})
+    from api.services.leads import _route  # leads imports this module
+    try:
+        owner, office, _ = await _route(db, caller, territory)
+    except ValidationFailed as exc:
+        if exc.code != "territory_without_org_unit":
+            raise
+        raise ValidationFailed("No office covers the dealer's territory, and you have no sales "
+                               "office of your own.", code="no_office",
+                               fields={"partner_id": "no office covers it"}) from None
+    pos_territory = body.place_of_supply_territory_id or territory
+    party = _party_values(body.party or _party_from_partner(p))
+    chosen, new_choice = pricing.choice_for(
+        caller.user_type, given=body.chosen_price_list_id is not None,
+        value=body.chosen_price_list_id, current=None)
+    ctx = await _price(db, partner_id=body.partner_id, pos_territory_id=pos_territory,
+                       seller_gstin_id=body.seller_gstin_id, as_of=body.price_effective_date,
+                       specs=_specs_from_body(body.lines), existing=False,
+                       sales_type=sales_type, treatment="domestic",
+                       charges=pricing.request_charges(body),
+                       offered=await pricing.slab_choices(db),
+                       chosen=chosen, new_choice=new_choice)
+    _compare(body.lines, ctx)
+    try:
+        quotation_id: Any = (await db.execute(text("""
+            INSERT INTO quotation (lead_id, sales_type, partner_id, owner_user_id,
+                owner_org_unit_id, territory_id, party_name, party_mobile, party_address,
+                party_gstin, seller_gstin_id, place_of_supply_territory_id,
+                place_of_supply_state_id, intra_state, price_effective_date, terms,
+                created_by, updated_by, tax_treatment)
+            VALUES (NULL, CAST(:st AS quotation_sales_type), CAST(:p AS uuid),
+                CAST(:ou AS uuid), CAST(:oou AS uuid), CAST(:terr AS uuid),
+                :party_name, :party_mobile, :party_address, :party_gstin,
+                CAST(:sg AS uuid), CAST(:pos AS uuid), CAST(:ps AS uuid), :intra, :day, :terms,
+                CAST(:me AS uuid), CAST(:me AS uuid), 'domestic')
+            RETURNING id"""),
+            {"st": sales_type, "p": ctx.partner_id, "ou": owner, "oou": office,
+             "terr": territory, **party, "sg": ctx.seller_gstin_id, "pos": pos_territory,
+             "ps": ctx.place_of_supply_state_id, "intra": ctx.intra_state, "day": ctx.as_of,
+             "terms": body.terms, "me": caller.user_id})).scalar_one()
+    except DBAPIError as exc:
+        raise _map_write_error(exc) from exc
+    await _write_lines(db, quotation_id, ctx)
+    await _write_header_figures(db, quotation_id, ctx)
+    await _emit(db, quotation_id=quotation_id, lead_id=None, kind="quotation.created",
+                actor_id=caller.user_id, actor_name=await _actor_name(db),
+                sales_type=sales_type, lines=len(body.lines), buyer="partner")
+    return _with_pricing_warnings(await get_quotation(db, str(quotation_id), settings), ctx)
+
+
 # the messages refuse_sent_quotation_edit() and its line twin raise (migration 012)
 _FROZEN_REFUSALS = ("a sent quotation cannot change", "the lines of a sent quotation",
                     "cannot become", "an accepted quotation cannot be superseded")
@@ -980,6 +1122,21 @@ def _map_write_error(exc: DBAPIError) -> Exception:
 
 # ── draft edits ──────────────────────────────────────────────────────────────
 
+def _check_partner_buyer_patch(row: Any, body: sch.QuotationPatch, sales_type: str) -> None:
+    """FS-109 A12 (GAP-673) and A4: a dealer's purchase keeps its dealer, and stays
+    commercial or industrial. Changing the buyer would leave the old buyer's details
+    on the party; make a new quotation instead."""
+    if body.partner_given and (body.partner_id is None
+                               or str(body.partner_id).lower() != str(row.partner_id).lower()):
+        raise ValidationFailed("The dealer buying on this quotation cannot change. Make a new "
+                               "quotation for the other dealer.", code="buyer_fixed",
+                               fields={"partner_id": "fixed on a dealer's quotation"})
+    if sales_type not in domain.PARTNER_BUYER_TYPES:
+        raise ValidationFailed(f"A {sales_type} quotation needs the farmer's lead; a dealer "
+                               "buying stock is quoted commercial or industrial.",
+                               code="sales_type_needs_lead", fields={"sales_type": sales_type})
+
+
 async def patch_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                           body: sch.QuotationPatch, settings: Settings) -> sch.Quotation:
     head = (await db.execute(text(
@@ -987,12 +1144,14 @@ async def patch_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=False)
+    await _lock_head(db, head.lead_id, require_open=False)
     row = await _lock_quotation(db, quotation_id)
     _expect(row, body.expected_status)
     _must_be_draft(row)
 
     sales_type = body.sales_type or row.sales_type
+    if row.lead_id is None:
+        _check_partner_buyer_patch(row, body, sales_type)
     _check_sales_type(sales_type)
     if row.sales_type == "subsidised" and sales_type != "subsidised" and (await db.execute(text(
             "SELECT 1 FROM quotation_subsidy WHERE quotation_id = CAST(:q AS uuid)"),
@@ -1137,7 +1296,7 @@ async def replace_lines(db: AsyncSession, caller: Caller, quotation_id: str,
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=False)
+    await _lock_head(db, head.lead_id, require_open=False)
     row = await _lock_quotation(db, quotation_id)
     _expect(row, body.expected_status)
     _must_be_draft(row)
@@ -1166,7 +1325,7 @@ async def delete_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=False)
+    await _lock_head(db, head.lead_id, require_open=False)
     row = await _lock_quotation(db, quotation_id)
     _expect(row, body.expected_status)
     _must_be_draft(row)
@@ -1188,7 +1347,7 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         "WHERE id = CAST(:id AS uuid) AND deleted_at IS NULL"), {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=True)
+    await _lock_head(db, head.lead_id, require_open=True)
     predecessor = None
     if head.supersedes_id is not None:
         # lower version first
@@ -1207,6 +1366,7 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
     if predecessor is not None and predecessor.status == "accepted":
         raise ConflictError("The version this revises was accepted meanwhile.",
                             code="predecessor_accepted")
+    await _buyer_open(db, quotation_id)
 
     ctx = await _price(db, partner_id=str(row.partner_id) if row.partner_id else None,
                        pos_territory_id=str(row.place_of_supply_territory_id),
@@ -1227,16 +1387,18 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         # sit in the approver's inbox for a sent document (code review)
         await _cancel_approval(db, quotation_id)
 
-    lead = await _lead_defaults(db, str(row.lead_id))
+    # FS-109 A9: a dealer's purchase is numbered from its own territory, the dealer's
+    numbered_from = (str((await _lead_defaults(db, str(row.lead_id))).territory_id)
+                     if row.lead_id is not None else str(row.territory_id))
     if predecessor is not None and predecessor.quote_no:
         quote_no = predecessor.quote_no
     else:
         state_code = (await db.execute(
             text("SELECT lead_state_code(CAST(:tid AS uuid))"),
-            {"tid": str(lead.territory_id)})).scalar_one_or_none()
+            {"tid": numbered_from})).scalar_one_or_none()
         if not state_code:
             raise ValidationFailed(
-                "The lead's territory has no coded state, so a number cannot be allocated.",
+                "The territory has no coded state, so a number cannot be allocated.",
                 code="territory_without_state_code", fields={"territory_id": "no coded state"})
         fy = leads_domain.financial_year(datetime.now(UTC))
         quote_no = (await db.execute(
@@ -1269,7 +1431,7 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
     except DBAPIError as exc:
         raise _map_write_error(exc) from exc
 
-    previous = await _stage_lead(db, quotation_id, "quoted")
+    previous = await _stage_lead_of(db, quotation_id, row.lead_id, "quoted")
     await _emit(db, quotation_id=row.id, lead_id=row.lead_id, kind="quotation.sent",
                 actor_id=caller.user_id, actor_name=await _actor_name(db),
                 quote_no=quote_no, version=row.version, channel=body.channel,
@@ -1296,7 +1458,7 @@ async def request_approval(db: AsyncSession, caller: Caller, quotation_id: str,
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=False)
+    await _lock_head(db, head.lead_id, require_open=False)
     kind = (await db.execute(text(
         "SELECT sales_type::text FROM quotation WHERE id = CAST(:q AS uuid)"),
         {"q": quotation_id})).scalar_one()
@@ -1329,7 +1491,7 @@ async def transition_quotation(db: AsyncSession, caller: Caller, quotation_id: s
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=True)
+    await _lock_head(db, head.lead_id, require_open=True)
     row = await _lock_quotation(db, quotation_id)
     _expect(row, body.expected_status)
     if row.superseded_by_id is not None:
@@ -1342,6 +1504,8 @@ async def transition_quotation(db: AsyncSession, caller: Caller, quotation_id: s
         raise ValidationFailed("This quotation has expired. Revise it to make a new offer.",
                                code="quotation_expired",
                                fields={"valid_until": str(row.valid_until)})
+    if body.to in ("accepted", "negotiation"):
+        await _buyer_open(db, quotation_id)   # FS-109 A13; a rejection needs no open dealer
     try:
         await db.execute(text("""
             UPDATE quotation SET status = CAST(:to AS quotation_status),
@@ -1355,9 +1519,9 @@ async def transition_quotation(db: AsyncSession, caller: Caller, quotation_id: s
         raise _map_write_error(exc) from exc
     lead_before = None
     if body.to == "accepted":
-        lead_before = await _stage_lead(db, quotation_id, "won")
+        lead_before = await _stage_lead_of(db, quotation_id, row.lead_id, "won")
     elif body.to == "negotiation":
-        lead_before = await _stage_lead(db, quotation_id, "negotiation")
+        lead_before = await _stage_lead_of(db, quotation_id, row.lead_id, "negotiation")
     await _emit(db, quotation_id=row.id, lead_id=row.lead_id, kind=f"quotation.{body.to}",
                 actor_id=caller.user_id, actor_name=await _actor_name(db),
                 **{"from": row.status, "to": body.to, "remark": body.remark,
@@ -1370,16 +1534,19 @@ async def transition_quotation(db: AsyncSession, caller: Caller, quotation_id: s
 async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                            body: sch.ReviseRequest, settings: Settings) -> sch.Quotation:
     head = (await db.execute(text(
-        "SELECT q.lead_id, COALESCE(l.merged_into_id, l.id) AS live_lead "
+        "SELECT q.lead_id, COALESCE(l.merged_into_id, l.id) AS live_lead, q.owner_user_id, "
+        "q.owner_org_unit_id, q.territory_id "
         "FROM quotation q LEFT JOIN lead l ON l.id = q.lead_id "
         "WHERE q.id = CAST(:id AS uuid) AND q.deleted_at IS NULL"),
         {"id": quotation_id})).one_or_none()
-    if head is None or head.live_lead is None:
+    if head is None or (head.lead_id is not None and head.live_lead is None):
         raise NotFoundError("No such quotation.")
-    # a merged loser's quotation is revised on the survivor (rule 12)
-    lead_id = str(head.live_lead)
-    await _lock_lead(db, lead_id, require_open=True)
+    # a merged loser's quotation is revised on the survivor (rule 12); a dealer's
+    # purchase has no lead, and keeps its owner, office and territory (FS-109 A14)
+    lead_id = str(head.live_lead) if head.lead_id is not None else None
+    await _lock_head(db, lead_id, require_open=True)
     src = await _lock_quotation(db, quotation_id)
+    await _buyer_open(db, quotation_id)
     _expect(src, body.expected_status)
     if src.superseded_by_id is not None:
         raise ConflictError("A newer version exists; revise the current one.",
@@ -1398,7 +1565,8 @@ async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         "SELECT quotation_next_version(CAST(:id AS uuid))"),
         {"id": quotation_id})).scalar_one())
 
-    lead = await _lead_defaults(db, lead_id)
+    # the lead's routing, or for a dealer's purchase the source's own (A14)
+    lead = await _lead_defaults(db, lead_id) if lead_id is not None else head
     stored = await _stored_lines(db, src.id)
     # FS-098 rule 5: the source's choice unless the request says otherwise, checked
     # again at the revision's date (GAP-626)
@@ -1442,7 +1610,7 @@ async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         raise _map_write_error(exc) from exc
     await _write_lines(db, new_id, ctx, snapshots=stored)
     await _write_header_figures(db, new_id, ctx)
-    carried = (await quotation_subsidy.copy(db, str(src.id), str(new_id), lead_id)
+    carried = (await quotation_subsidy.copy(db, str(src.id), str(new_id), str(lead_id))
                if src.sales_type == "subsidised" else [])    # FS-057 rule 6
     # FS-069: the slab charged, so a chosen line is not counted as repriced
     repriced = sum(1 for r, p in zip(stored, ctx.document.lines, strict=True)
@@ -1560,8 +1728,12 @@ async def set_subsidy(db: AsyncSession, caller: Caller, quotation_id: str,
         {"id": quotation_id})).one_or_none()
     if head is None:
         raise NotFoundError("No such quotation.")
-    await _lock_lead(db, str(head.lead_id), require_open=False)
+    await _lock_head(db, head.lead_id, require_open=False)
     row = await _lock_quotation(db, quotation_id)
+    if row.lead_id is None:
+        # FS-109 A4: a dealer's purchase is never subsidised; the subsidy keys on the farmer
+        raise ValidationFailed("A dealer's own purchase carries no subsidy.",
+                               code="sales_type_needs_lead", fields={"sales_type": row.sales_type})
     warnings = await quotation_subsidy.set_block(db, row, body)
     out = await get_quotation(db, quotation_id, settings)
     out.warnings += warnings

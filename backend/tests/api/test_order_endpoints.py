@@ -176,6 +176,8 @@ async def shop(sessions: Callable[[], AsyncSession]) -> AsyncIterator[Shop]:
             "DELETE FROM activity_event WHERE actor_id = ANY(CAST(:people AS uuid[])) OR entity_id = ANY(CAST(:people AS uuid[]))",
             "DELETE FROM session WHERE user_id = ANY(CAST(:people AS uuid[]))",
             "DELETE FROM login_attempt WHERE identifier = ANY(CAST(:emails AS citext[]))",
+            # FS-109: the dealer's employee links point at the people and the partner
+            "DELETE FROM partner_employee WHERE partner_id = CAST(:cp AS uuid) OR user_id = ANY(CAST(:people AS uuid[])) OR started_by = ANY(CAST(:people AS uuid[]))",
             "DELETE FROM app_user WHERE id = ANY(CAST(:people AS uuid[]))",
             "DELETE FROM channel_partner WHERE id = CAST(:cp AS uuid)",
             # and any list a test scoped to the shop's state (FS-061's typed lists)

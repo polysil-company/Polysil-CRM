@@ -15,6 +15,7 @@ import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from api.domain.pricing.tax import CHARGE_KINDS, CHARGE_LABELS
 
@@ -48,6 +49,20 @@ SALES_TYPE_BLOCKED_ON: dict[str, str] = {
     "marketing": "questions 6.11 and 14.6: the 50/50 split, limits and approval",
     "sample": "a sample is an order, not a quotation (FS-042 rule 10, GAP-367)",
 }
+
+# FS-109 A4 (GAP-672): a dealer buying stock, with no lead, buys commercial or
+# industrial; subsidy, export and the rest need the farmer. The database holds the
+# same list (ck_quotation_partner_buyer_type, migration 106).
+PARTNER_BUYER_TYPES: frozenset[str] = frozenset({"commercial", "industrial"})
+PARTNER_BUYER_DEFAULT_TYPE = "commercial"
+# the longest party address a quotation stores (ck_quotation_party_address)
+PARTY_ADDRESS_MAX = 500
+
+
+def buyer_of(lead_id: object) -> Literal["farmer", "partner"]:
+    """FS-109: "farmer" for a lead's quotation, "partner" for a dealer's purchase."""
+    return "farmer" if lead_id is not None else "partner"
+
 
 # the lead's inquiry type is the quotation's default sales type
 INQUIRY_TO_SALES_TYPE: dict[str, str] = {

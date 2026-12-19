@@ -594,6 +594,7 @@ have `supplies_your_area: true` and show display fields only. Needs
 | `q` | query | string \| null |  | Name, code, contact person or partner user name substring. |
 | `limit` | query | integer |  |  |
 | `for` | query | string \| null |  | order: the picker on an order or quotation (FS-084). Adds the distributors above a partner in your area, flagged supplies_your_area. Staff with sales_orders.create or quotations.create. |
+| `mine` | query | boolean |  | FS-109: only the partners you look after now ("my dealers"). Staff only; a dealer's own login gets 403. With for=order the supplier rows are left out. |
 
 **Responses**
 

@@ -43,6 +43,7 @@ from api.schemas.masters import (
     OrgUnitPatch,
     Partner,
     PartnerCreate,
+    PartnerEmployee,
     PartnerPage,
     PartnerParent,
     PartnerPatch,
@@ -80,6 +81,13 @@ partner_t = sa.table(
     sa.column("territory_id", _UUID),
     sa.column("is_active"),
     sa.column("deleted_at", _TS),
+)
+# FS-109: read under its own policy, a link readable exactly when its partner is
+_employee_t = sa.table(
+    "partner_employee",
+    sa.column("partner_id", _UUID),
+    sa.column("user_id", _UUID),
+    sa.column("ended_at", _TS),
 )
 
 
@@ -568,7 +576,24 @@ async def _p_counts(db: AsyncSession, ids: list[str]) -> dict[str, tuple[int, in
     return {str(r.partner_id): (int(r.users), int(r.users_inactive)) for r in rows}
 
 
-def _partner(r: Any, counts: tuple[int, int], terms: bool) -> Partner:
+async def _employees(db: AsyncSession, ids: list[str]) -> dict[str, list[PartnerEmployee]]:
+    """FS-109 (BE-040): the staff who look after each partner now. A definer: a field
+    officer may not read other offices' app_user rows, and the names on a partner it
+    can see are its to read."""
+    out: dict[str, list[PartnerEmployee]] = {}
+    if not ids:
+        return out
+    rows = (await db.execute(text(
+        "SELECT partner_id, user_id, full_name, is_active "
+        "FROM partner_employee_list(CAST(:ids AS uuid[]))"), {"ids": ids})).all()
+    for r in rows:
+        out.setdefault(str(r.partner_id), []).append(
+            PartnerEmployee(id=str(r.user_id), full_name=r.full_name, is_active=bool(r.is_active)))
+    return out
+
+
+def _partner(r: Any, counts: tuple[int, int], terms: bool,
+             employees: list[PartnerEmployee] | None = None) -> Partner:
     return Partner(
         id=str(r.id), code=r.code, name=r.name, partner_type=r.partner_type,
         price_tier=r.price_tier,
@@ -581,7 +606,8 @@ def _partner(r: Any, counts: tuple[int, int], terms: bool) -> Partner:
         credit_limit=_dec(r.credit_limit) if terms else None,
         payment_terms_days=int(r.payment_terms_days)
         if terms and r.payment_terms_days is not None else None,
-        is_active=bool(r.is_active), users=counts[0], created_at=r.created_at.isoformat())
+        is_active=bool(r.is_active), users=counts[0], employees=employees or [],
+        created_at=r.created_at.isoformat())
 
 
 async def _p_rows(db: AsyncSession, caller: Caller, ids: list[str]
@@ -592,18 +618,20 @@ async def _p_rows(db: AsyncSession, caller: Caller, ids: list[str]
                              {"ids": ids})).all()
     by_id = {str(r.id): r for r in rows}
     counts = await _p_counts(db, [i for i in ids if i in by_id])
+    employees = await _employees(db, [i for i in ids if i in by_id])
     # Credit terms are for those who set them: staff with partners.edit. A field
     # officer sees the dealers serving his area, not their credit (FS-020 rule 6).
     terms = not _is_partner_caller(caller) and bool((await db.execute(
         text("SELECT app_has_permission('partners', 'edit')"))).scalar_one())
-    return [(_partner(by_id[i], counts.get(i, (0, 0)), terms), counts.get(i, (0, 0))[1])
+    return [(_partner(by_id[i], counts.get(i, (0, 0)), terms, employees.get(i)),
+             counts.get(i, (0, 0))[1])
             for i in ids if i in by_id]
 
 
 async def list_partners(db: AsyncSession, caller: Caller, *, q: str | None = None,
                         partner_type: str | None = None, parent_id: str | None = None,
-                        is_active: bool | None = None, limit: int = 50,
-                        cursor: str | None = None) -> PartnerPage:
+                        is_active: bool | None = None, employee_id: str | None = None,
+                        limit: int = 50, cursor: str | None = None) -> PartnerPage:
     limit = max(1, min(limit, _MAX_LIMIT))
     where = [scope_predicate(_PARTNERS, caller, partner_t)]
     if partner_type:
@@ -612,6 +640,11 @@ async def list_partners(db: AsyncSession, caller: Caller, *, q: str | None = Non
         where.append(partner_t.c.parent_id == parent_id)
     if is_active is not None:
         where.append(partner_t.c.is_active.is_(is_active))
+    if employee_id:
+        # FS-109: the partners this person looks after now, within the caller's scope
+        where.append(partner_t.c.id.in_(
+            sa.select(_employee_t.c.partner_id).where(_employee_t.c.user_id == employee_id,
+                                                      _employee_t.c.ended_at.is_(None))))
     if q:
         like = _contains(q)
         where.append(sa.or_(partner_t.c.name.ilike(like),
@@ -692,6 +725,8 @@ async def create_partner(db: AsyncSession, caller: Caller, body: PartnerCreate) 
     the next type down under itself (ISS-058). price_tier is the type (ADR-030)."""
     partner_caller = _is_partner_caller(caller)
     if partner_caller:
+        if body.employee_ids is not None:
+            raise ValidationFailed(fields={"employee_ids": "set by staff only"})
         if body.credit_limit is not None or body.payment_terms_days is not None:
             field = "credit_limit" if body.credit_limit is not None else "payment_terms_days"
             raise ValidationFailed(fields={field: "set by staff only"})
@@ -729,6 +764,8 @@ async def create_partner(db: AsyncSession, caller: Caller, body: PartnerCreate) 
     await _emit(db, entity_type="channel_partner", entity_id=new_id, kind="partner.created",
                 actor_id=caller.user_id, partner_id=new_id, code=body.code.strip(),
                 partner_type=body.partner_type, parent_id=body.parent_id)
+    if body.employee_ids is not None:
+        await _set_employees(db, caller, new_id, body.employee_ids)
     return await get_partner(db, caller, new_id)
 
 
@@ -738,6 +775,8 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
     if not fields:
         raise ValidationFailed(fields={"body": "nothing to change"})
     if _is_partner_caller(caller):
+        if "employee_ids" in fields:
+            raise ValidationFailed(fields={"employee_ids": "set by staff only"})
         for f in sorted(fields - PARTNER_SELF_FIELDS):
             raise ValidationFailed(fields={f: "a partner may edit its contact details only"})
     row = (await db.execute(text(
@@ -793,16 +832,47 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
         sets.append("payment_terms_days = :terms")
         params["terms"] = body.payment_terms_days
         changed["payment_terms_days"] = body.payment_terms_days
-    if not sets:
+    employees = "employee_ids" in fields and body.employee_ids is not None
+    if not sets and not employees:
         raise ValidationFailed(fields={"body": "nothing to change"})
-    sets.append("updated_by = CAST(:me AS uuid)")
-    r = await _execute_mapped(db, text(
-        f"UPDATE channel_partner SET {', '.join(sets)} WHERE id = CAST(:id AS uuid)"), params)
-    if r.rowcount == 0:
-        raise NotFoundError("No such partner.")
-    await _emit(db, entity_type="channel_partner", entity_id=partner_id, kind="partner.updated",
-                actor_id=caller.user_id, partner_id=partner_id, fields=sorted(changed), **changed)
+    if sets:
+        sets.append("updated_by = CAST(:me AS uuid)")
+        r = await _execute_mapped(db, text(
+            f"UPDATE channel_partner SET {', '.join(sets)} WHERE id = CAST(:id AS uuid)"), params)
+        if r.rowcount == 0:
+            raise NotFoundError("No such partner.")
+        await _emit(db, entity_type="channel_partner", entity_id=partner_id,
+                    kind="partner.updated", actor_id=caller.user_id, partner_id=partner_id,
+                    fields=sorted(changed), **changed)
+    if employees:
+        # an employees-only patch is valid; the row lock above and the definer's own
+        # FOR UPDATE serialise two saves (FS-109 EC-19)
+        await _set_employees(db, caller, partner_id, body.employee_ids or [])
     return await get_partner(db, caller, partner_id)
+
+
+async def _set_employees(db: AsyncSession, caller: Caller, partner_id: str,
+                         user_ids: list[str]) -> None:
+    """FS-109 B2 to B4: the whole set, through the definer, which checks the caller,
+    locks the partner, ends the removed links and starts the new ones. The event only
+    when something changed."""
+    try:
+        row = (await db.execute(text(
+            "SELECT added, removed FROM partner_employees_set(CAST(:p AS uuid), "
+            "CAST(:u AS uuid[]))"), {"p": partner_id, "u": [u.lower() for u in user_ids]})).one()
+    except DBAPIError as exc:
+        code = _sqlstate(exc)
+        if code == "22023":
+            raise ValidationFailed(fields={"employee_ids": _pg_text(exc)}) from exc
+        if code == "42501":
+            raise ForbiddenError() from exc
+        raise
+    added = [str(x) for x in row.added or []]
+    removed = [str(x) for x in row.removed or []]
+    if added or removed:
+        await _emit(db, entity_type="channel_partner", entity_id=partner_id,
+                    kind="partner.employees_changed", actor_id=caller.user_id,
+                    partner_id=partner_id, added=added, removed=removed)
 
 
 def _state(partner: Partner, inactive: int) -> PartnerStateChange:

@@ -1016,6 +1016,7 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
     ids = list(dict.fromkeys(body.quotation_ids))
     rows = (await db.execute(text(
         "SELECT q.id, q.status::text AS status, q.lead_id, q.partner_id, q.superseded_by_id, "
+        "q.version, "
         "q.place_of_supply_territory_id, q.seller_gstin_id, q.price_effective_date, "
         "q.owner_user_id, q.owner_org_unit_id, q.territory_id, q.party_name, q.party_mobile, "
         "q.party_address, q.party_gstin::text AS party_gstin, q.quote_no::text AS quote_no, "
@@ -1028,12 +1029,21 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
         {"ids": ids})).all()
     if len(rows) != len(ids):
         raise NotFoundError("No such quotation.")
+    # FS-109 A15: a stable "first", whatever order the database answered in
+    rows = sorted(rows, key=lambda r: (str(r.quote_no), r.version))
     for r in rows:
         if r.status != "accepted" or r.superseded_by_id is not None:
             raise ValidationFailed(f"Quotation {r.quote_no} is {r.status}; only an accepted, "
                                    f"current quotation is ordered.",
                                    code="quotation_not_accepted",
                                    fields={"quotation_ids": str(r.id)})
+    if len({r.lead_id is None for r in rows}) > 1:
+        # FS-109 A16 (GAP-678), first: a farmer's quotation sits on the lead's territory
+        # and the dealer's on its own, so the agreement checks below would answer
+        # quotations_disagree for every real mix (code review F-1)
+        raise ValidationFailed("A dealer's own purchase is ordered on its own, not with a "
+                               "farmer's quotation.", code="buyer_mixed",
+                               fields={"quotation_ids": "farmer and dealer quotations mixed"})
     # FS-042 rule 17: an export order from export quotations only, one treatment.
     # Commercial and industrial keep FS-011's behaviour.
     subsidised = {r.sales_type == "subsidised" for r in rows}
@@ -1087,6 +1097,8 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
             raise ValidationFailed(f"An order from quotations takes {field} from them.",
                                    code="quotations_disagree",
                                    fields={field: "fixed by the quotations"})
+    if any(r.lead_id is None for r in rows):
+        return await _from_partner_buys(db, caller, body, rows, ids, chosen)
     leads = {str(r.lead_id) for r in rows}
     if body.lead_id and body.lead_id not in leads:
         raise ValidationFailed("An order from quotations takes its lead from them.",
@@ -1130,6 +1142,74 @@ async def _from_quotations(db: AsyncSession, caller: Caller, body: sch.OrderCrea
         "ORDER BY q.quote_no, q.version, l.line_no"),
         {"ids": ids})).all()
     return {"ids": ids, "lead": lead_id, "partner": partner, "party": party, "owner": owner,
+            "office": str(first.owner_org_unit_id), "territory": str(first.territory_id),
+            "pos": str(first.place_of_supply_territory_id),
+            "seller": str(first.seller_gstin_id), "day": first.price_effective_date,
+            "chosen": chosen,
+            "lines": list(lines), "mode": _Mode(first.tax_treatment, None),
+            "country": first.export_country, "charges": _quotations_charges(list(rows))}
+
+
+_PARTY = ("party_name", "party_mobile", "party_address", "party_gstin")
+
+
+async def _from_partner_buys(db: AsyncSession, caller: Caller, body: sch.OrderCreate,
+                             rows: list[Any], ids: list[str], chosen: str | None
+                             ) -> dict[str, Any]:
+    """FS-109 A15 to A17: an order from a dealer's own purchase quotations (no lead).
+    The quotations already agree on the partner, the place of supply, the office and
+    the territory (PARTY_FIELDS_FROM_QUOTATIONS), and none has a lead (buyer_mixed is
+    checked first)."""
+    if body.lead_id:
+        raise ValidationFailed("A dealer's own purchase has no lead.", code="quotations_disagree",
+                               fields={"lead_id": "fixed by the quotations"})
+    first = rows[0]
+    partner = str(first.partner_id)
+    if _is_portal(caller) and partner != str(caller.partner_id):
+        # GAP-679: the level above reads its dealers' purchases but does not order them
+        raise ValidationFailed("Only the dealer buying on these quotations orders them.",
+                               code="buyer_not_you", fields={"quotation_ids": "another dealer's"})
+    for r in rows:
+        if (await db.execute(text("SELECT quotation_buyer_open(CAST(:q AS uuid))"),
+                             {"q": str(r.id)})).scalar_one() is False:
+            raise ValidationFailed("The dealer buying on these quotations is closed. Reopen the "
+                                   "dealer first.", code="partner_closed",
+                                   fields={"partner_id": "closed"})
+    if len(rows) == 1 or len({tuple(getattr(r, f) for f in _PARTY) for r in rows}) == 1:
+        party = {"pn": first.party_name, "pm": first.party_mobile, "pa": first.party_address,
+                 "pg": first.party_gstin}
+    else:
+        p = (await db.execute(text(
+            "SELECT name, mobile, address, gstin::text AS gstin FROM channel_partner "
+            "WHERE id = CAST(:p AS uuid)"), {"p": partner})).one_or_none()
+        if p is None:
+            raise ValidationFailed(
+                "These quotations name different parties, and you cannot read the dealer's "
+                "record to use instead.", code="partner_not_readable",
+                fields={"partner_id": "outside your area"})
+        if not p.mobile or (p.address and len(p.address) > 500):
+            # code review F-7: an order stores at most 500 characters of address and
+            # needs a mobile; a 422 naming the record, never the CHECK's 500
+            raise ValidationFailed(
+                "These quotations name different parties, and the dealer's record cannot be "
+                "the order's party: fix its mobile or address.", code="partner_record_unusable",
+                fields={"partner_id": "no mobile, or an address over 500 characters"})
+        party = {"pn": p.name, "pm": p.mobile, "pa": p.address, "pg": p.gstin}
+    if len(rows) == 1:
+        owner = str(first.owner_user_id) if first.owner_user_id else None
+    elif _is_portal(caller):
+        # a partner's user never owns an order (plan review, rev 2 delta)
+        found = (await db.execute(text("SELECT lead_auto_owner(CAST(:t AS uuid))"),
+                                  {"t": str(first.territory_id)})).scalar_one_or_none()
+        owner = str(found) if found else None
+    else:
+        owner = caller.user_id
+    lines = (await db.execute(text(
+        "SELECT l.* FROM quotation_line l JOIN quotation q ON q.id = l.quotation_id "
+        "WHERE l.quotation_id = ANY(CAST(:ids AS uuid[])) "
+        "ORDER BY q.quote_no, q.version, l.line_no"),
+        {"ids": ids})).all()
+    return {"ids": ids, "lead": None, "partner": partner, "party": party, "owner": owner,
             "office": str(first.owner_org_unit_id), "territory": str(first.territory_id),
             "pos": str(first.place_of_supply_territory_id),
             "seller": str(first.seller_gstin_id), "day": first.price_effective_date,
