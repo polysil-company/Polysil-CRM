@@ -199,7 +199,7 @@ async def test_nobody_reads_or_sets_the_list_of_a_partner_outside_their_area(
     listed = (await db.execute(text(
         "SELECT partner_id FROM partner_employee_list(CAST(:p AS uuid[]))"),
         {"p": [far, ids.dealer_id]})).scalars().all()
-    assert [str(x) for x in listed] == [ids.dealer_id]
+    assert [str(x) for x in listed] == [str(ids.dealer_id)]
     await _refused(db, "SELECT partner_employees_set(CAST(:p AS uuid), '{}'::uuid[])",
                    {"p": far}, "42501")
     # B8: the dealer's own login reads its own list, not another partner's
@@ -207,7 +207,7 @@ async def test_nobody_reads_or_sets_the_list_of_a_partner_outside_their_area(
     listed = (await db.execute(text(
         "SELECT partner_id FROM partner_employee_list(CAST(:p AS uuid[]))"),
         {"p": [far, ids.dealer_id]})).scalars().all()
-    assert [str(x) for x in listed] == [ids.dealer_id]
+    assert [str(x) for x in listed] == [str(ids.dealer_id)]
 
 
 async def test_quotation_buyer_open_answers_only_for_a_visible_quotation(
