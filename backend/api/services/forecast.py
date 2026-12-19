@@ -308,6 +308,9 @@ async def insights(db: AsyncSession, caller: Caller, f: rep.Filters) -> dict[str
     if rep._has(caller, "quotations"):
         q_where = [scope_predicate(SPECS["quotations"], caller, Q), Q.c.deleted_at.is_(None),
                    Q.c.superseded_by_id.is_(None),
+                   # FS-109 (code review F-8): a dealer's own stock purchase is almost
+                   # always accepted; it would inflate the field team's acceptance rate
+                   Q.c.lead_id.is_not(None),
                    *([Q.c.territory_id.in_(_under("territory_closure", *f.territories))] if f.territories else []),
                    *f.owner(Q.c.owner_user_id)]
         acc_now, acc_prev = Q.c.accepted_at >= lo, Q.c.accepted_at < lo
