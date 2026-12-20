@@ -4,6 +4,7 @@ import {
   Add01Icon,
   ArrowLeft01Icon,
   Edit02Icon,
+  Invoice03Icon,
   Store01Icon,
   StoreRemove01Icon,
 } from "@hugeicons/core-free-icons";
@@ -60,9 +61,11 @@ const log = createLogger({
 
 /**
  * CHNL-001 · One channel partner: where it sits (its type, the partner above it and its
- * territory), its business and contact details, its credit terms for staff, and its users.
+ * territory, and the staff who look after it), its business and contact details, its credit
+ * terms for staff, and its users.
  * Whoever may edit partners corrects it; staff close or reopen it (CHNL-004), and whoever
- * may add partners adds the next type down under it.
+ * may add partners adds the next type down under it. QUOT-019 · whoever may make quotations
+ * starts one for the partner buying stock itself.
  */
 export function PartnerDetail({ partnerId }: { partnerId: string }): React.JSX.Element {
   const query = useQuery(partnerDetailQueryOptions(partnerId));
@@ -103,9 +106,30 @@ function Missing({ text }: { text: string }): React.JSX.Element {
   return <span className="text-subtle-foreground">{text}</span>;
 }
 
+/**
+ * CHNL-012 · The staff who look after the partner (FS-109). Someone who has left stays on the
+ * list, marked, until staff take them off.
+ */
+function PartnerEmployees({ employees }: { employees: Partner["employees"] }): React.JSX.Element {
+  if (employees.length === 0) return <Missing text="Nobody yet" />;
+  return (
+    <ul aria-label="Staff who look after it" className="flex flex-wrap gap-1.5">
+      {employees.map((employee) => (
+        <li key={employee.id}>
+          <Badge variant={employee.active ? "outline" : "neutral"}>
+            <span className={cn(!employee.active && "text-muted-foreground")}>{employee.name}</span>
+            {employee.active ? null : <span className="text-muted-foreground">· left</span>}
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
   const canEdit = useCan("partners", "edit");
   const canCreate = useCan("partners", "create");
+  const canQuote = useCan("quotations", "create");
   const staff = useIsStaff();
   // APP-009 (live test X-03) · Ask only for what the backend serves, so a field officer's page
   // makes no refused calls. The ledger and rating need payments view (routers/payments.py,
@@ -172,6 +196,17 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
               {partner.active ? "Close" : "Reopen"}
             </Button>
           ) : null}
+          {/* QUOT-019 · the dealer buying stock itself; the builder needs its territory. */}
+          {canQuote && partner.active && partner.territory !== null ? (
+            <Link
+              href={`/quotations/new?partner=${encodeURIComponent(partner.id)}`}
+              transitionTypes={["nav-forward"]}
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <Icon icon={Invoice03Icon} />
+              New quotation
+            </Link>
+          ) : null}
           {canCreate && mayAddUnder && childType !== null && partner.active ? (
             <Link
               href={`/partners/new?parent=${encodeURIComponent(partner.id)}`}
@@ -212,6 +247,9 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
                 )}
               </Item>
               <Item label="Territory">{partner.territory?.name ?? <Missing text="Not set" />}</Item>
+              <Item label="Looked after by" className="sm:col-span-2">
+                <PartnerEmployees employees={partner.employees} />
+              </Item>
               {childType === null ? null : (
                 <Item label={`Its ${PARTNER_TYPE_PLURALS[childType]}`}>
                   <Link

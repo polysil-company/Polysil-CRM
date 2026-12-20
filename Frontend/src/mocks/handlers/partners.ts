@@ -13,10 +13,12 @@ import { can, type PermissionAction } from "@/lib/auth/permissions";
 import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { normalizeIndianMobile } from "@/lib/format";
+import { MOCK_STAFF_DIRECTORY } from "@/mocks/data/messages";
 import { mockSessionPartnerId, partnerRecordInScope } from "@/mocks/data/partner-scope";
 import type { MockPartnerRecord } from "@/mocks/data/partners";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
+import { mockMeFor } from "@/mocks/data/sessions";
 import { findMockTerritory } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
@@ -88,7 +90,57 @@ function toWire(partner: MockPartnerRecord): PartnerWire {
     credit_limit: editor ? partner.credit_limit : null,
     payment_terms_days: editor ? partner.payment_terms_days : null,
     users: anchored(partner.id).active,
+    employees: [...(partner.employees ?? [])].sort((a, b) =>
+      a.full_name.localeCompare(b.full_name),
+    ),
   };
+}
+
+type EmployeeSeed = NonNullable<MockPartnerRecord["employees"]>[number];
+
+/** CHNL-012 · The staff a partner can be given: the directory, and the signed-in staff user. */
+function staffPool(): readonly EmployeeSeed[] {
+  const me = mockMeFor("admin").data;
+  return [
+    { id: me.id, full_name: me.full_name, is_active: true },
+    ...MOCK_STAFF_DIRECTORY.map((person) => ({
+      id: person.id,
+      full_name: person.full_name,
+      is_active: person.is_active !== false,
+    })),
+  ];
+}
+
+/**
+ * CHNL-012 · `employee_ids` as the backend checks it (FS-109): staff only, at most 10, duplicates
+ * dropped; a new id must be an active staff user, one already linked stays whatever its state.
+ */
+function employeesFrom(
+  ids: readonly string[],
+  current: readonly EmployeeSeed[],
+  fields: Record<string, string>,
+): EmployeeSeed[] {
+  if (!staffCaller()) {
+    fields.employee_ids = "set by staff only";
+    return [...current];
+  }
+  const unique = [...new Set(ids)];
+  if (unique.length > 10) {
+    fields.employee_ids = "at most 10";
+    return [...current];
+  }
+  const pool = staffPool();
+  const picked: EmployeeSeed[] = [];
+  const refused: string[] = [];
+  for (const employeeId of unique) {
+    const kept = current.find((item) => item.id === employeeId);
+    const person = pool.find((item) => item.id === employeeId);
+    if (kept !== undefined) picked.push(kept);
+    else if (person?.is_active === true) picked.push(person);
+    else refused.push(employeeId);
+  }
+  if (refused.length > 0) fields.employee_ids = `not an active staff user: ${refused.join(", ")}`;
+  return picked;
 }
 
 function filtered(url: URL): MockPartnerRecord[] {
@@ -97,6 +149,7 @@ function filtered(url: URL): MockPartnerRecord[] {
   const type = params.get("partner_type");
   const parentId = params.get("parent_id");
   const active = params.get("is_active");
+  const employeeId = params.get("employee_id");
   return mockDb.partners.filter(
     (partner) =>
       partnerRecordInScope(partner, mockDb.partners) &&
@@ -106,7 +159,9 @@ function filtered(url: URL): MockPartnerRecord[] {
         (partner.contact_name ?? "").toLowerCase().includes(q)) &&
       (type === null || partner.partner_type === type) &&
       (parentId === null || partner.parent_id === parentId) &&
-      (active === null || String(partner.is_active) === active),
+      (active === null || String(partner.is_active) === active) &&
+      (employeeId === null ||
+        (partner.employees ?? []).some((employee) => employee.id === employeeId)),
   );
 }
 
@@ -134,6 +189,7 @@ const createSchema = z.object({
   is_gst_registered: z.boolean().default(false),
   credit_limit: z.union([z.string(), z.number()]).nullish(),
   payment_terms_days: z.number().int().min(0).max(365).nullish(),
+  employee_ids: z.array(z.string().min(1)).nullish(),
 });
 
 const patchSchema = z.object({
@@ -148,6 +204,7 @@ const patchSchema = z.object({
   territory_id: z.string().nullish(),
   credit_limit: z.union([z.string(), z.number()]).nullish(),
   payment_terms_days: z.number().int().min(0).max(365).nullish(),
+  employee_ids: z.array(z.string().min(1)).nullish(),
 });
 
 function fieldsOf(error: z.ZodError): Record<string, string> {
@@ -315,7 +372,18 @@ export const partnerHandlers = [
     }
     return mockWorkbook(
       "partners",
-      ["Code", "Name", "Type", "Under", "Territory", "Contact", "Mobile", "GSTIN", "Open"],
+      [
+        "Code",
+        "Name",
+        "Type",
+        "Under",
+        "Territory",
+        "Contact",
+        "Mobile",
+        "GSTIN",
+        "Employees",
+        "Open",
+      ],
       rows.map((partner) => [
         partner.code,
         partner.name,
@@ -325,6 +393,7 @@ export const partnerHandlers = [
         partner.contact_name ?? "",
         partner.mobile ?? "",
         partner.gstin ?? "",
+        (partner.employees ?? []).map((employee) => employee.full_name).join(", "),
         partner.is_active ? "yes" : "no",
       ]),
       request,
@@ -373,6 +442,8 @@ export const partnerHandlers = [
     const territory = territoryRef(body.territory_id);
     if (territory === undefined) fields.territory_id = "not found";
     const shaped = contactFields(body, fields);
+    const employees =
+      body.employee_ids == null ? [] : employeesFrom(body.employee_ids, [], fields);
     if (body.is_gst_registered && (shaped.gstin ?? null) === null && fields.gstin === undefined) {
       fields.gstin = "required when GST registered";
     }
@@ -406,6 +477,7 @@ export const partnerHandlers = [
       credit_limit: shaped.credit ?? null,
       payment_terms_days: body.payment_terms_days ?? null,
       is_active: true,
+      employees,
     });
     mockDb.partnerWrites.set(key, { body: raw, partnerId: id });
     const made = find(id);
@@ -444,6 +516,10 @@ export const partnerHandlers = [
         : territoryRef(body.territory_id);
     if (body.territory_id != null && territory === undefined) fields.territory_id = "not found";
     const shaped = contactFields(body, fields);
+    const employees =
+      body.employee_ids == null
+        ? undefined
+        : employeesFrom(body.employee_ids, partner.employees ?? [], fields);
     const gstRegistered = body.is_gst_registered ?? partner.is_gst_registered;
     const gstin = shaped.gstin === undefined ? partner.gstin : shaped.gstin;
     if (gstRegistered && gstin === null && fields.gstin === undefined) {
@@ -465,6 +541,7 @@ export const partnerHandlers = [
       ...(body.payment_terms_days === undefined
         ? {}
         : { payment_terms_days: body.payment_terms_days }),
+      ...(employees === undefined ? {} : { employees }),
     };
     mockDb.partners = mockDb.partners.map((item) => {
       if (item.id === partner.id) return next;

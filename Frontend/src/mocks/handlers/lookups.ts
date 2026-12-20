@@ -11,9 +11,11 @@ import {
 import type { LookupItemResponse, ScoringResponse } from "@/features/masters/api/masters.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { can } from "@/lib/auth/permissions";
+import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
+import { mockMeFor } from "@/mocks/data/sessions";
 import { MOCK_TERRITORIES } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
@@ -224,6 +226,13 @@ export const lookupHandlers = [
       MAX_TERRITORY_LIMIT,
       Number(url.searchParams.get("limit") ?? DEFAULT_PARTNER_LIMIT) || DEFAULT_PARTNER_LIMIT,
     );
+    // CHNL-012 · `mine=true`: the partners the caller looks after; a partner's login gets 403.
+    const mine = url.searchParams.get("mine") === "true";
+    const role = readMockRole();
+    if (mine && isPartnerRole(role)) {
+      return errorResponse(403, "insufficient_permission", "Staff only.");
+    }
+    const meId = mockMeFor(role).data.id;
     const body: PartnerPickListWire = {
       data:
         scenario === "empty"
@@ -231,10 +240,11 @@ export const lookupHandlers = [
           : mockDb.partners
               .filter(
                 (partner) =>
-                  q === "" ||
-                  partner.name.toLowerCase().includes(q) ||
-                  (partner.contact_name ?? "").toLowerCase().includes(q) ||
-                  partner.code.toLowerCase().includes(q),
+                  (!mine || (partner.employees ?? []).some((employee) => employee.id === meId)) &&
+                  (q === "" ||
+                    partner.name.toLowerCase().includes(q) ||
+                    (partner.contact_name ?? "").toLowerCase().includes(q) ||
+                    partner.code.toLowerCase().includes(q)),
               )
               .map((partner) => ({
                 id: partner.id,

@@ -46,7 +46,7 @@ import {
   toOrderSummary,
   withOrderLines,
 } from "@/mocks/data/orders";
-import { partnerInScope } from "@/mocks/data/partner-scope";
+import { mockSessionPartnerId, partnerInScope } from "@/mocks/data/partner-scope";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
 import { mockMeFor } from "@/mocks/data/sessions";
@@ -73,6 +73,7 @@ import {
   freightInSchema,
   gstChoiceRefusal,
   lineInSchema,
+  partnerClosedRefusal,
   priceLines,
   pricingRefusal,
   pricedExtras,
@@ -1195,6 +1196,29 @@ export const orderHandlers = [
     const first = found[0];
     if (first === undefined) {
       return validation({ quotation_ids: "at least one accepted quotation" });
+    }
+    // QUOT-019 · a dealer's own quotations make an order with no lead, never mixed with a farmer's
+    if (new Set(found.map((item) => item.buyer ?? "farmer")).size > 1) {
+      return errorResponse(
+        422,
+        "buyer_mixed",
+        "A dealer's own quotations can't be ordered with a farmer's.",
+        { quotation_ids: "mixed buyers" },
+      );
+    }
+    const sessionPartner = mockSessionPartnerId();
+    if (
+      first.buyer === "partner" &&
+      sessionPartner !== null &&
+      found.some((item) => item.partner?.id !== sessionPartner)
+    ) {
+      return errorResponse(422, "buyer_not_you", "That quotation is another dealer's.", {
+        quotation_ids: "another dealer's",
+      });
+    }
+    for (const item of found) {
+      const closedDealer = partnerClosedRefusal(item);
+      if (closedDealer !== null) return closedDealer;
     }
     if (found.some((item) => (item.sales_type === "export") !== (body.order_type === "export"))) {
       return errorResponse(

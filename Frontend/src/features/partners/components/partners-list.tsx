@@ -15,7 +15,9 @@ import { SearchField } from "@/components/patterns/search-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ImportDialog } from "@/features/imports/components/import-dialog";
 import { exportPartners } from "@/features/partners/api/partners.api";
@@ -59,11 +61,13 @@ const STATUS_OPTIONS = [
 /**
  * CHNL-001 · Channel partners in the caller's scope, newest first: searched by name, code or
  * contact person, filtered by type, open or closed and the partner they sit under — all in
- * the URL. Whoever may add partners gets "New partner" and, on staff, the Excel import
+ * the URL. CHNL-012 · Staff tick "My dealers" for the partners they look after, and each row
+ * names who looks after it. Whoever may add partners gets "New partner" and, on staff, the Excel import
  * (CHNL-005); the list downloads as Excel with the filters on screen.
  */
 export function PartnersList(): React.JSX.Element {
-  const { params, status, activeFilterCount, setFilters, resetFilters } = usePartnerListParams();
+  const { params, status, mine, activeFilterCount, setFilters, resetFilters } =
+    usePartnerListParams();
   const canCreate = useCan("partners", "create");
   // Partner and price imports are staff only (imports.md), whatever the permissions say.
   const staff = useIsStaff();
@@ -127,6 +131,20 @@ export function PartnersList(): React.JSX.Element {
             setFilters({ status: next ?? "open" });
           }}
         />
+        {staff ? (
+          <div className="flex items-center gap-2 px-1">
+            <Checkbox
+              id="partners-mine"
+              checked={mine}
+              onCheckedChange={(checked) => {
+                setFilters({ mine: checked });
+              }}
+            />
+            <Label htmlFor="partners-mine" className="text-sm font-normal text-muted-foreground">
+              My dealers
+            </Label>
+          </div>
+        ) : null}
         {params.parentId === null ? null : (
           <ParentChip
             parentId={params.parentId}
@@ -146,6 +164,7 @@ export function PartnersList(): React.JSX.Element {
         params={params}
         filtered={activeFilterCount > 0}
         canCreate={canCreate}
+        staff={staff}
         onReset={resetFilters}
       />
 
@@ -198,11 +217,13 @@ function PartnerRows({
   params,
   filtered,
   canCreate,
+  staff,
   onReset,
 }: {
   params: Omit<PartnerListParams, "cursor">;
   filtered: boolean;
   canCreate: boolean;
+  staff: boolean;
   onReset: () => void;
 }): React.JSX.Element {
   const query = useInfiniteQuery(partnerListQueryOptions(params));
@@ -245,7 +266,9 @@ function PartnerRows({
           </p>
           <ul aria-label="Partners" className="flex flex-col gap-2">
             {data.pages.flatMap((page) =>
-              page.items.map((partner) => <PartnerListRow key={partner.id} partner={partner} />),
+              page.items.map((partner) => (
+                <PartnerListRow key={partner.id} partner={partner} staff={staff} />
+              )),
             )}
           </ul>
           {query.hasNextPage ? (
@@ -274,9 +297,23 @@ function PartnerRows({
   );
 }
 
-function PartnerListRow({ partner }: { partner: Partner }): React.JSX.Element {
+/** CHNL-012 · "Aarav Desai", "Aarav Desai +1", or null when nobody looks after it. */
+function employeesSummary(employees: Partner["employees"]): string | null {
+  const [first, ...rest] = employees;
+  if (first === undefined) return null;
+  return rest.length === 0 ? first.name : `${first.name} +${String(rest.length)}`;
+}
+
+function PartnerListRow({
+  partner,
+  staff,
+}: {
+  partner: Partner;
+  staff: boolean;
+}): React.JSX.Element {
   const type = PARTNER_TYPE_LABELS[partner.type];
   const place = partner.territory?.name ?? "No territory";
+  const lookedAfterBy = employeesSummary(partner.employees);
   const contact = [partner.contactName, mobileText(partner.mobile)]
     .filter((part) => part !== null && part !== "")
     .join(" · ");
@@ -304,11 +341,18 @@ function PartnerListRow({ partner }: { partner: Partner }): React.JSX.Element {
             {contact === "" ? "No contact recorded" : contact}
           </span>
         </div>
-        <span className="text-xs text-muted-foreground sm:w-28 sm:text-right">
-          {partner.users === 0
-            ? "No users"
-            : `${String(partner.users)} user${partner.users === 1 ? "" : "s"}`}
-        </span>
+        <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground sm:w-40 sm:items-end sm:text-right">
+          <span>
+            {partner.users === 0
+              ? "No users"
+              : `${String(partner.users)} user${partner.users === 1 ? "" : "s"}`}
+          </span>
+          {staff ? (
+            <span className="max-w-full truncate">
+              {lookedAfterBy === null ? "Nobody looks after it" : `With ${lookedAfterBy}`}
+            </span>
+          ) : null}
+        </div>
       </Link>
     </li>
   );

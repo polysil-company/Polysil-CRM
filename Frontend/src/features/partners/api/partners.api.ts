@@ -1,3 +1,7 @@
+import {
+  staffDirectoryResponseSchema,
+  type Person,
+} from "@/features/messages/api/messages.schemas";
 import { apiDownload, apiRequest, type DownloadedFile, type ExportFormat } from "@/lib/api/client";
 import type { ApiPath } from "@/lib/api/url";
 import { createLogger } from "@/lib/logger";
@@ -33,6 +37,7 @@ function filterQuery(params: PartnerListParams): Record<string, string | boolean
     partner_type: params.type ?? undefined,
     parent_id: params.parentId ?? undefined,
     is_active: params.active ?? undefined,
+    employee_id: params.employeeId ?? undefined,
   };
 }
 
@@ -202,5 +207,24 @@ export function setPartnerOpen({
     path: partnerPath(partnerId, open ? "/reopen" : "/close"),
     idempotencyKey,
     schema: partnerStateSchema,
+  });
+}
+
+/** How many people one search in the employee picker returns. */
+const STAFF_SEARCH_LIMIT = 20;
+
+/**
+ * CHNL-012 · GET /staff-directory — the staff who may look after a partner, by name, role or
+ * office. It never lists the caller, so nobody adds themselves yet (FS-109).
+ */
+export function searchStaff(q: string, signal?: AbortSignal): Promise<readonly Person[]> {
+  return apiRequest({
+    dataId: "CHNL-012",
+    logger: log,
+    fn: "searchStaff",
+    path: "/staff-directory",
+    query: { q, limit: STAFF_SEARCH_LIMIT },
+    schema: staffDirectoryResponseSchema,
+    signal,
   });
 }

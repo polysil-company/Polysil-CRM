@@ -646,6 +646,22 @@ export const DATA_IDS = {
     notes:
       "FS-098. chosen_price_list_id on the preview and saves (null: Automatic); chosen_price_list {id, name} on reads and the approvals inbox. Empty choices for partners: hide the select. 422 product_not_priced, price_list_not_applicable, quotations_disagree; 403 price_list_staff_only; warning price_list_other_sale_type.",
   },
+  "QUOT-019": {
+    domain: "QUOT",
+    title:
+      "A quotation for a dealer or distributor as the buyer, with no farmer's lead: made, listed, sent and ordered (`POST /quotations` with `partner_id`, `buyer`)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /lookups/partners",
+      "GET /partners/{partnerId}",
+      "POST /quotations",
+      "GET /quotations",
+      "POST /orders",
+    ],
+    notes:
+      "FS-109 / BE-039 (#293). buyer farmer|partner on every quotation and row, ?buyer= filter; lead null on a dealer's. Commercial or industrial only. 422 lead_or_partner_required, partner_not_readable, sales_type_needs_lead, buyer_fixed, partner_closed, no_office, territory_without_state_code; on the order buyer_mixed, buyer_not_you.",
+  },
   "SO-001": {
     domain: "SO",
     title: "Sales orders list",
@@ -1088,6 +1104,23 @@ export const DATA_IDS = {
       "GET /partner-invoices/export",
     ],
     notes: "BE-046. The file is a document on the invoice (`record_type=partner_invoice`).",
+  },
+  "CHNL-012": {
+    domain: "CHNL",
+    title:
+      "The employees who look after a dealer or distributor, and My dealers (`employees`, `employee_ids`, `?employee_id=`, `mine=true`)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /partners",
+      "GET /partners/{id}",
+      "POST /partners",
+      "PATCH /partners/{id}",
+      "GET /lookups/partners",
+      "GET /staff-directory",
+    ],
+    notes:
+      "FS-109 / BE-040 (#293). employee_ids is the whole list ([] clears, omit keeps), at most 10, staff only. The link grants nothing yet: what it allows waits on the client (questions 4 to 7).",
   },
   "MKT-001": {
     domain: "MKT",

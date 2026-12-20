@@ -69,7 +69,8 @@ function searchStatus(failed: boolean, waiting: boolean): React.ReactNode {
 
 /**
  * LEAD-008, SO-012 · A dealer or distributor the user may see, searched on the server by name,
- * code or contact person, with "No channel partner" first.
+ * code or contact person, with "No channel partner" first. QUOT-019 · `allowNone={false}` when
+ * a partner must be picked; CHNL-012 · `mine` lists only the partners the user looks after.
  */
 export function PartnerSearchField({
   id,
@@ -79,6 +80,8 @@ export function PartnerSearchField({
   error,
   onChange,
   className,
+  allowNone = true,
+  mine = false,
 }: {
   id: string;
   label?: string;
@@ -87,10 +90,12 @@ export function PartnerSearchField({
   value: Choice;
   error: string | null;
   onChange: (choice: Choice) => void;
+  allowNone?: boolean;
+  mine?: boolean;
 }): React.JSX.Element {
   const [search, setSearch] = useState("");
   const term = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
-  const query = useQuery(partnerSearchQueryOptions(term));
+  const query = useQuery(partnerSearchQueryOptions(term, mine));
   const results: Choice[] = (query.data ?? []).map((partner) => ({
     id: partner.id,
     name: partner.name,
@@ -110,14 +115,20 @@ export function PartnerSearchField({
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <ChoicePicker
         id={id}
-        items={[NO_PARTNER, ...withChosen]}
+        items={allowNone ? [NO_PARTNER, ...withChosen] : withChosen}
         value={value}
         onChange={onChange}
         onSearch={setSearch}
         placeholder={value.id === "" ? value.name : "Dealer name, code or contact person"}
         invalid={error !== null}
         describedBy={error === null ? `${id}-description` : `${id}-error`}
-        emptyText={term === "" ? "No partners in your area." : `No partner matches “${term}”.`}
+        emptyText={
+          term === ""
+            ? mine
+              ? "You don't look after any dealer yet."
+              : "No partners in your area."
+            : `No partner matches “${term}”.`
+        }
         status={searchStatus(query.isError, waiting)}
       />
       {error === null ? (

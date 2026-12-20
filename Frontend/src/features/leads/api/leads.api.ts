@@ -447,14 +447,21 @@ export function listAssignees(signal?: AbortSignal): Promise<Assignee[]> {
 /** How many partners one search returns. */
 export const PARTNER_SEARCH_LIMIT = 20;
 
-/** LEAD-008 · GET /lookups/partners — channel partners in scope, by name or code. */
-export function searchPartners(q: string, signal?: AbortSignal): Promise<PartnerPick[]> {
+/**
+ * LEAD-008 · GET /lookups/partners — channel partners in scope, by name or code. CHNL-012 ·
+ * `mine` narrows them to the partners the caller looks after (staff only, FS-109).
+ */
+export function searchPartners(
+  q: string,
+  signal?: AbortSignal,
+  { mine = false }: { readonly mine?: boolean } = {},
+): Promise<PartnerPick[]> {
   return apiRequest({
-    dataId: "LEAD-008",
+    dataId: mine ? "CHNL-012" : "LEAD-008",
     logger: log,
     fn: "searchPartners",
     path: "/lookups/partners",
-    query: { q, limit: PARTNER_SEARCH_LIMIT },
+    query: { q, limit: PARTNER_SEARCH_LIMIT, mine: mine ? true : undefined },
     schema: partnerPickListResponseSchema,
     signal,
   });

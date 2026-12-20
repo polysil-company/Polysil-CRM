@@ -10,9 +10,11 @@ import {
 } from "nuqs";
 
 import {
+  QUOTATION_BUYERS,
   QUOTATION_PAGE_SIZES,
   QUOTATION_STATUSES,
   SALES_TYPES,
+  type QuotationBuyer,
   type QuotationListParams,
   type QuotationStatus,
   type SalesType,
@@ -31,6 +33,8 @@ export const quotationListSearchParams = {
   q: parseAsString.withDefault(""),
   status: parseAsArrayOf(parseAsStringLiteral(QUOTATION_STATUSES)).withDefault([]),
   type: parseAsStringLiteral(SALES_TYPES),
+  /** QUOT-019 · `buyer=partner` for dealers' own quotations, `farmer` for leads'. */
+  buyer: parseAsStringLiteral(QUOTATION_BUYERS),
   allVersions: parseAsBoolean.withDefault(false),
 };
 
@@ -38,6 +42,7 @@ export interface QuotationFilterPatch {
   readonly q?: string;
   readonly status?: readonly QuotationStatus[];
   readonly type?: SalesType | null;
+  readonly buyer?: QuotationBuyer | null;
   readonly allVersions?: boolean;
 }
 
@@ -73,6 +78,7 @@ export function useQuotationListParams(): QuotationListParamsControls {
     q: values.q.trim(),
     status: values.status,
     salesType: values.type,
+    buyer: values.buyer,
     currentOnly: !values.allVersions,
     leadId: null,
   };
@@ -81,6 +87,7 @@ export function useQuotationListParams(): QuotationListParamsControls {
     params.q !== "",
     params.status.length > 0,
     params.salesType !== null,
+    (params.buyer ?? null) !== null,
     !params.currentOnly,
   ].filter(Boolean).length;
 
@@ -94,6 +101,7 @@ export function useQuotationListParams(): QuotationListParamsControls {
         ...(patch.q === undefined ? {} : { q: patch.q }),
         ...(patch.status === undefined ? {} : { status: [...patch.status] }),
         ...(patch.type === undefined ? {} : { type: patch.type }),
+        ...(patch.buyer === undefined ? {} : { buyer: patch.buyer }),
         ...(patch.allVersions === undefined ? {} : { allVersions: patch.allVersions }),
       });
     },
@@ -110,7 +118,14 @@ export function useQuotationListParams(): QuotationListParamsControls {
       void setValues({ pageSize: normalizePageSize(pageSize), cursors: null });
     },
     resetFilters: () => {
-      void setValues({ q: null, status: null, type: null, allVersions: null, cursors: null });
+      void setValues({
+        q: null,
+        status: null,
+        type: null,
+        buyer: null,
+        allVersions: null,
+        cursors: null,
+      });
     },
   };
 }

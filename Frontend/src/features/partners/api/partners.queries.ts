@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
-import { getPartner, listPartners, lookupGstin, searchParents } from "./partners.api";
+import { getPartner, listPartners, lookupGstin, searchParents, searchStaff } from "./partners.api";
 import type { PartnerListParams, PartnerType } from "./partners.schemas";
 
 /**
@@ -14,6 +14,7 @@ export const partnerKeys = {
   detail: (partnerId: string) => [...partnerKeys.all, "detail", partnerId] as const,
   parents: (type: PartnerType, q: string) => [...partnerKeys.all, "parents", type, q] as const,
   gstin: (gstin: string) => [...partnerKeys.all, "gstin", gstin] as const,
+  staff: (q: string) => [...partnerKeys.all, "staff", q] as const,
 };
 
 const FIRST_PAGE: string | null = null;
@@ -56,5 +57,15 @@ export function gstinLookupQueryOptions(gstin: string) {
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
     meta: { dataId: "CHNL-006" },
+  });
+}
+
+/** CHNL-012 · Staff matching what was typed, for the employees on a partner. */
+export function staffSearchQueryOptions(q: string) {
+  return queryOptions({
+    queryKey: partnerKeys.staff(q),
+    queryFn: ({ signal }) => searchStaff(q, signal),
+    staleTime: 60_000,
+    meta: { dataId: "CHNL-012" },
   });
 }

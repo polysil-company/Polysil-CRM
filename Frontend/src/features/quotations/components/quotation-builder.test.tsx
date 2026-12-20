@@ -159,11 +159,12 @@ describe("[QUOT-004] NewQuotation", () => {
     resetMockDb();
   });
 
-  it("asks to start from a lead when none is given", async () => {
+  it("asks who the quotation is for when no lead is given (QUOT-019)", async () => {
     signInAsAdmin();
     showNew(null);
 
-    expect(await screen.findByText("Start from a lead")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "A farmer" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "A dealer or distributor" })).toBeInTheDocument();
   });
 
   it("explains why a lead that is not qualified can't be quoted", async () => {

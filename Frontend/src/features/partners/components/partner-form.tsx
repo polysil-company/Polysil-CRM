@@ -15,14 +15,17 @@ import {
   PARTNER_TYPES,
   type CreatePartnerRequest,
   type Partner,
+  type PartnerEmployee,
   type PartnerType,
   type PatchPartnerRequest,
 } from "@/features/partners/api/partners.schemas";
 import { PARTNER_TYPE_LABELS, parentTypeOf } from "@/features/partners/lib/partner-labels";
+import { useSession } from "@/features/session/hooks/use-session";
 import { normalizeIndianMobile } from "@/lib/format";
 
 import { GstinDetails } from "./gstin-details";
 import { ParentPicker, type ParentChoice } from "./parent-picker";
+import { PartnerEmployeesField } from "./partner-employees-field";
 
 /** The backend's shapes (migration 004), checked here first so the form names the field. */
 const GSTIN_PATTERN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
@@ -48,6 +51,8 @@ export interface PartnerDraft {
   readonly gstRegistered: boolean;
   readonly creditLimit: string;
   readonly paymentTermsDays: string;
+  /** CHNL-012 · The staff who look after it; staff set them (FS-109). */
+  readonly employees: readonly PartnerEmployee[];
 }
 
 export function emptyPartnerDraft(type: PartnerType = "distributor"): PartnerDraft {
@@ -66,6 +71,7 @@ export function emptyPartnerDraft(type: PartnerType = "distributor"): PartnerDra
     gstRegistered: false,
     creditLimit: "",
     paymentTermsDays: "",
+    employees: [],
   };
 }
 
@@ -85,6 +91,7 @@ export function draftOfPartner(partner: Partner): PartnerDraft {
     gstRegistered: partner.gstRegistered,
     creditLimit: partner.creditLimit ?? "",
     paymentTermsDays: partner.paymentTermsDays === null ? "" : String(partner.paymentTermsDays),
+    employees: partner.employees,
   };
 }
 
@@ -106,6 +113,7 @@ const WIRE_FIELDS: Readonly<Record<string, PartnerField>> = {
   is_gst_registered: "gstRegistered",
   credit_limit: "creditLimit",
   payment_terms_days: "paymentTermsDays",
+  employee_ids: "employees",
 };
 
 /** A 422's `fields` as the form's: anything it doesn't know (`body`, `id`) goes on top. */
@@ -197,7 +205,17 @@ export function createPartnerRequestOf(draft: PartnerDraft, staff: boolean): Cre
     // Credit terms are staff only: a partner adding its own dealer sends none.
     credit_limit: staff ? moneyOf(draft.creditLimit) : null,
     payment_terms_days: staff ? daysOf(draft.paymentTermsDays) : null,
+    // CHNL-012 · Staff only; left out, it starts with nobody.
+    ...(staff && draft.employees.length > 0
+      ? { employee_ids: draft.employees.map((employee) => employee.id) }
+      : {}),
   };
+}
+
+/** Whether the chosen staff differ from the partner's, as a set: order doesn't matter. */
+function employeesChanged(draft: readonly PartnerEmployee[], partner: Partner): boolean {
+  const before = new Set(partner.employees.map((employee) => employee.id));
+  return draft.length !== before.size || draft.some((employee) => !before.has(employee.id));
 }
 
 /** PATCH /partners/{id}: only what changed. A cleared optional field is sent as null. */
@@ -232,6 +250,10 @@ export function patchPartnerRequestOf(
     ...(staff && daysOf(draft.paymentTermsDays) !== partner.paymentTermsDays
       ? { payment_terms_days: daysOf(draft.paymentTermsDays) }
       : {}),
+    // CHNL-012 · The whole list replaces the old one, so it goes only when it changed.
+    ...(staff && employeesChanged(draft.employees, partner)
+      ? { employee_ids: draft.employees.map((employee) => employee.id) }
+      : {}),
   };
 }
 
@@ -239,7 +261,7 @@ export function patchPartnerRequestOf(
  * CHNL-002, CHNL-003 · A partner's form. Creating, choose the type first: a distributor sits
  * at the top, a dealer under a distributor and a sub-dealer under a dealer, so the form asks
  * for the partner one type up. The type, the parent and the code never change after; the
- * territory and credit terms are staff's to set.
+ * territory, credit terms and the staff who look after it (CHNL-012) are staff's to set.
  */
 export function PartnerFields({
   mode,
@@ -262,6 +284,7 @@ export function PartnerFields({
   const describe = (field: PartnerField, help?: string): string | undefined =>
     errors[field] === undefined ? help : `partner-${field}-error`;
   const parentType = parentTypeOf(draft.type);
+  const me = useSession().data?.user ?? null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -356,6 +379,20 @@ export function PartnerFields({
             ) : null}
             <FieldError id="partner-territory-error">{errors.territory}</FieldError>
           </Field>
+
+          {staff ? (
+            <div className="sm:col-span-2">
+              <PartnerEmployeesField
+                id="partner-employees"
+                value={draft.employees}
+                onChange={(employees) => {
+                  set({ employees });
+                }}
+                me={me}
+                error={errors.employees}
+              />
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

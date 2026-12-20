@@ -216,6 +216,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | QUOT-016 | Installation and fittings material charges, each with its GST, on a commercial or industrial quotation or order (`installation` and `fittings` beside `freight`, FS-088) | shared | in-progress |
 | QUOT-017 | An item or a document over the backend's money ceiling, said in rupees, with no figures left from before (`line_total_too_large`, `document_total_too_large`) | frontend | in-progress |
 | QUOT-018 | A price list chosen on a quotation or an order: every line prices from it (`GET /pricing/price-list-choices`, `chosen_price_list_id`, FS-098) | shared | in-progress |
+| QUOT-019 | A quotation for a dealer or distributor as the buyer, with no farmer's lead (`POST /quotations` with `partner_id`, `buyer`, FS-109 / BE-039) | shared | in-progress |
 | SO-001 | Sales orders list (`GET /orders`) | shared | in-progress |
 | SO-002 | A sales order — the document, its approval chain, PDF and history (`GET /orders/{orderId}`, `GET /orders/{orderId}/pdf`, `GET /orders/{orderId}/timeline`) | shared | in-progress |
 | SO-003 | New order from accepted quotations, and a draft's header (`POST /orders`, `PATCH /orders/{orderId}`, `DELETE /orders/{orderId}`) | shared | in-progress |
@@ -266,6 +267,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | CHNL-009 | A partner's own stock — on hand by product, and its movements: in from our dispatches, sales and corrections (`/partner-stock`, `/partner-stock/movements`, BE-046) | shared | in-progress |
 | CHNL-010 | Record a partner's stock going out — a sale or use, or a correction (`POST /partner-stock/movements`, BE-046) | shared | in-progress |
 | CHNL-011 | A partner's own invoices — number, date, amount, buyer and the file; add, find, void (`/partner-invoices`, BE-046) | shared | in-progress |
+| CHNL-012 | The employees who look after a dealer or distributor, and My dealers (`employees`, `employee_ids`, `?employee_id=`, `mine=true`, FS-109 / BE-040) | shared | in-progress |
 | MKT-001 | Marketing offers — set by Admin, visible to channel partners only | shared | planned |
 | MKT-002 | Marketing material catalogue: today's price and company share; Admin adds, changes and switches off items (`/marketing-materials`) | shared | in-progress |
 | MKT-003 | Marketing material orders: order with company and dealer shares, the lists and their Excel (`/marketing-orders`) | shared | in-progress |
