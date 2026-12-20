@@ -17,7 +17,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Customers | 5 | [`customers.md`](customers.md) |
 | Dashboard | 1 | [`dashboard.md`](dashboard.md) |
 | Dealer Applications | 23 | [`dealer-applications.md`](dealer-applications.md) |
-| Dealer Commission | 12 | [`dealer-commission.md`](dealer-commission.md) |
+| Dealer Commission | 13 | [`dealer-commission.md`](dealer-commission.md) |
 | Dispatch | 2 | [`dispatch.md`](dispatch.md) |
 | Documents | 6 | [`documents.md`](documents.md) |
 | Holidays | 4 | [`holidays.md`](holidays.md) |
@@ -38,7 +38,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Public | 8 | [`public.md`](public.md) |
 | Quotations | 16 | [`quotations.md`](quotations.md) |
 | Ratings | 5 | [`ratings.md`](ratings.md) |
-| Reports | 12 | [`reports.md`](reports.md) |
+| Reports | 13 | [`reports.md`](reports.md) |
 | Rewards | 23 | [`rewards.md`](rewards.md) |
 | Schemes | 8 | [`schemes.md`](schemes.md) |
 | Seller Gstins | 4 | [`seller-gstins.md`](seller-gstins.md) |

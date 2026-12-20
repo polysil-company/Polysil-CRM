@@ -66,6 +66,10 @@ PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
 # What a partner-subtree caller may change on its own rows (rule 14).
 PARTNER_SELF_FIELDS = frozenset({"name", "contact_name", "mobile", "email", "address",
                                  "gstin", "pan"})
+# FS-110 EC-13 (GAP-685): what a named employee may change without partners.edit;
+# employee_ids rides along because the form sends the whole object, and the definer
+# lets a save through when the list does not change
+NAMED_FIELDS = frozenset({"contact_name", "mobile", "email", "address", "employee_ids"})
 
 _UUID = sa.Uuid()
 _TS = sa.DateTime(timezone=True)
@@ -593,7 +597,7 @@ async def _employees(db: AsyncSession, ids: list[str]) -> dict[str, list[Partner
 
 
 def _partner(r: Any, counts: tuple[int, int], terms: bool,
-             employees: list[PartnerEmployee] | None = None) -> Partner:
+             employees: list[PartnerEmployee] | None = None, me: str | None = None) -> Partner:
     return Partner(
         id=str(r.id), code=r.code, name=r.name, partner_type=r.partner_type,
         price_tier=r.price_tier,
@@ -607,6 +611,7 @@ def _partner(r: Any, counts: tuple[int, int], terms: bool,
         payment_terms_days=int(r.payment_terms_days)
         if terms and r.payment_terms_days is not None else None,
         is_active=bool(r.is_active), users=counts[0], employees=employees or [],
+        you_look_after=me is not None and any(e.id == me and e.is_active for e in employees or []),
         created_at=r.created_at.isoformat())
 
 
@@ -623,7 +628,7 @@ async def _p_rows(db: AsyncSession, caller: Caller, ids: list[str]
     # officer sees the dealers serving his area, not their credit (FS-020 rule 6).
     terms = not _is_partner_caller(caller) and bool((await db.execute(
         text("SELECT app_has_permission('partners', 'edit')"))).scalar_one())
-    return [(_partner(by_id[i], counts.get(i, (0, 0)), terms, employees.get(i)),
+    return [(_partner(by_id[i], counts.get(i, (0, 0)), terms, employees.get(i), caller.user_id),
              counts.get(i, (0, 0))[1])
             for i in ids if i in by_id]
 
@@ -779,6 +784,13 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
             raise ValidationFailed(fields={"employee_ids": "set by staff only"})
         for f in sorted(fields - PARTNER_SELF_FIELDS):
             raise ValidationFailed(fields={f: "a partner may edit its contact details only"})
+    else:
+        if fields <= NAMED_FIELDS and await _named_on(db, partner_id):
+            return await _named_contact_patch(db, caller, partner_id, body, fields)
+    # the route gates on partners.view since FS-110, so a named employee reaches the
+    # branch above; everyone else still needs edit, as before
+    if not (await db.execute(text("SELECT app_has_permission('partners', 'edit')"))).scalar_one():
+        raise ForbiddenError()
     row = (await db.execute(text(
         "SELECT id, deleted_at FROM channel_partner WHERE id = CAST(:id AS uuid) FOR UPDATE"),
         {"id": partner_id})).one_or_none()
@@ -851,6 +863,40 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
     return await get_partner(db, caller, partner_id)
 
 
+async def _named_on(db: AsyncSession, partner_id: str) -> bool:
+    return bool((await db.execute(text(
+        "SELECT CAST(:p AS uuid) IN (SELECT app_looked_after_partners())"),
+        {"p": partner_id})).scalar_one())
+
+
+async def _named_contact_patch(db: AsyncSession, caller: Caller, partner_id: str,
+                               body: PartnerPatch, fields: set[str]) -> Partner:
+    """FS-110 EC-13: a named employee changes the contact fields through the
+    definer, which checks the link again and writes nothing else."""
+    contact = sorted(fields - {"employee_ids"})
+    values: dict[str, Any] = {
+        "contact_name": body.contact_name, "address": body.address,
+        "mobile": _mobile(body.mobile) if "mobile" in fields else None,
+        "email": _email(body.email) if "email" in fields else None}
+    if contact:
+        try:
+            await db.execute(text(
+                "SELECT partner_contact_update(CAST(:p AS uuid), CAST(:set AS text[]), "
+                ":contact_name, :mobile, :email, :address)"),
+                {"p": partner_id, "set": contact, **values})
+        except DBAPIError as exc:
+            if _sqlstate(exc) == "42501":
+                raise ForbiddenError() from exc
+            raise
+        changed = {f: values[f] for f in contact}
+        await _emit(db, entity_type="channel_partner", entity_id=partner_id,
+                    kind="partner.updated", actor_id=caller.user_id, partner_id=partner_id,
+                    fields=contact, **changed)
+    if "employee_ids" in fields and body.employee_ids is not None:
+        await _set_employees(db, caller, partner_id, body.employee_ids)
+    return await get_partner(db, caller, partner_id)
+
+
 async def _set_employees(db: AsyncSession, caller: Caller, partner_id: str,
                          user_ids: list[str]) -> None:
     """FS-109 B2 to B4: the whole set, through the definer, which checks the caller,
@@ -865,6 +911,9 @@ async def _set_employees(db: AsyncSession, caller: Caller, partner_id: str,
         if code == "22023":
             raise ValidationFailed(fields={"employee_ids": _pg_text(exc)}) from exc
         if code == "42501":
+            if "employees_admin_only" in _pg_text(exc):
+                raise ForbiddenError("Only an administrator can change a dealer's employees.",
+                                     code="employees_admin_only") from exc
             raise ForbiddenError() from exc
         raise
     added = [str(x) for x in row.added or []]

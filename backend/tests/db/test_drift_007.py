@@ -97,6 +97,13 @@ def _statements() -> dict[str, str]:
                 assert body.count(old) == 1, (name, old[:40])
                 body = body.replace(old, new)
             out[name] = body
+    # 107 (FS-110) widens the pasted partners guard with the looked-after branch,
+    # swapping the whole guard in place
+    m107 = _load("107_dealer_employee_reach")
+    if m107 is not None:
+        name = "channel_partner_user_counts"
+        assert out[name].count(m107.OLD_GUARD["partners"]) == 1, "107's anchor moved"
+        out[name] = out[name].replace(m107.OLD_GUARD["partners"], m107.NEW_GUARD["partners"])
     return out
 
 

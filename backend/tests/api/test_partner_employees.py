@@ -51,7 +51,7 @@ async def _events(sessions: Sessions, partner: str) -> list[dict]:
 
 async def test_the_list_is_set_replaced_and_cleared_with_its_history(
         client: httpx.AsyncClient, shop: Shop, sessions: Sessions) -> None:
-    dm = await endpoints._as(client, shop, "district_manager")
+    dm = await endpoints._as(client, shop, "admin_sales")   # FS-110 (60.5): only admin names them
     fo, acc = shop.ids["field_officer"], shop.ids["account_manager"]
     r = await _patch(client, dm, shop.partner, {"employee_ids": [fo, acc, fo]})
     assert r.status_code == 200, r.text
@@ -80,7 +80,7 @@ async def test_the_list_is_set_replaced_and_cleared_with_its_history(
 
 
 async def test_the_refusals(client: httpx.AsyncClient, shop: Shop, sessions: Sessions) -> None:
-    dm = await endpoints._as(client, shop, "district_manager")
+    dm = await endpoints._as(client, shop, "admin_sales")   # FS-110 (60.5): only admin names them
     r = await _patch(client, dm, shop.partner, {"employee_ids": [shop.ids["dealer"]]})
     assert r.status_code == 422 and "employee_ids" in r.json()["error"]["fields"], r.text
     r = await _patch(client, dm, shop.partner,
@@ -106,7 +106,7 @@ async def test_the_refusals(client: httpx.AsyncClient, shop: Shop, sessions: Ses
 async def test_a_leaver_on_the_list_does_not_block_the_save(
         client: httpx.AsyncClient, shop: Shop, sessions: Sessions) -> None:
     """B3, EC-4."""
-    dm = await endpoints._as(client, shop, "district_manager")
+    dm = await endpoints._as(client, shop, "admin_sales")   # FS-110 (60.5): only admin names them
     fo, qc = shop.ids["field_officer"], shop.ids["qc_manager"]
     assert (await _patch(client, dm, shop.partner, {"employee_ids": [fo]})).status_code == 200
     s = sessions()
@@ -126,7 +126,7 @@ async def test_a_leaver_on_the_list_does_not_block_the_save(
 
 
 async def test_my_dealers_and_the_filters(client: httpx.AsyncClient, shop: Shop) -> None:
-    dm = await endpoints._as(client, shop, "district_manager")
+    dm = await endpoints._as(client, shop, "admin_sales")   # FS-110 (60.5): only admin names them
     fo_id = shop.ids["field_officer"]
     assert (await _patch(client, dm, shop.partner, {"employee_ids": [fo_id]})).status_code == 200
     fo = await endpoints._as(client, shop, "field_officer")
@@ -159,3 +159,27 @@ async def test_my_dealers_and_the_filters(client: httpx.AsyncClient, shop: Shop)
     at = next(i for i, row in enumerate(rows) if "Employees" in row)
     col = list(rows[at]).index("Employees")
     assert rows[at + 1][col] == "Field Officer"
+
+
+async def test_only_admin_changes_the_list_and_a_named_employee_edits_contact_only(
+        client: httpx.AsyncClient, shop: Shop) -> None:
+    """FS-110 (60.5, EC-13, EC-14): a district manager may save the list unchanged but
+    not change it; the named field officer edits the contact fields and nothing else."""
+    admin = await endpoints._as(client, shop, "admin_sales")
+    fo_id = shop.ids["field_officer"]
+    assert (await _patch(client, admin, shop.partner, {"employee_ids": [fo_id]})).status_code == 200
+    dm = await endpoints._as(client, shop, "district_manager")
+    r = await _patch(client, dm, shop.partner, {"employee_ids": [fo_id], "address": "Market Yard"})
+    assert r.status_code == 200, r.text
+    r = await _patch(client, dm, shop.partner,
+                     {"employee_ids": [fo_id, shop.ids["district_manager"]]})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "employees_admin_only", r.text
+
+    fo = await endpoints._as(client, shop, "field_officer")
+    r = await _patch(client, fo, shop.partner, {"mobile": "9812345670", "address": "Gondal Road",
+                                                "employee_ids": [fo_id]})
+    assert r.status_code == 200, r.text
+    body = r.json()["data"]
+    assert body["address"] == "Gondal Road" and body["you_look_after"] is True
+    r = await _patch(client, fo, shop.partner, {"credit_limit": "500000"})
+    assert r.status_code == 403, r.text

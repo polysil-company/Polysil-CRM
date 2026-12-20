@@ -163,7 +163,14 @@ class Partner(BaseModel):
     employees: list[PartnerEmployee] = Field(
         default_factory=list,
         description="FS-109 (BE-040): the staff who look after this partner now, by name. The "
-                    "whole list: send it back whole as employee_ids. Grants nothing yet.")
+                    "whole list: send it back whole as employee_ids. Since FS-110 they reach "
+                    "the partner and its leads, quotations and orders from any area, and only "
+                    "they (or admin) quote and order for it.")
+    you_look_after: bool = Field(
+        default=False,
+        description="FS-110: true when the caller is one of the active `employees`. They may "
+                    "edit the contact name, mobile, email and address even without partner "
+                    "edit permission.")
     created_at: str
 
 

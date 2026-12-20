@@ -315,3 +315,24 @@ async def test_a_dealer_login_orders_only_its_own_purchase() -> None:
         await order_service._from_partner_buys(None, distributor, body, [row],  # type: ignore[arg-type]
                                                [str(row.id)], None)
     assert refused.value.code == "buyer_not_you"
+
+
+async def test_once_a_dealer_has_named_staff_only_they_quote_for_it(
+        client: httpx.AsyncClient, shop: Shop) -> None:
+    """FS-110 Part B (60.6; code review F-1, F-8): the trigger's refusal is a 403
+    not_dealer_employee over the API, and a named employee goes through."""
+    admin = await endpoints._as(client, shop, "admin_sales")
+    fo = await endpoints._as(client, shop, "field_officer")
+    draft = await _made(client, fo, _body(shop))      # before anyone is named
+    r = await client.patch(f"{V1}/partners/{shop.partner}", headers={**admin, **_key()},
+                           json={"employee_ids": [shop.ids["district_manager"]]})
+    assert r.status_code == 200, r.text
+
+    r = await _new(client, fo, _body(shop))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "not_dealer_employee", r.text
+    r = await _post(client, fo, f"{draft['id']}/send", {"channel": "none"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "not_dealer_employee", r.text
+
+    dm = await endpoints._as(client, shop, "district_manager")
+    r = await _new(client, dm, _body(shop))
+    assert r.status_code == 201, r.text

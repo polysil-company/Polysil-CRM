@@ -237,3 +237,23 @@ async def test_ap_state_gst_joins_the_orders_subsidy(
     assert "farmer_payable_not_material_less_subsidy" not in order.get("warnings", []), order
     got = (await client.get(f"{Q}/{q['id']}", headers=fo)).json()["data"]["subsidy"]
     assert got["gst_paid_by_state"] == "1000.00", "code review F-4: the block shows it"
+
+
+async def test_a_ggrc_quotation_subsidy_takes_the_list_rate_on_the_quotations_date(
+        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest]) -> None:
+    """FS-110 Part A on the quotation (code review F-8): a typed rate is refused, the
+    calculation is dated the quotation's price date (EC-6)."""
+    fo = await _as(client, office, "field_officer")
+    q = await _quotation(client, office, fo)
+    dear = _calc(office)
+    dear["head_lines"][0]["rate"] = "3600"
+    r = await client.put(f"{Q}/{q['id']}/subsidy", headers={**fo, **_key()},
+                         json={"category_code": "small_farmer", "calculation": dear})
+    assert r.status_code == 422 and _code(r) == "rate_locked", r.text
+    assert "calculation.head_lines[0].rate" in r.json()["error"]["fields"]
+    r = await _put(client, fo, q["id"], office, as_of="2020-07-01")
+    assert r.status_code == 422 and "calculation.as_of" in r.json()["error"]["fields"], r.text
+    assert not fake_engine, "refused before the calculation"
+    r = await _put(client, fo, q["id"], office)
+    assert r.status_code == 200, r.text
+    assert fake_engine[-1].as_of is not None and fake_engine[-1].as_of.isoformat() == endpoints.AS_OF

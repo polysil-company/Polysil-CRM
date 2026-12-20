@@ -326,3 +326,71 @@ def test_the_parent_lookup_reads_the_parent_table_under_policy() -> None:
     s = _sql(parent_lookup(LEADS, "assigned_partner_id", P))
     assert s.startswith("SELECT channel_partner.id")
     assert f"channel_partner.id = '{P}'" in s
+
+
+# ── FS-110 D-11: the named-employee ("looked after") branch ──────────────────
+
+LOOKED = ("partners", "leads", "quotations", "sales_orders")
+
+
+def test_the_looked_after_branch_is_on_the_four_dealer_tables_only() -> None:
+    for module, spec in SPECS.items():
+        sql = "\n".join(policies_for(spec))
+        has = f"{spec.table}_sel_looked_after" in sql
+        assert has == (module in LOOKED), module
+        assert ("app_looked_after_partners" in sql) == (module in LOOKED), module
+
+
+def test_the_branch_is_unguarded_and_reaches_every_write() -> None:
+    """A reach, not a scope: no app_scope() guard, and the restrictive permission
+    policies are byte-for-byte what they were, so naming grants no permission."""
+    spec = SPECS["quotations"]
+    pols = {p.split(" ON ")[0].removeprefix("CREATE POLICY "): p for p in policies_for(spec)[1:]}
+    branch = "partner_id IN (SELECT app_looked_after_partners())"
+    sel = pols["quotation_sel_looked_after"]
+    assert branch in sel and "app_scope" not in sel
+    for name in ("quotation_ins", "quotation_upd"):
+        assert f"({branch})" in pols[name], name
+    assert "looked" not in pols["quotation_del"], "a named employee never deletes"
+    create = "(SELECT app_has_permission('quotations', 'create'))\n)"
+    assert pols["quotation_ins_perm"].endswith(create)
+    assert pols["quotation_upd_perm"].endswith(
+        "(SELECT app_has_permission('quotations', 'edit'))\n)")
+    assert "looked" not in pols["quotation_res_perm"]
+
+
+def test_the_guard_carries_the_branch_so_pasted_definers_widen_too() -> None:
+    for module in LOOKED:
+        spec = SPECS[module]
+        assert f"({spec.looked_after} IN (SELECT app_looked_after_partners()))" in guard_sql(spec)
+    assert "app_looked_after_partners" not in guard_sql(SPECS["users"])
+
+
+def test_drop_covers_the_looked_after_policy() -> None:
+    drops = drop_policies_for(SPECS["leads"])
+    assert "DROP POLICY IF EXISTS lead_sel_looked_after ON lead" in drops
+
+
+def test_the_predicate_ors_the_branch_for_a_caller_with_reach() -> None:
+    q = sa.table("quotation", sa.column("owner_user_id"), sa.column("owner_org_unit_id"),
+                 sa.column("territory_id"), sa.column("partner_id"), sa.column("deleted_at"))
+    caller = Caller(U, ORG, None, scopes={"quotations": "own"})
+    own = _sql(scope_predicate(SPECS["quotations"], caller, q))
+    assert (f"quotation.owner_user_id = '{U}' OR quotation.partner_id IN "
+            "(SELECT app_looked_after_partners()") in own
+    none = _sql(scope_predicate(SPECS["quotations"], Caller(U, ORG, None), q))
+    assert "app_looked_after_partners" not in none and none.startswith("false")
+
+
+def test_the_dealer_row_itself_is_read_only_to_a_named_employee() -> None:
+    """EC-13: price tier, credit and territory stay with partners.edit in scope."""
+    pols = {p.split(" ON ")[0].removeprefix("CREATE POLICY "): p
+            for p in policies_for(SPECS["partners"])[1:]}
+    assert "app_looked_after_partners" in pols["channel_partner_sel_looked_after"]
+    for name in ("channel_partner_ins", "channel_partner_upd", "channel_partner_del"):
+        assert "app_looked_after_partners" not in pols[name], name
+    cp = sa.table("channel_partner", sa.column("id"), sa.column("territory_id"),
+                  sa.column("parent_id"), sa.column("deleted_at"))
+    caller = Caller(U, ORG, None, scopes={"partners": "org_subtree"})
+    assert "app_looked_after_partners" in _sql(scope_predicate(SPECS["partners"], caller, cp))
+    assert "app_looked_after_partners" not in _sql(write_predicate(SPECS["partners"], caller, cp))

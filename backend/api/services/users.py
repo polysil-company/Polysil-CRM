@@ -31,7 +31,7 @@ from api.authz.predicate import Caller, scope_predicate
 from api.config import get_settings
 from api.domain import identity
 from api.domain import leads as domain_leads
-from api.errors import ForbiddenError, NotFoundError, ValidationFailed
+from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas.leads import OrgUnitRef, PageMeta, TerritoryRef, UserRef
 from api.schemas.users import (
     HandoverRequest,
@@ -979,9 +979,14 @@ async def handover(db: AsyncSession, caller: Caller, user_id: str,
     locked first, in id order (rule 20)."""
     user_id = user_id.lower()
     _refuse_principal(user_id)
-    _refuse_principal(body.to_user_id, "to_user_id")
-    if body.to_user_id.lower() == user_id:
-        raise ValidationFailed(fields={"to_user_id": "choose a different person"})
+    keep = body.dealer_leads == "keep_with_dealer"   # FS-110 Part C
+    to_user = body.to_user_id.lower() if body.to_user_id else None
+    if to_user is None and not keep:
+        raise ValidationFailed(fields={"to_user_id": "required"})
+    if to_user is not None:
+        _refuse_principal(to_user, "to_user_id")
+        if to_user == user_id:
+            raise ValidationFailed(fields={"to_user_id": "choose a different person"})
     if body.deactivate and user_id == caller.user_id:
         raise ValidationFailed(fields={"id": _SELF_LABELS["is_active"]})
 
@@ -998,40 +1003,73 @@ async def handover(db: AsyncSession, caller: Caller, user_id: str,
         # 422 below rolls the revoke back
         revoked = await _revoke(db, user_id)
 
+    # with no one to hand to, only the leaver is locked (plan review R6)
+    people = [user_id] if to_user is None else [user_id, to_user]
     rows = (await db.execute(text(
         "SELECT id, user_type::text AS user_type, is_active, deleted_at FROM app_user "
-        "WHERE id IN (CAST(:a AS uuid), CAST(:b AS uuid)) ORDER BY id FOR UPDATE"),
-        {"a": user_id, "b": body.to_user_id})).all()
+        "WHERE id = ANY(CAST(:ids AS uuid[])) ORDER BY id FOR UPDATE"), {"ids": people})).all()
     by_id = {str(r.id): r for r in rows}
     leaver = by_id.get(user_id)
-    if leaver is None or leaver.deleted_at is not None or body.to_user_id not in by_id:
+    if leaver is None or leaver.deleted_at is not None or (to_user and to_user not in by_id):
         raise NotFoundError("No such person.")
-    ok: bool = (await db.execute(text("SELECT authz_user_assignable('leads', CAST(:u AS uuid))"),
-                           {"u": body.to_user_id})).scalar_one()
-    if not ok:
-        raise ValidationFailed(fields={"to_user_id": "not assignable by you"})
+    if to_user is not None:
+        ok: bool = (await db.execute(
+            text("SELECT authz_user_assignable('leads', CAST(:u AS uuid))"),
+            {"u": to_user})).scalar_one()
+        if not ok:
+            raise ValidationFailed(fields={"to_user_id": "not assignable by you"})
+    closed = sorted(domain_leads.TERMINAL)
+    if to_user is None:
+        # EC-15: judged over every open lead and task, not this batch
+        need = (await db.execute(text(
+            "SELECT (SELECT count(*) FROM lead WHERE owner_user_id = CAST(:u AS uuid) "
+            "AND deleted_at IS NULL AND NOT (stage::text = ANY(CAST(:closed AS text[]))) "
+            "AND (assigned_partner_id IS NULL OR NOT partner_works_leads(assigned_partner_id))) "
+            "+ user_open_tasks(CAST(:u AS uuid))"),
+            {"u": user_id, "closed": closed})).scalar_one()
+        if need:
+            raise ValidationFailed(
+                "Some open leads have no working dealer, or open tasks remain: choose a person.",
+                fields={"to_user_id": "required"})
 
-    lead_ids = [str(r.id) for r in (await db.execute(text(
-        "SELECT id FROM lead WHERE owner_user_id = CAST(:u AS uuid) AND deleted_at IS NULL "
-        "AND NOT (stage::text = ANY(CAST(:closed AS text[]))) ORDER BY id FOR UPDATE LIMIT :n"),
-        {"u": user_id, "closed": sorted(domain_leads.TERMINAL), "n": HANDOVER_BATCH})).all()]
+    batch = (await db.execute(text(
+        "SELECT id, assigned_partner_id FROM lead WHERE owner_user_id = CAST(:u AS uuid) "
+        "AND deleted_at IS NULL AND NOT (stage::text = ANY(CAST(:closed AS text[]))) "
+        "ORDER BY id FOR UPDATE LIMIT :n"),
+        {"u": user_id, "closed": closed, "n": HANDOVER_BATCH})).all()
+    lead_ids = [str(r.id) for r in batch]
     actor_name = await leads_service._actor_name(db) if lead_ids else ""
-    for lid in lead_ids:
+    kept = unworked = 0
+    for r in batch:
+        lid = str(r.id)
+        stays = keep and r.assigned_partner_id is not None and bool((await db.execute(text(
+            "SELECT partner_works_leads(CAST(:p AS uuid))"), {"p": str(r.assigned_partner_id)})
+            ).scalar_one())
+        if not stays and to_user is None:
+            # the dealer closed between the count and this row
+            raise ConflictError("A lead's dealer closed meanwhile; choose a person.",
+                                code="dealer_closed")
+        owner = None if stays else to_user
         await db.execute(text(
             "UPDATE lead SET owner_user_id = CAST(:to AS uuid), updated_by = CAST(:me AS uuid) "
-            "WHERE id = CAST(:id AS uuid)"),
-            {"to": body.to_user_id, "me": caller.user_id, "id": lid})
+            "WHERE id = CAST(:id AS uuid)"), {"to": owner, "me": caller.user_id, "id": lid})
         await leads_service._emit(db, lead_id=lid, kind="lead.assigned", actor_id=caller.user_id,
-                                  actor_name=actor_name, owner_user_id=body.to_user_id,
-                                  previous_owner_user_id=user_id, handover=True)
+                                  actor_name=actor_name, owner_user_id=owner,
+                                  previous_owner_user_id=user_id, handover=True,
+                                  kept_with_dealer=stays)
         await leads_service._rescore(db, lid)
+        if stays:
+            kept += 1
+            unworked += int(bool((await db.execute(text(
+                "SELECT partner_unworked(CAST(:p AS uuid))"),
+                {"p": str(r.assigned_partner_id)})).scalar_one()))
 
     # FS-014 rule 9b: every open task goes with this call, one task.reassigned each
     tasks_moved = 0
-    if leaver.user_type == "staff":
+    if leaver.user_type == "staff" and to_user is not None:
         tasks_moved = (await db.execute(text(
             "SELECT user_tasks_handover(CAST(:f AS uuid), CAST(:t AS uuid))"),
-            {"f": user_id, "t": body.to_user_id})).scalar_one()
+            {"f": user_id, "t": to_user})).scalar_one()
 
     remaining = (await _open_leads(db, [user_id])).get(user_id, 0)
     deactivated = False
@@ -1044,14 +1082,15 @@ async def handover(db: AsyncSession, caller: Caller, user_id: str,
                 "UPDATE app_user SET is_active = false, updated_by = CAST(:me AS uuid) "
                 "WHERE id = CAST(:id AS uuid)"), {"me": caller.user_id, "id": user_id})
             await _emit(db, user_id=user_id, kind="user.deactivated", actor_id=caller.user_id,
-                        sessions_revoked=revoked, handover_to=body.to_user_id)
+                        sessions_revoked=revoked, handover_to=to_user)
             await _force_admin_floor(db)
         deactivated = True
     await _emit(db, user_id=user_id, kind="user.handover", actor_id=caller.user_id,
-                to_user_id=body.to_user_id, leads_moved=len(lead_ids), remaining=remaining,
-                tasks_moved=tasks_moved)
+                to_user_id=to_user, leads_moved=len(lead_ids), remaining=remaining,
+                tasks_moved=tasks_moved, kept_with_dealer=kept)
     return HandoverResult(leads_moved=len(lead_ids), remaining=remaining,
-                          tasks_moved=tasks_moved, deactivated=deactivated)
+                          tasks_moved=tasks_moved, kept_with_dealer=kept,
+                          kept_with_dealer_unworked=unworked, deactivated=deactivated)
 
 
 async def delete_user(db: AsyncSession, caller: Caller, user_id: str) -> None:

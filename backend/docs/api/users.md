@@ -374,7 +374,8 @@ refused while anything remains. Zero leads to move is still a 200.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `to_user_id` | string | yes | An active staff member whose role can work leads, from GET /leads/assignees. Not the leaver. |
+| `to_user_id` | string \| null |  | An active staff member whose role can work leads, from GET /leads/assignees. Not the leaver. Optional only with `keep_with_dealer`, when every open lead has a working dealer and the leaver has no open task (`422 fields.to_user_id` otherwise). |
+| `dealer_leads` | `to_user` \| `keep_with_dealer` |  | FS-110 (60.8 to 60.11): `keep_with_dealer` leaves each open lead that has an active dealer with that dealer for good, its staff owner cleared; the rest go to `to_user_id`. Nothing happens unless a manager asks. Default `to_user`. |
 | `deactivate` | boolean |  | Also deactivate the leaver once nothing remains. Refused while `remaining` is above zero, and never for your own row. Default `False`. |
 
 **Responses**
@@ -553,7 +554,8 @@ failed attempts stay on record. A partner user has nothing to unlock
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `to_user_id` | string | yes | An active staff member whose role can work leads, from GET /leads/assignees. Not the leaver. |
+| `to_user_id` | string \| null |  | An active staff member whose role can work leads, from GET /leads/assignees. Not the leaver. Optional only with `keep_with_dealer`, when every open lead has a working dealer and the leaver has no open task (`422 fields.to_user_id` otherwise). |
+| `dealer_leads` | `to_user` \| `keep_with_dealer` |  | FS-110 (60.8 to 60.11): `keep_with_dealer` leaves each open lead that has an active dealer with that dealer for good, its staff owner cleared; the rest go to `to_user_id`. Nothing happens unless a manager asks. Default `to_user`. |
 | `deactivate` | boolean |  | Also deactivate the leaver once nothing remains. Refused while `remaining` is above zero, and never for your own row. Default `False`. |
 
 **`HandoverResult`**
@@ -563,6 +565,8 @@ failed attempts stay on record. A partner user has nothing to unlock
 | `leads_moved` | integer | yes | Open leads moved by this call, at most 500. |
 | `remaining` | integer | yes | Open leads the leaver still owns. Repeat the call with a new Idempotency-Key until it is 0. |
 | `tasks_moved` | integer |  | Open tasks moved. All of them go on every call. Default `0`. |
+| `kept_with_dealer` | integer |  | FS-110: open leads this call left with their dealer, owner cleared. Default `0`. |
+| `kept_with_dealer_unworked` | integer |  | Of those, leads whose dealer has no active login and no active named employee: nobody will pick them up until someone is assigned. Default `0`. |
 | `deactivated` | boolean | yes |  |
 
 **`OrgChart`**

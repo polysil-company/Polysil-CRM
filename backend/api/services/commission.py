@@ -24,6 +24,9 @@ _ERRORS: dict[str, tuple[int, str]] = {
     "COMNC": (409, "not_closed"), "COMNP": (422, "no_partner"), "COMNR": (422, "no_rate"),
     "COMEX": (409, "commission_exists"), "COMSC": (409, "status_changed"),
     "COMVL": (422, "validation_error"), "APRRM": (422, "remark_required"),
+    # FS-110
+    "COMPC": (422, "commission_pct_missing"), "COMPX": (409, "commission_pct_changed"),
+    "COMNY": (422, "not_yet_payable"),
 }
 
 
@@ -69,9 +72,10 @@ async def preview(db: AsyncSession, app_id: str) -> sch.Preview:
     return sch.Preview(partner=sch.CommissionRef(id=d["partner_id"], name=name),
                        cost_excl_gst=_m(d["cost_excl_gst"]) or "0.00", a_plus_b=_m(d.get("a_plus_b")),
                        installation=_m(d["installation"]) or "0.00",
+                       transportation=_m(d.get("transportation")) or "0.00",
                        commission_pct=_p(d["commission_pct"]) if d.get("commission_pct") is not None else None,
                        tod_pct=_p(d["tod_pct"]) if d.get("tod_pct") is not None else None,
-                       rate_id=d.get("rate_id"))
+                       rate_id=d.get("rate_id"), payable_from=str(d["payable_from"]))
 
 
 _SELECT = """
@@ -91,14 +95,17 @@ def _out(r: Any) -> sch.Commission:
         partner=sch.CommissionRef(id=str(r.partner_id), name=r.partner_name), status=r.status,
         cost_excl_gst=_m(r.cost_excl_gst) or "0.00", a_plus_b=_m(r.a_plus_b),
         gi_fitting=_m(r.gi_fitting) or "0.00", pvc_hdpe_fitting=_m(r.pvc_hdpe_fitting) or "0.00",
-        installation=_m(r.installation) or "0.00", commission_base=_m(r.commission_base) or "0.00",
-        commission_pct=_p(r.commission_pct), commission_amount=_m(r.commission_amount) or "0.00",
+        installation=_m(r.installation) or "0.00", transportation=_m(r.transportation) or "0.00",
+        commission_base=_m(r.commission_base) or "0.00",
+        commission_pct=_p(r.commission_pct), commission_pct_source=r.commission_pct_source,
+        commission_amount=_m(r.commission_amount) or "0.00",
         tod_base=_m(r.tod_base) or "0.00", tod_pct=_p(r.tod_pct), tod_amount=_m(r.tod_amount) or "0.00",
         total=_m(r.total) or "0.00", remark=r.remark,
         recorded_by=sch.CommissionRef(id=str(r.recorded_by), name=r.recorder_name), recorded_at=r.recorded_at.isoformat(),
         decided_by=sch.CommissionRef(id=str(r.decided_by), name=r.decider_name) if r.decided_by else None,
         decided_at=r.decided_at.isoformat() if r.decided_at else None, decision_remark=r.decision_remark,
-        paid_on=r.paid_on.isoformat() if r.paid_on else None, payment_reference=r.payment_reference)
+        paid_on=r.paid_on.isoformat() if r.paid_on else None, payment_reference=r.payment_reference,
+        payable_from=r.payable_from.isoformat() if r.payable_from else None)
 
 
 async def get(db: AsyncSession, commission_id: str) -> sch.Commission:
@@ -120,8 +127,9 @@ async def record(db: AsyncSession, app_id: str, body: sch.CommissionIn) -> sch.C
     installation = body.installation
     if installation is None:
         installation = Decimal((await preview(db, app_id)).installation)
-    cid = await _call(db, "SELECT commission_record(CAST(:a AS uuid), :gi, :pvc, :inst, :tod, :r)",
+    cid = await _call(db, "SELECT commission_record(CAST(:a AS uuid), :gi, :pvc, :inst, :tr, :pct, :tod, :r)",
                       {"a": app_id, "gi": body.gi_fitting, "pvc": body.pvc_hdpe_fitting, "inst": installation,
+                       "tr": body.transportation, "pct": body.commission_pct,
                        "tod": body.tod_base, "r": body.remark})
     return await get(db, str(cid))
 
@@ -136,10 +144,14 @@ async def decide(db: AsyncSession, commission_id: str, action: str, remark: str 
 
 async def list_commissions(db: AsyncSession, *, status: str | None = None, partner_id: str | None = None,
                            paid_from: str | None = None, paid_to: str | None = None,
+                           due: bool | None = None,
                            cursor: str | None = None, limit: int = 50) -> sch.CommissionPage:
     limit = max(1, min(limit, _LIMIT))
     where = ["true"]
     params: dict[str, Any] = {"lim": limit + 1}
+    if due:
+        # FS-110: approved, its month passed, not yet paid
+        where.append("c.status = 'approved' AND c.payable_from <= (now() AT TIME ZONE 'Asia/Kolkata')::date")
     if status:
         where.append("c.status = ANY(CAST(:st AS text[]))")
         params["st"] = [s.strip() for s in status.split(",") if s.strip()]
@@ -166,6 +178,18 @@ async def list_commissions(db: AsyncSession, *, status: str | None = None, partn
         rows = rows[:limit]
         next_cursor = _encode_cursor(rows[-1].recorded_at, str(rows[-1].id))
     return sch.CommissionPage(data=[_out(r) for r in rows], meta=PageMeta(limit=limit, next_cursor=next_cursor))
+
+
+async def mine(db: AsyncSession) -> list[sch.MyCommission]:
+    """FS-110 (60.20, D-13): the calling dealer's own, through the definer."""
+    rows = (await db.execute(text("SELECT * FROM partner_commission_list()"))).all()
+    return [sch.MyCommission(
+        id=str(r.id), application_no=r.application_no, farmer_name=r.farmer_name, status=r.status,
+        commission_base=_m(r.commission_base) or "0.00", commission_pct=_p(r.commission_pct),
+        commission_amount=_m(r.commission_amount) or "0.00", tod_amount=_m(r.tod_amount) or "0.00",
+        total=_m(r.total) or "0.00", payable_from=r.payable_from.isoformat() if r.payable_from else None,
+        paid_on=r.paid_on.isoformat() if r.paid_on else None, recorded_at=r.recorded_at.isoformat())
+        for r in rows]
 
 
 async def list_rates(db: AsyncSession, scheme: str) -> list[sch.Rate]:
