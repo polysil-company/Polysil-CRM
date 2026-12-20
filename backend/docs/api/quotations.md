@@ -46,6 +46,7 @@ the header without lines. An empty list means nothing in your scope.
 | `to` | query | string \| null |  | ISO date, inclusive. |
 | `current_only` | query | boolean |  | Hide superseded versions. On by default; switch it off to see every version of every number. |
 | `orderable` | query | boolean |  | FS-070: only quotations still free to order: accepted, current, and on no live order. Combine with `partner_id` or `lead_id`. It narrows, it does not promise: an order you cannot see may hold one, and `POST /orders` then answers 409 `quotation_on_order`. |
+| `buyer` | query | `farmer` \| `partner` \| null |  | FS-109: farmer, quotations on a lead; partner, a dealer or distributor buying stock (no lead). |
 | `limit` | query | integer |  |  |
 | `cursor` | query | string \| null |  | From a previous page's next_cursor. |
 | `include_total` | query | boolean |  | Also count how many match, for a "1 to 25 of 137" caption. Off by default; the count stops at 1,000 and sets `meta.total_capped`. |
@@ -96,15 +97,15 @@ that blocks them.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `lead_id` | string | yes |  |
-| `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` \| null |  | Defaults to the lead's inquiry type. commercial, industrial and export are priced today; the others are refused with sales_type_unsupported naming the question that blocks them. An export is taxed by the export_tax_treatment setting and needs export_country. |
-| `partner_id` | string \| null |  | OMIT the field for the lead's assigned partner. Send null for a direct sale at the farmer tier. Decides the price tier and who sees the row. |
-| `place_of_supply_territory_id` | string \| null |  | Where the goods are delivered. Defaults to the lead's territory. |
+| `lead_id` | string \| null |  | The farmer's lead. Omit for a dealer buying stock (FS-109): then partner_id is required, and the quotation has no lead. |
+| `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` \| null |  | Defaults to the lead's inquiry type; without a lead, commercial, and only commercial or industrial (else 422 sales_type_needs_lead). commercial, industrial and export are priced today; the others are refused with sales_type_unsupported naming the question that blocks them. An export is taxed by the export_tax_treatment setting and needs export_country. |
+| `partner_id` | string \| null |  | On a lead: OMIT the field for the lead's assigned partner, send null for a direct sale at the farmer tier. Without a lead: the buyer, required, a partner you can read (else 422 partner_not_readable); fixed afterwards. Decides the price tier and who sees the row. |
+| `place_of_supply_territory_id` | string \| null |  | Where the goods are delivered. Defaults to the lead's territory, or without a lead to the partner's. |
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
-| `party` | Party \| null |  | Defaults from the lead. |
+| `party` | Party \| null |  | Defaults from the lead, or without a lead from the partner. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |
 | `freight` | FreightIn \| null |  | FS-069: one freight or transport charge, before tax. Commercial and industrial only, and only with at least one line. |
@@ -151,6 +152,7 @@ narrow the filters. An empty list gives a file with the header row only.
 | `to` | query | string \| null |  | ISO date, inclusive. |
 | `current_only` | query | boolean |  | Hide superseded versions. On by default; switch it off to see every version of every number. |
 | `orderable` | query | boolean |  | FS-070: only quotations still free to order: accepted, current, and on no live order. Combine with `partner_id` or `lead_id`. It narrows, it does not promise: an order you cannot see may hold one, and `POST /orders` then answers 409 `quotation_on_order`. |
+| `buyer` | query | `farmer` \| `partner` \| null |  | FS-109: farmer, quotations on a lead; partner, a dealer or distributor buying stock (no lead). |
 
 **Responses**
 
@@ -868,7 +870,8 @@ Every version of the number, oldest first. Any version's id works.
 | `status` | `draft` \| `sent` \| `viewed` \| `accepted` \| `rejected` \| `negotiation` \| `expired` | yes |  |
 | `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` | yes |  |
 | `source` | `internal` \| `external` | yes |  |
-| `lead` | LeadRef \| null | yes | Null when the lead is deleted or outside your lead scope. |
+| `lead` | LeadRef \| null | yes | Null when the lead is deleted or outside your lead scope, and on a dealer's own purchase (buyer partner), which has none. |
+| `buyer` | `farmer` \| `partner` | yes | FS-109: farmer for a lead's quotation, partner for a dealer or distributor buying stock (no lead). |
 | `party` | Party | yes |  |
 | `partner` | api__schemas__leads__PartnerRef \| null | yes |  |
 | `owner` | UserRef \| null | yes | The lead's owner; null while unassigned. |
@@ -917,15 +920,15 @@ Every version of the number, oldest first. Any version's id works.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `lead_id` | string | yes |  |
-| `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` \| null |  | Defaults to the lead's inquiry type. commercial, industrial and export are priced today; the others are refused with sales_type_unsupported naming the question that blocks them. An export is taxed by the export_tax_treatment setting and needs export_country. |
-| `partner_id` | string \| null |  | OMIT the field for the lead's assigned partner. Send null for a direct sale at the farmer tier. Decides the price tier and who sees the row. |
-| `place_of_supply_territory_id` | string \| null |  | Where the goods are delivered. Defaults to the lead's territory. |
+| `lead_id` | string \| null |  | The farmer's lead. Omit for a dealer buying stock (FS-109): then partner_id is required, and the quotation has no lead. |
+| `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` \| null |  | Defaults to the lead's inquiry type; without a lead, commercial, and only commercial or industrial (else 422 sales_type_needs_lead). commercial, industrial and export are priced today; the others are refused with sales_type_unsupported naming the question that blocks them. An export is taxed by the export_tax_treatment setting and needs export_country. |
+| `partner_id` | string \| null |  | On a lead: OMIT the field for the lead's assigned partner, send null for a direct sale at the farmer tier. Without a lead: the buyer, required, a partner you can read (else 422 partner_not_readable); fixed afterwards. Decides the price tier and who sees the row. |
+| `place_of_supply_territory_id` | string \| null |  | Where the goods are delivered. Defaults to the lead's territory, or without a lead to the partner's. |
 | `seller_gstin_id` | string \| null |  | Which of our registrations supplies. Defaults to the one in force. |
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
-| `party` | Party \| null |  | Defaults from the lead. |
+| `party` | Party \| null |  | Defaults from the lead, or without a lead from the partner. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |
 | `freight` | FreightIn \| null |  | FS-069: one freight or transport charge, before tax. Commercial and industrial only, and only with at least one line. |
@@ -1039,6 +1042,7 @@ Every version of the number, oldest first. Any version's id works.
 | `status` | `draft` \| `sent` \| `viewed` \| `accepted` \| `rejected` \| `negotiation` \| `expired` | yes |  |
 | `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` | yes |  |
 | `lead` | LeadRef \| null | yes |  |
+| `buyer` | `farmer` \| `partner` | yes | farmer or partner, as on the quotation (FS-109). |
 | `party_name` | string | yes |  |
 | `party_mobile` | string | yes |  |
 | `partner` | api__schemas__leads__PartnerRef \| null | yes |  |

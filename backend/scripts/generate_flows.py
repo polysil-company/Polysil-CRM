@@ -3006,6 +3006,24 @@ def f_boq_templates() -> None:
          ("n2", "ROWS ARE SKIPPED, NEVER MOVED\n\nA product no longer sold, ineligible or now in the\nother block is left out with row_skipped.", RED),
          ("n3", "Ours: whole-unit rounding, fixed field rows per\ncrop, rate source, per-Ha head rows (GAP-667 to\n670, questions 58.1 to 58.4).", YELLOW)])
 
+
+def f_dealer_quotations_employees() -> None:
+    _columns(
+        "78-dealer-quotations-and-employees", "A dealer as the buyer, and its employees",
+        "A quotation with no lead for a dealer buying stock; the staff who look after a dealer.",
+        "BUILT. FS-109 (BE-039, BE-040): migration 106. The employee link grants nothing yet.",
+        [("s1", "staff: POST /quotations with partner_id, no lead_id;\nparty, place of supply, territory from the dealer", BLUE),
+         ("s2", "priced at the dealer tier; discount approval\nas for a lead's quotation", BLUE),
+         ("s3", "send: numbered from the dealer's state;\naccept, negotiation, revise: no lead moves", VIOLET),
+         ("s4", "POST /orders from it: lead null, the dealer buys;\na mix with farmer quotations is refused", GREEN),
+         ("s5", "partner form: employee_ids, the whole set;\nGET /partners?employee_id=, lookups ?mine=true", BLUE)],
+        [("d1", "_lock_head: the quotation row is the first lock\nwhen there is no lead", GREY),
+         ("d2", "partner_employees_set(): staff only, locks the\npartner, ends removed links, never deletes", GREEN),
+         ("d3", "partner_employee_list(): names for partners the\ncaller can see; people_names is not widened", GREEN)],
+        [("n1", "NEVER str() A NULL LEAD\n\nstr(None) is 'None'; the uuid cast is a 500.\nUse _lock_head and _stage_lead_of.", RED),
+         ("n2", "A CLOSED DEALER STOPS THE QUOTATION\n\nsend, accept, revise and order ask\nquotation_buyer_open(): the caller may not see the dealer.", RED),
+         ("n3", "Ours: readable dealers only, commercial or\nindustrial, buyer fixed, link grants nothing\n(GAP-671 to 683, questions 59.1 to 59.9).", YELLOW)])
+
 if __name__ == "__main__":
     print("generating flows:")
     f_system(); f_request(); f_permissions(); f_lead()
@@ -3023,4 +3041,5 @@ if __name__ == "__main__":
     f_partner_recruitment(); f_report_exports(); f_email_notices(); f_forecast_insights()
     f_district_offices(); f_website(); f_price_list_choice()
     f_partner_confirmed_win(); f_visits_km(); f_boq_templates()
+    f_dealer_quotations_employees()
     print(f"\nwrote to {OUT}")

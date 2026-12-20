@@ -651,6 +651,10 @@ async def partners(
         description="order: the picker on an order or quotation (FS-084). Adds the "
         "distributors above a partner in your area, flagged supplies_your_area. Staff "
         "with sales_orders.create or quotations.create.")] = None,
+    mine: Annotated[bool, Query(
+        description="FS-109: only the partners you look after now (\"my dealers\"). Staff "
+                    "only; a dealer's own login gets 403. With for=order the supplier rows "
+                    "are left out.")] = False,
 ) -> Envelope[list[PartnerPick]]:
     """The partner picker. You see only the partners in your own scope: a dealer
     its subtree, a district manager the partners in its territories, an admin all
@@ -663,6 +667,8 @@ async def partners(
     have `supplies_your_area: true` and show display fields only. Needs
     `sales_orders.create` or `quotations.create`; a dealer's own login gets `403`.
     """
+    if mine and caller.partner_id is not None:
+        raise ForbiddenError()  # a dealer looks after no dealer (FS-109)
     if for_ == "order":
         if caller.partner_id is not None:
             raise ForbiddenError()  # a dealer orders as itself (FS-084 rule 4)
@@ -670,7 +676,8 @@ async def partners(
     else:
         await require("leads", "view")(db)
     return Envelope(data=await service.list_partners(db, q=q, limit=limit,
-                                                     for_order=for_ == "order"))
+                                                     for_order=for_ == "order",
+                                                     mine_of=caller.user_id if mine else None))
 
 
 # ── maintaining the lists (masters.edit) ─────────────────────────────────────

@@ -42,6 +42,7 @@ Status = Literal["draft", "sent", "viewed", "accepted", "rejected", "negotiation
 Decision = Literal["accepted", "rejected", "negotiation"]
 PdfState = Literal["pending", "ready", "failed"]
 Channel = Literal["whatsapp", "none"]
+Buyer = Literal["farmer", "partner"]
 
 _GSTIN_RE = r"^[0-9]{2}[A-Za-z]{5}[0-9]{4}[A-Za-z][0-9A-Za-z]{3}$"
 
@@ -123,25 +124,37 @@ _CHOSEN_IN = ("FS-098: price every line from this list alone; pick it from "
 
 
 class QuotationCreate(BaseModel):
-    """A draft on a lead. Everything but `lead_id` and `lines` defaults from the
-    lead: the party, the place of supply, the partner and the sales type."""
+    """A draft on a lead, or (FS-109) for a dealer or distributor buying stock.
+
+    On a lead, everything but `lead_id` and `lines` defaults from the lead: the party,
+    the place of supply, the partner and the sales type. Without `lead_id`,
+    `partner_id` names the buyer, and the party, the place of supply and the
+    territory default from that partner's record."""
 
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    lead_id: Annotated[str, Field(pattern=UUID_RE)]
+    lead_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="The farmer's lead. Omit for a dealer buying stock (FS-109): then "
+                    "partner_id is required, and the quotation has no lead.")]
     sales_type: Annotated[SalesType | None, Field(
         default=None,
-        description="Defaults to the lead's inquiry type. commercial, industrial and export "
+        description="Defaults to the lead's inquiry type; without a lead, commercial, and only "
+                    "commercial or industrial (else 422 sales_type_needs_lead). commercial, "
+                    "industrial and export "
                     "are priced today; the others are refused with sales_type_unsupported "
                     "naming the question that blocks them. An export is taxed by the "
                     "export_tax_treatment setting and needs export_country.")]
     partner_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE,
-        description="OMIT the field for the lead's assigned partner. Send null for a direct "
-                    "sale at the farmer tier. Decides the price tier and who sees the row.")]
+        description="On a lead: OMIT the field for the lead's assigned partner, send null for "
+                    "a direct sale at the farmer tier. Without a lead: the buyer, required, a "
+                    "partner you can read (else 422 partner_not_readable); fixed afterwards. "
+                    "Decides the price tier and who sees the row.")]
     place_of_supply_territory_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE,
-        description="Where the goods are delivered. Defaults to the lead's territory.")]
+        description="Where the goods are delivered. Defaults to the lead's territory, or "
+                    "without a lead to the partner's.")]
     seller_gstin_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE,
         description="Which of our registrations supplies. Defaults to the one in force.")]
@@ -155,7 +168,8 @@ class QuotationCreate(BaseModel):
     chosen_price_list_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE,
         description=_CHOSEN_IN + " Omit or null for the automatic resolution.")]
-    party: Party | None = Field(default=None, description="Defaults from the lead.")
+    party: Party | None = Field(default=None, description="Defaults from the lead, or "
+                                                          "without a lead from the partner.")
     terms: Annotated[str | None, Field(default=None, max_length=2000,
                                         description="Free text printed at the foot.")]
     lines: Annotated[list[QuotationLineIn], Field(
@@ -438,7 +452,10 @@ class Quotation(BaseModel):
     sales_type: SalesType
     source: Literal["internal", "external"]
     lead: LeadRef | None = Field(description="Null when the lead is deleted or outside your "
-                                             "lead scope.")
+                                             "lead scope, and on a dealer's own purchase "
+                                             "(buyer partner), which has none.")
+    buyer: Buyer = Field(description="FS-109: farmer for a lead's quotation, partner for a "
+                                     "dealer or distributor buying stock (no lead).")
     party: Party
     partner: PartnerRef | None
     owner: UserRef | None = Field(description="The lead's owner; null while unassigned.")
@@ -509,6 +526,7 @@ class QuotationSummary(BaseModel):
     status: Status
     sales_type: SalesType
     lead: LeadRef | None
+    buyer: Buyer = Field(description="farmer or partner, as on the quotation (FS-109).")
     party_name: str
     party_mobile: str
     partner: PartnerRef | None
