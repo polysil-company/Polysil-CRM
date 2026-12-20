@@ -73,6 +73,7 @@ import {
   freightInSchema,
   gstChoiceRefusal,
   lineInSchema,
+  notDealerEmployee,
   partnerClosedRefusal,
   priceLines,
   pricingRefusal,
@@ -758,6 +759,12 @@ function createDirect(
   if (body.lines.length === 0) {
     return validation({ lines: "at least one line" });
   }
+  // FS-110 · only a dealer's named staff (or an admin) order for it
+  const notNamed = notDealerEmployee(
+    [lead?.assigned_partner?.id, body.partner_id ?? null],
+    "sales_orders",
+  );
+  if (notNamed !== null) return notNamed;
   const changed = rateChanges(body.lines);
   if (Object.keys(changed).length > 0) {
     return errorResponse(409, "rate_changed", "Prices or tax changed since the preview.", changed);
@@ -1220,6 +1227,15 @@ export const orderHandlers = [
       const closedDealer = partnerClosedRefusal(item);
       if (closedDealer !== null) return closedDealer;
     }
+    // FS-110 · only a dealer's named staff (or an admin) order for it
+    const notNamed = notDealerEmployee(
+      found.flatMap((item) => [
+        mockDb.leads.find((lead) => lead.id === item.lead?.id)?.assigned_partner?.id,
+        item.partner?.id,
+      ]),
+      "sales_orders",
+    );
+    if (notNamed !== null) return notNamed;
     if (found.some((item) => (item.sales_type === "export") !== (body.order_type === "export"))) {
       return errorResponse(
         422,
@@ -1726,6 +1742,8 @@ export const orderHandlers = [
     if (isPartner || !(allowed(role, "sales_orders", "edit") || order.owner?.id === me)) {
       return errorResponse(403, "forbidden", "Not permitted to amend this order.");
     }
+    const notNamed = notDealerEmployee([order.partner?.id], "sales_orders");
+    if (notNamed !== null) return notNamed;
     if (order.order_type === "replacement") {
       return errorResponse(422, "order_type_fixed", "A replacement order follows its complaint.");
     }

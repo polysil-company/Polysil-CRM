@@ -40,8 +40,9 @@ export interface PartnerEmployeesFieldProps {
  * CHNL-012 · The staff who look after a partner (FS-109, BE-040), at most ten. Search the staff
  * directory to add someone; "Add me" adds the signed-in user, whom the directory leaves out.
  * Someone who has left stays on the list, marked, until they are taken off: the backend keeps
- * them, and refuses only a newly added person who isn't active staff. The link grants nothing
- * yet: it says who to call, and filters "My dealers".
+ * them, and refuses only a newly added person who isn't active staff. FS-110: only an administrator
+ * (partners edit, company-wide) changes the list; the people on it see the dealer from any area,
+ * and alone (with an administrator) quote and order for it.
  */
 export function PartnerEmployeesField({
   id,

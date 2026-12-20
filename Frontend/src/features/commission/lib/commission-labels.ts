@@ -1,5 +1,6 @@
 import type { BadgeVariant } from "@/components/ui/badge";
 import type {
+  CommissionPctSource,
   CommissionStatus,
   RatePartnerType,
   RateSystemType,
@@ -19,6 +20,13 @@ export const COMMISSION_STATUS_BADGE: Readonly<Record<CommissionStatus, BadgeVar
   returned: "danger",
   paid: "success",
   cancelled: "neutral",
+};
+
+/** FS-110 · Where the % came from, as the recorded commission says. */
+export const COMMISSION_PCT_SOURCE_LABELS: Readonly<Record<CommissionPctSource, string>> = {
+  lead: "From the lead",
+  recorded: "Typed when recording",
+  table: "From the rate table",
 };
 
 export const RATE_SYSTEM_LABELS: Readonly<Record<RateSystemType, string>> = {
@@ -58,6 +66,8 @@ export interface CommissionInputs {
   readonly giFitting: number;
   readonly pvcHdpeFitting: number;
   readonly installation: number;
+  /** FS-110 · Transport, also off the base. */
+  readonly transportation: number;
   /** Null: the same as the commission base. */
   readonly todBase: number | null;
   readonly commissionPct: string;
@@ -74,12 +84,16 @@ export interface CommissionFiguresInPaise {
 
 /**
  * What the server will store, as migration 037 checks it: the base is the cost before GST less
- * both fittings and the installation; each amount is its base times its rate, to the paisa; the
+ * both fittings, the installation and (FS-110) the transportation; each amount is its base times its rate, to the paisa; the
  * total is the two together. Shown while typing; the server's own figures are what is kept.
  */
 export function workOutCommission(inputs: CommissionInputs): CommissionFiguresInPaise {
   const base = paise(
-    Number(inputs.costExclGst) - inputs.giFitting - inputs.pvcHdpeFitting - inputs.installation,
+    Number(inputs.costExclGst) -
+      inputs.giFitting -
+      inputs.pvcHdpeFitting -
+      inputs.installation -
+      inputs.transportation,
   );
   const todBase = inputs.todBase === null ? base : paise(inputs.todBase);
   const commission = Math.round((base * Number(inputs.commissionPct)) / 100);
@@ -90,4 +104,12 @@ export function workOutCommission(inputs: CommissionInputs): CommissionFiguresIn
 /** Paise back to the decimal string the money formatter takes. */
 export function rupees(paiseValue: number): string {
   return (paiseValue / 100).toFixed(2);
+}
+
+/** FS-110 · A commission % as typed: 0 to 25, at most two decimals; empty is allowed. */
+export function commissionPctProblem(value: string): string | null {
+  const trimmed = value.trim();
+  if (trimmed === "") return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return "Enter a %, like 5 or 4.5.";
+  return Number(trimmed) > 25 ? "At most 25%." : null;
 }

@@ -186,6 +186,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | RPT-005 | Insights — plain sentences about the period against the one before (`GET /reports/insights`) | shared | in-progress |
 | RPT-006 | Team and role filters on the reports, and every team member on salesperson performance (`team_of`, `roles` on `GET /reports/{name}`, FS-082) | shared | in-progress |
 | RPT-007 | Visits and km — per field person: days on duty, duty hours, visits and GPS km | shared | in-progress |
+| RPT-008 | Dispatch report — what left, by product, category, dealer, place, month or order type (`GET /reports/dispatches`, FS-110) | shared | in-progress |
 | TGT-001 | Targets — the month's achievement, yours and your team's (`GET /targets/achievement`) | shared | in-progress |
 | TGT-002 | Set a person's monthly targets, with their history (`GET /targets`, `PUT /targets`) | shared | in-progress |
 | TGT-003 | Team targets — achievement narrowed to a team or roles, and grouped by team | shared | in-progress |
@@ -334,6 +335,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SUBS-019 | The subsidy shows no figures left from other inputs: a mistake or a missing field clears them | frontend | in-progress |
 | SUBS-020 | BOQ templates: head office's product lists per system (`/subsidy/boq-templates*`: list, get, create, `PUT`, retire, restore) | shared | in-progress |
 | SUBS-021 | Start from template: fill a BOQ template into the calculator (`POST /subsidy/boq-templates/{id}/fill`) | shared | in-progress |
+| SUBS-022 | My commissions: a dealer's own commissions, for its login (`GET /dealer-commissions/mine`, FS-110) | shared | in-progress |
 | DISP-001 | Dispatch work queue — orders to ship, and the dispatch log (`GET /orders?status=approved,partially_dispatched`, `GET /dispatches`) | shared | in-progress |
 | DISP-002 | Record a dispatch on an order, void it, close the rest short (`POST /orders/{orderId}/dispatches`, `POST /dispatches/{dispatchId}/void`, `POST /orders/{orderId}/close-short`) | shared | in-progress |
 | DISP-003 | Stock on orders: Order to, availability per line, the order's warehouse and the dispatch's (`GET /stock/availability`, `warehouse_id`) | shared | in-progress |

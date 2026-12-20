@@ -28,7 +28,7 @@ import {
 import { buildApiUrl } from "@/lib/api/url";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { quotationApproverFor } from "@/mocks/data/approvals";
-import { partnerRecordInScope } from "@/mocks/data/partner-scope";
+import { mockMayActForDealer, partnerRecordInScope } from "@/mocks/data/partner-scope";
 import {
   MOCK_PRODUCTS,
   mockDraft,
@@ -56,6 +56,7 @@ import {
   chosenRate,
   otherSaleTypeWarning,
 } from "./price-list-choice";
+import { rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
@@ -889,6 +890,25 @@ function dealerBuyerOf(quotation: QuotationWire): MockDealerBuyer | null {
     : { partner, territory: quotation.territory, owner, ownerOrgUnit: quotation.owner_org_unit };
 }
 
+/**
+ * FS-110 · 403 not_dealer_employee when a dealer with named staff is quoted or ordered for by
+ * someone else: the lead's dealer or the dealer buying (`partner_employee_can_act`).
+ */
+export function notDealerEmployee(
+  partnerIds: readonly (string | null | undefined)[],
+  module: "quotations" | "sales_orders",
+): Response | null {
+  return partnerIds.every((partnerId) => mockMayActForDealer(partnerId, mockDb.partners, module))
+    ? null
+    : errorResponse(403, "not_dealer_employee", "Only the dealer's named employees can do this.");
+}
+
+/** The dealers a quotation belongs to: its lead's dealer and its partner. */
+function dealersOf(quotation: QuotationWire): (string | null | undefined)[] {
+  const lead = mockDb.leads.find((item) => item.id === quotation.lead?.id);
+  return [lead?.assigned_partner?.id, quotation.partner?.id];
+}
+
 /** QUOT-019 · 422 partner_closed once a dealer's own quotation's dealer was closed (FS-109). */
 export function partnerClosedRefusal(quotation: QuotationWire): Response | null {
   if (quotation.buyer !== "partner") return null;
@@ -937,6 +957,8 @@ function createDealerQuotation(
       partner_id: "no office covers its territory",
     });
   }
+  const notNamed = notDealerEmployee([partner.id], "quotations");
+  if (notNamed !== null) return notNamed;
   const party = body.party ?? {
     name: partner.name,
     mobile: partner.mobile ?? "",
@@ -1184,6 +1206,8 @@ export const quotationHandlers = [
         lead_id: `the lead is ${lead.stage}`,
       });
     }
+    const notNamed = notDealerEmployee([lead.assigned_partner?.id], "quotations");
+    if (notNamed !== null) return notNamed;
     const salesType = body.sales_type ?? "commercial";
     if (!PRICED_SALES_TYPES.some((type) => type === salesType)) {
       return errorResponse(
@@ -1490,7 +1514,10 @@ export const quotationHandlers = [
         subsidy: "required",
       });
     }
-    const closed = leadNotOpen(quotation) ?? partnerClosedRefusal(quotation);
+    const closed =
+      leadNotOpen(quotation) ??
+      partnerClosedRefusal(quotation) ??
+      notDealerEmployee(dealersOf(quotation), "quotations");
     if (closed !== null) return closed;
     const gate = sendGateFor(quotation);
     if (gate === "pending") {
@@ -1671,6 +1698,27 @@ export const quotationHandlers = [
     if ("scheme" in parsed.data.calculation && parsed.data.calculation.scheme !== scheme.code) {
       return validation({ "calculation.scheme": `This lead's scheme is ${scheme.code}.` });
     }
+    // FS-110 Part A · a GGRC subsidy's lines are the price list's
+    if (scheme.code.toUpperCase() === "GGRC") {
+      const chosenId = quotation.chosen_price_list?.id ?? null;
+      const locked = rateLockRefusal(parsed.data.calculation, (productId) => {
+        const priced = priceLines(
+          [
+            {
+              product_id: productId,
+              qty: 1,
+              discount_pct: 0,
+              discount2_pct: 0,
+              discount3_pct: 0,
+              gst_slab: null,
+            },
+          ],
+          chosenId,
+        );
+        return priced.ok ? (priced.lines[0] ?? null) : null;
+      });
+      if (locked !== null) return locked;
+    }
     const checked = checkCalculation({ ...parsed.data.calculation, scheme: scheme.code });
     if ("fields" in checked) {
       return validation(
@@ -1789,7 +1837,9 @@ export const quotationHandlers = [
     }
     // QUOT-019 · a closed dealer's quotation can still be rejected, not accepted or negotiated
     const closed =
-      leadNotOpen(quotation) ?? (to === "rejected" ? null : partnerClosedRefusal(quotation));
+      leadNotOpen(quotation) ??
+      (to === "rejected" ? null : partnerClosedRefusal(quotation)) ??
+      (to === "accepted" ? notDealerEmployee(dealersOf(quotation), "quotations") : null);
     if (closed !== null) return closed;
 
     const from = quotation.status;
@@ -1954,6 +2004,11 @@ export const quotationHandlers = [
             ]
           : []),
         ...otherSaleTypeWarning(choice, quotation.sales_type),
+        // FS-110 EC-6 · a GGRC subsidy is priced on one date; a new date drops it
+        ...(quotation.subsidy?.scheme.toUpperCase() === "GGRC" &&
+        revisedOn !== quotation.price_effective_date
+          ? ["subsidy_not_carried: the price date changed"]
+          : []),
       ],
     );
     mockDb.quotations.unshift(revision);

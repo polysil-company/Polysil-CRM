@@ -14,7 +14,11 @@ import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { normalizeIndianMobile } from "@/lib/format";
 import { MOCK_STAFF_DIRECTORY } from "@/mocks/data/messages";
-import { mockSessionPartnerId, partnerRecordInScope } from "@/mocks/data/partner-scope";
+import {
+  mockLooksAfter,
+  mockSessionPartnerId,
+  partnerRecordInScope,
+} from "@/mocks/data/partner-scope";
 import type { MockPartnerRecord } from "@/mocks/data/partners";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
@@ -41,6 +45,40 @@ const WRONG_TYPE = "wrong type for this parent: the order is distributor > deale
 
 function allowed(action: PermissionAction): boolean {
   return can(mockPermissionsFor(readMockRole()), "partners", action);
+}
+
+/** FS-110 · An administrator: partners edit, company-wide. Only they change who looks after it. */
+function adminCaller(): boolean {
+  return mockPermissionsFor(readMockRole()).some(
+    (permission) =>
+      permission.module === "partners" &&
+      permission.actions.includes("edit") &&
+      permission.scope === "global",
+  );
+}
+
+/** FS-110 · What a named employee without partner edit may change. */
+const NAMED_FIELDS: readonly string[] = [
+  "contact_name",
+  "mobile",
+  "email",
+  "address",
+  "employee_ids",
+];
+
+function employeesAdminOnly(): Response {
+  return errorResponse(
+    403,
+    "employees_admin_only",
+    "Only an administrator can change a dealer's employees.",
+  );
+}
+
+/** Whether the list of ids differs from the employees as a set. */
+function employeesDiffer(ids: readonly string[], current: readonly { id: string }[]): boolean {
+  const before = new Set(current.map((employee) => employee.id));
+  const after = new Set(ids);
+  return after.size !== before.size || [...after].some((id) => !before.has(id));
 }
 
 function staffCaller(): boolean {
@@ -93,6 +131,7 @@ function toWire(partner: MockPartnerRecord): PartnerWire {
     employees: [...(partner.employees ?? [])].sort((a, b) =>
       a.full_name.localeCompare(b.full_name),
     ),
+    you_look_after: mockLooksAfter(partner),
   };
 }
 
@@ -442,6 +481,10 @@ export const partnerHandlers = [
     const territory = territoryRef(body.territory_id);
     if (territory === undefined) fields.territory_id = "not found";
     const shaped = contactFields(body, fields);
+    // FS-110 · only an administrator names who looks after a partner
+    if (staffCaller() && (body.employee_ids ?? []).length > 0 && !adminCaller()) {
+      return employeesAdminOnly();
+    }
     const employees =
       body.employee_ids == null ? [] : employeesFrom(body.employee_ids, [], fields);
     if (body.is_gst_registered && (shaped.gstin ?? null) === null && fields.gstin === undefined) {
@@ -489,7 +532,8 @@ export const partnerHandlers = [
   http.patch(base("/:partnerId"), async ({ params, request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
-    if (!allowed("edit")) return forbidden();
+    // FS-110 · the route needs partners.view; a named employee edits the contact fields alone
+    if (!allowed("view")) return forbidden();
     const missingKey = needsKey(request);
     if (missingKey) return missingKey;
     const partner = find(params.partnerId);
@@ -500,6 +544,15 @@ export const partnerHandlers = [
     const body = parsed.data;
     const sent = Object.keys(typeof json === "object" && json !== null ? json : {});
     if (sent.length === 0) return invalid({ body: "nothing to change" });
+    const listChanges =
+      body.employee_ids != null && employeesDiffer(body.employee_ids, partner.employees ?? []);
+    if (!allowed("edit")) {
+      const named = staffCaller() && mockLooksAfter(partner);
+      if (!named || sent.some((field) => !NAMED_FIELDS.includes(field)) || listChanges) {
+        return forbidden();
+      }
+    }
+    if (staffCaller() && listChanges && !adminCaller()) return employeesAdminOnly();
     const fields: Record<string, string> = {};
     if (!staffCaller()) {
       for (const field of ["territory_id", "credit_limit", "payment_terms_days"] as const) {

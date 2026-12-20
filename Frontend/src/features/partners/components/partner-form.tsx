@@ -261,7 +261,9 @@ export function patchPartnerRequestOf(
  * CHNL-002, CHNL-003 · A partner's form. Creating, choose the type first: a distributor sits
  * at the top, a dealer under a distributor and a sub-dealer under a dealer, so the form asks
  * for the partner one type up. The type, the parent and the code never change after; the
- * territory, credit terms and the staff who look after it (CHNL-012) are staff's to set.
+ * territory and credit terms are staff's to set. Who looks after it (CHNL-012) is an
+ * administrator's (FS-110); other staff see the list. A named employee without partner edit
+ * gets the Contact card alone.
  */
 export function PartnerFields({
   mode,
@@ -269,12 +271,18 @@ export function PartnerFields({
   onChange,
   errors,
   staff,
+  canSetEmployees = false,
+  contactOnly = false,
 }: {
   mode: "create" | "edit";
   draft: PartnerDraft;
   onChange: (next: PartnerDraft) => void;
   errors: Partial<Record<PartnerField, string>>;
   staff: boolean;
+  /** FS-110 · Only an administrator (partners edit, company-wide) changes who looks after it. */
+  canSetEmployees?: boolean;
+  /** FS-110 · A named employee without partner edit corrects the contact details alone. */
+  contactOnly?: boolean;
 }): React.JSX.Element {
   const set = (patch: Partial<PartnerDraft>): void => {
     onChange({ ...draft, ...patch });
@@ -288,236 +296,262 @@ export function PartnerFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader>
-          <CardTitle level={2}>Where it sits</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          {mode === "create" && !staff ? (
-            <Field className="sm:col-span-2">
-              <FieldLabel htmlFor="partner-type-fixed">Type</FieldLabel>
-              <Input
-                id="partner-type-fixed"
-                value={PARTNER_TYPE_LABELS[draft.type]}
-                disabled
-                readOnly
-              />
-              <FieldDescription>
-                You add the next type down, under your own business. Its prices come from the{" "}
-                {PARTNER_TYPE_LABELS[draft.type].toLowerCase()} tier.
-              </FieldDescription>
-            </Field>
-          ) : null}
-          {mode === "create" && staff ? (
-            <Field className="sm:col-span-2" data-invalid={invalid("type")}>
-              <FieldLabel id="partner-type-label">Type</FieldLabel>
-              <ToggleGroup
-                aria-labelledby="partner-type-label"
-                value={[draft.type]}
-                onValueChange={(next) => {
-                  const chosen = PARTNER_TYPES.find((type) => type === next[0]);
-                  if (chosen !== undefined && chosen !== draft.type) {
-                    set({ type: chosen, parent: null });
-                  }
-                }}
-                className="w-full sm:w-auto"
-              >
-                {PARTNER_TYPES.map((type) => (
-                  <ToggleGroupItem key={type} value={type} className="flex-1 sm:flex-none">
-                    {PARTNER_TYPE_LABELS[type]}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <FieldDescription>
-                Its prices come from the {PARTNER_TYPE_LABELS[draft.type].toLowerCase()} tier. The
-                type can&apos;t change once it&apos;s added.
-              </FieldDescription>
-              <FieldError id="partner-type-error">{errors.type}</FieldError>
-            </Field>
-          ) : null}
-
-          {parentType === null ? null : (
-            <Field data-invalid={invalid("parent")}>
-              <FieldLabel htmlFor="partner-parent">
-                Under which {PARTNER_TYPE_LABELS[parentType].toLowerCase()}
-              </FieldLabel>
-              {mode === "create" && staff ? (
-                <ParentPicker
-                  id="partner-parent"
-                  type={parentType}
-                  value={draft.parent}
-                  onValueChange={(parent) => {
-                    set({ parent });
-                  }}
-                  aria-invalid={invalid("parent")}
-                  aria-describedby={describe("parent")}
+      {contactOnly ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle level={2}>Where it sits</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            {mode === "create" && !staff ? (
+              <Field className="sm:col-span-2">
+                <FieldLabel htmlFor="partner-type-fixed">Type</FieldLabel>
+                <Input
+                  id="partner-type-fixed"
+                  value={PARTNER_TYPE_LABELS[draft.type]}
+                  disabled
+                  readOnly
                 />
-              ) : (
-                <Input id="partner-parent" value={draft.parent?.name ?? ""} disabled readOnly />
-              )}
-              <FieldError id="partner-parent-error">{errors.parent}</FieldError>
+                <FieldDescription>
+                  You add the next type down, under your own business. Its prices come from the{" "}
+                  {PARTNER_TYPE_LABELS[draft.type].toLowerCase()} tier.
+                </FieldDescription>
+              </Field>
+            ) : null}
+            {mode === "create" && staff ? (
+              <Field className="sm:col-span-2" data-invalid={invalid("type")}>
+                <FieldLabel id="partner-type-label">Type</FieldLabel>
+                <ToggleGroup
+                  aria-labelledby="partner-type-label"
+                  value={[draft.type]}
+                  onValueChange={(next) => {
+                    const chosen = PARTNER_TYPES.find((type) => type === next[0]);
+                    if (chosen !== undefined && chosen !== draft.type) {
+                      set({ type: chosen, parent: null });
+                    }
+                  }}
+                  className="w-full sm:w-auto"
+                >
+                  {PARTNER_TYPES.map((type) => (
+                    <ToggleGroupItem key={type} value={type} className="flex-1 sm:flex-none">
+                      {PARTNER_TYPE_LABELS[type]}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                <FieldDescription>
+                  Its prices come from the {PARTNER_TYPE_LABELS[draft.type].toLowerCase()} tier. The
+                  type can&apos;t change once it&apos;s added.
+                </FieldDescription>
+                <FieldError id="partner-type-error">{errors.type}</FieldError>
+              </Field>
+            ) : null}
+
+            {parentType === null ? null : (
+              <Field data-invalid={invalid("parent")}>
+                <FieldLabel htmlFor="partner-parent">
+                  Under which {PARTNER_TYPE_LABELS[parentType].toLowerCase()}
+                </FieldLabel>
+                {mode === "create" && staff ? (
+                  <ParentPicker
+                    id="partner-parent"
+                    type={parentType}
+                    value={draft.parent}
+                    onValueChange={(parent) => {
+                      set({ parent });
+                    }}
+                    aria-invalid={invalid("parent")}
+                    aria-describedby={describe("parent")}
+                  />
+                ) : (
+                  <Input id="partner-parent" value={draft.parent?.name ?? ""} disabled readOnly />
+                )}
+                <FieldError id="partner-parent-error">{errors.parent}</FieldError>
+              </Field>
+            )}
+
+            <Field data-invalid={invalid("territory")}>
+              <FieldLabel htmlFor="partner-territory">Territory</FieldLabel>
+              <TerritoryPicker
+                id="partner-territory"
+                value={draft.territory}
+                disabled={mode === "edit" && !staff}
+                placeholder="Search a state, district or taluka"
+                onValueChange={(territory) => {
+                  set({ territory });
+                }}
+                aria-invalid={invalid("territory")}
+                aria-describedby={describe("territory", "partner-territory-help")}
+              />
+              {errors.territory === undefined ? (
+                <FieldDescription id="partner-territory-help">
+                  Where it works: staff over this area see it and its leads.
+                </FieldDescription>
+              ) : null}
+              <FieldError id="partner-territory-error">{errors.territory}</FieldError>
             </Field>
-          )}
 
-          <Field data-invalid={invalid("territory")}>
-            <FieldLabel htmlFor="partner-territory">Territory</FieldLabel>
-            <TerritoryPicker
-              id="partner-territory"
-              value={draft.territory}
-              disabled={mode === "edit" && !staff}
-              placeholder="Search a state, district or taluka"
-              onValueChange={(territory) => {
-                set({ territory });
-              }}
-              aria-invalid={invalid("territory")}
-              aria-describedby={describe("territory", "partner-territory-help")}
-            />
-            {errors.territory === undefined ? (
-              <FieldDescription id="partner-territory-help">
-                Where it works: staff over this area see it and its leads.
-              </FieldDescription>
+            {staff && canSetEmployees ? (
+              <div className="sm:col-span-2">
+                <PartnerEmployeesField
+                  id="partner-employees"
+                  value={draft.employees}
+                  onChange={(employees) => {
+                    set({ employees });
+                  }}
+                  me={me}
+                  error={errors.employees}
+                />
+              </div>
             ) : null}
-            <FieldError id="partner-territory-error">{errors.territory}</FieldError>
-          </Field>
+            {staff && !canSetEmployees && mode === "edit" ? (
+              <div className="flex flex-col gap-1.5 sm:col-span-2">
+                <span className="text-sm font-medium text-foreground">Looked after by</span>
+                <p className="text-sm text-foreground">
+                  {draft.employees.length === 0
+                    ? "Nobody yet."
+                    : draft.employees
+                        .map((employee) =>
+                          employee.active ? employee.name : `${employee.name} (left)`,
+                        )
+                        .join(", ")}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Only an administrator changes who looks after a partner.
+                </p>
+                {errors.employees === undefined ? null : (
+                  <p role="alert" className="text-sm text-danger">
+                    {errors.employees}
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
 
-          {staff ? (
-            <div className="sm:col-span-2">
-              <PartnerEmployeesField
-                id="partner-employees"
-                value={draft.employees}
-                onChange={(employees) => {
-                  set({ employees });
+      {contactOnly ? null : (
+        <Card>
+          <CardHeader>
+            <CardTitle level={2}>Business</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <Field data-invalid={invalid("code")}>
+              <FieldLabel htmlFor="partner-code">Code</FieldLabel>
+              <Input
+                id="partner-code"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={CODE_MAX}
+                value={draft.code}
+                disabled={mode === "edit"}
+                readOnly={mode === "edit"}
+                aria-invalid={invalid("code")}
+                aria-describedby={describe("code", "partner-code-help")}
+                onChange={(event) => {
+                  set({ code: event.target.value });
                 }}
-                me={me}
-                error={errors.employees}
               />
+              {errors.code === undefined ? (
+                <FieldDescription id="partner-code-help">
+                  {mode === "create"
+                    ? "Unique across every partner; leads and orders show it."
+                    : "The code never changes."}
+                </FieldDescription>
+              ) : null}
+              <FieldError id="partner-code-error">{errors.code}</FieldError>
+            </Field>
+
+            <Field data-invalid={invalid("name")}>
+              <FieldLabel htmlFor="partner-name">Business name</FieldLabel>
+              <Input
+                id="partner-name"
+                autoComplete="organization"
+                maxLength={200}
+                value={draft.name}
+                aria-invalid={invalid("name")}
+                aria-describedby={describe("name")}
+                onChange={(event) => {
+                  set({ name: event.target.value });
+                }}
+              />
+              <FieldError id="partner-name-error">{errors.name}</FieldError>
+            </Field>
+
+            <Field data-invalid={invalid("gstin")}>
+              <FieldLabel htmlFor="partner-gstin">GSTIN (optional)</FieldLabel>
+              <Input
+                id="partner-gstin"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={15}
+                className="font-mono uppercase"
+                value={draft.gstin}
+                aria-invalid={invalid("gstin")}
+                aria-describedby={describe("gstin")}
+                onChange={(event) => {
+                  set({ gstin: event.target.value });
+                }}
+              />
+              <FieldError id="partner-gstin-error">{errors.gstin}</FieldError>
+              {/* CHNL-006 · Staff only: the backend answers 403 to partner users. */}
+              {staff && GSTIN_PATTERN.test(upper(draft.gstin)) ? (
+                <GstinDetails
+                  gstin={upper(draft.gstin)}
+                  onUse={(fill) => {
+                    set({
+                      name: fill.name,
+                      pan: fill.pan ?? draft.pan,
+                      address: fill.address ?? draft.address,
+                      gstRegistered: true,
+                    });
+                  }}
+                />
+              ) : null}
+            </Field>
+
+            <Field data-invalid={invalid("pan")}>
+              <FieldLabel htmlFor="partner-pan">PAN (optional)</FieldLabel>
+              <Input
+                id="partner-pan"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                maxLength={10}
+                className="font-mono uppercase"
+                value={draft.pan}
+                aria-invalid={invalid("pan")}
+                aria-describedby={describe("pan")}
+                onChange={(event) => {
+                  set({ pan: event.target.value });
+                }}
+              />
+              <FieldError id="partner-pan-error">{errors.pan}</FieldError>
+            </Field>
+
+            <div className="flex items-start gap-2 sm:col-span-2">
+              <Checkbox
+                id="partner-gst-registered"
+                checked={draft.gstRegistered}
+                aria-invalid={invalid("gstRegistered")}
+                onCheckedChange={(checked) => {
+                  set({ gstRegistered: checked });
+                }}
+              />
+              <Label htmlFor="partner-gst-registered" className="flex flex-col items-start gap-0.5">
+                <span className="text-sm">Registered for GST</span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  A registered partner needs its GSTIN.
+                </span>
+              </Label>
             </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle level={2}>Business</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-2">
-          <Field data-invalid={invalid("code")}>
-            <FieldLabel htmlFor="partner-code">Code</FieldLabel>
-            <Input
-              id="partner-code"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={CODE_MAX}
-              value={draft.code}
-              disabled={mode === "edit"}
-              readOnly={mode === "edit"}
-              aria-invalid={invalid("code")}
-              aria-describedby={describe("code", "partner-code-help")}
-              onChange={(event) => {
-                set({ code: event.target.value });
-              }}
-            />
-            {errors.code === undefined ? (
-              <FieldDescription id="partner-code-help">
-                {mode === "create"
-                  ? "Unique across every partner; leads and orders show it."
-                  : "The code never changes."}
-              </FieldDescription>
-            ) : null}
-            <FieldError id="partner-code-error">{errors.code}</FieldError>
-          </Field>
-
-          <Field data-invalid={invalid("name")}>
-            <FieldLabel htmlFor="partner-name">Business name</FieldLabel>
-            <Input
-              id="partner-name"
-              autoComplete="organization"
-              maxLength={200}
-              value={draft.name}
-              aria-invalid={invalid("name")}
-              aria-describedby={describe("name")}
-              onChange={(event) => {
-                set({ name: event.target.value });
-              }}
-            />
-            <FieldError id="partner-name-error">{errors.name}</FieldError>
-          </Field>
-
-          <Field data-invalid={invalid("gstin")}>
-            <FieldLabel htmlFor="partner-gstin">GSTIN (optional)</FieldLabel>
-            <Input
-              id="partner-gstin"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              maxLength={15}
-              className="font-mono uppercase"
-              value={draft.gstin}
-              aria-invalid={invalid("gstin")}
-              aria-describedby={describe("gstin")}
-              onChange={(event) => {
-                set({ gstin: event.target.value });
-              }}
-            />
-            <FieldError id="partner-gstin-error">{errors.gstin}</FieldError>
-            {/* CHNL-006 · Staff only: the backend answers 403 to partner users. */}
-            {staff && GSTIN_PATTERN.test(upper(draft.gstin)) ? (
-              <GstinDetails
-                gstin={upper(draft.gstin)}
-                onUse={(fill) => {
-                  set({
-                    name: fill.name,
-                    pan: fill.pan ?? draft.pan,
-                    address: fill.address ?? draft.address,
-                    gstRegistered: true,
-                  });
-                }}
-              />
-            ) : null}
-          </Field>
-
-          <Field data-invalid={invalid("pan")}>
-            <FieldLabel htmlFor="partner-pan">PAN (optional)</FieldLabel>
-            <Input
-              id="partner-pan"
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              maxLength={10}
-              className="font-mono uppercase"
-              value={draft.pan}
-              aria-invalid={invalid("pan")}
-              aria-describedby={describe("pan")}
-              onChange={(event) => {
-                set({ pan: event.target.value });
-              }}
-            />
-            <FieldError id="partner-pan-error">{errors.pan}</FieldError>
-          </Field>
-
-          <div className="flex items-start gap-2 sm:col-span-2">
-            <Checkbox
-              id="partner-gst-registered"
-              checked={draft.gstRegistered}
-              aria-invalid={invalid("gstRegistered")}
-              onCheckedChange={(checked) => {
-                set({ gstRegistered: checked });
-              }}
-            />
-            <Label htmlFor="partner-gst-registered" className="flex flex-col items-start gap-0.5">
-              <span className="text-sm">Registered for GST</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                A registered partner needs its GSTIN.
-              </span>
-            </Label>
-          </div>
-          {errors.gstRegistered === undefined ? null : (
-            <p role="alert" className="text-sm text-danger sm:col-span-2">
-              {errors.gstRegistered}
-            </p>
-          )}
-        </CardContent>
-      </Card>
+            {errors.gstRegistered === undefined ? null : (
+              <p role="alert" className="text-sm text-danger sm:col-span-2">
+                {errors.gstRegistered}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -595,7 +629,7 @@ export function PartnerFields({
         </CardContent>
       </Card>
 
-      {staff ? (
+      {staff && !contactOnly ? (
         <Card>
           <CardHeader>
             <CardTitle level={2}>Credit terms</CardTitle>

@@ -44,7 +44,12 @@ import {
 import { PartnerCreditCard } from "@/features/payments/components/partner-credit";
 import { PartnerLedgerCard } from "@/features/payments/components/partner-ledger";
 import { DealerRatingCard } from "@/features/ratings/components/dealer-rating";
-import { useCan, useIsStaff, useSession } from "@/features/session/hooks/use-session";
+import {
+  useCan,
+  useCanEverywhere,
+  useIsStaff,
+  useSession,
+} from "@/features/session/hooks/use-session";
 import { refusalOf } from "@/features/users/components/person-dialogs";
 import { mobileText } from "@/features/users/lib/user-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -131,6 +136,13 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
   const canCreate = useCan("partners", "create");
   const canQuote = useCan("quotations", "create");
   const staff = useIsStaff();
+  // FS-110 · once a dealer has named staff, only they (or an admin) quote for it
+  const quotesAnywhere = useCanEverywhere("quotations", "create");
+  const namedOnly =
+    staff &&
+    !quotesAnywhere &&
+    !partner.youLookAfter &&
+    partner.employees.some((employee) => employee.active);
   // APP-009 (live test X-03) · Ask only for what the backend serves, so a field officer's page
   // makes no refused calls. The ledger and rating need payments view (routers/payments.py,
   // ratings.py); the credit also opens to staff who edit partners (partner_credit_position, 047).
@@ -176,13 +188,13 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canEdit && partner.active ? (
+          {(canEdit || (staff && partner.youLookAfter)) && partner.active ? (
             <Link
               href={`/partners/${partner.id}/edit`}
               className={buttonVariants({ variant: "outline" })}
             >
               <Icon icon={Edit02Icon} />
-              Edit
+              {canEdit ? "Edit" : "Edit contact"}
             </Link>
           ) : null}
           {canEdit && staff ? (
@@ -197,7 +209,7 @@ function PartnerView({ partner }: { partner: Partner }): React.JSX.Element {
             </Button>
           ) : null}
           {/* QUOT-019 · the dealer buying stock itself; the builder needs its territory. */}
-          {canQuote && partner.active && partner.territory !== null ? (
+          {canQuote && partner.active && partner.territory !== null && !namedOnly ? (
             <Link
               href={`/quotations/new?partner=${encodeURIComponent(partner.id)}`}
               transitionTypes={["nav-forward"]}

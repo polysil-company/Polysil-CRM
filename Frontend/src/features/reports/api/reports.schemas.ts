@@ -27,6 +27,8 @@ export const REPORT_NAMES = [
   "insights",
   // FS-106 · RPT-007, needs tracking
   "visits-km",
+  // FS-110 Part E · RPT-008, needs dispatch and sales orders
+  "dispatches",
 ] as const;
 
 export type ReportName = (typeof REPORT_NAMES)[number];
@@ -564,6 +566,100 @@ const insightsSchema = z.object({
     })),
 });
 
+// ── dispatches (RPT-008, FS-110 Part E) ──────────────────────────────────────────
+
+/** How the dispatch report groups its lines; absent, one row per dispatch line. */
+export const DISPATCH_GROUPS = [
+  "product",
+  "category",
+  "dealer",
+  "district",
+  "office",
+  "state",
+  "month",
+  "order_type",
+] as const;
+export type DispatchGroup = (typeof DISPATCH_GROUPS)[number];
+
+/** A quantity per unit: a dealer's row can hold Nos and Mtr. Quantities are decimal strings. */
+const qtyByUomSchema = z.record(z.string(), decimal);
+
+const dispatchLineSchema = z
+  .object({
+    dispatch_no: z.string(),
+    dispatched_on: isoDate,
+    dealer: z.object({ id, name: z.string().nullable() }).nullable(),
+    product: z.object({ id: id.nullable(), name: z.string() }),
+    uom: z.string(),
+    qty: decimal,
+    /** Taxable (after discount, before GST) for the share dispatched. */
+    value: decimal,
+    order_type: z.string(),
+  })
+  .transform((wire) => ({
+    kind: "line" as const,
+    dispatchNo: wire.dispatch_no,
+    dispatchedOn: wire.dispatched_on,
+    dealer: wire.dealer === null ? null : (wire.dealer.name ?? "A dealer"),
+    product: wire.product.name,
+    uom: wire.uom,
+    qty: wire.qty,
+    value: wire.value,
+    orderType: wire.order_type,
+  }));
+
+const dispatchGroupSchema = z
+  .object({
+    /** A null id is its own bucket, labelled by the backend: "No dealer", "No district". */
+    key: keySchema,
+    qty_by_uom: qtyByUomSchema,
+    value: decimal,
+    /** Counted per unit: a dispatch with two units counts in each. */
+    dispatches: count,
+    /** The quantities in one cell, as the Excel shows them: "120 MTR, 40 NOS". */
+    qty_units: z.string(),
+    /** Only when grouped by product with one unit. */
+    uom: z.string().optional(),
+    qty: decimal.optional(),
+  })
+  .transform((wire) => ({
+    kind: "group" as const,
+    key: wire.key,
+    qtyByUom: wire.qty_by_uom,
+    qtyUnits: wire.qty_units,
+    value: wire.value,
+    dispatches: wire.dispatches,
+  }));
+
+const dispatchTotalsSchema = z
+  .object({ qty_by_uom: qtyByUomSchema, qty_units: z.string(), value: decimal })
+  .transform((wire) => ({ qtyByUom: wire.qty_by_uom, qtyUnits: wire.qty_units, value: wire.value }));
+
+/**
+ * RPT-008 · GET /reports/dispatches: one row per dispatch line (the first 1,000), or one per
+ * group when `group_by` is set. The two row shapes come apart on `group_by`.
+ */
+const dispatchesSchema = z.object({
+  data: z
+    .object({
+      group_by: z.enum(DISPATCH_GROUPS).nullable(),
+      rows: z.array(z.union([dispatchLineSchema, dispatchGroupSchema])),
+      truncated: z.boolean(),
+      row_count: count.optional(),
+      filters: filtersSchema,
+      totals: dispatchTotalsSchema,
+    })
+    .transform((wire) => ({
+      groupBy: wire.group_by,
+      rows: wire.rows,
+      truncated: wire.truncated,
+      filters: wire.filters,
+      totals: wire.totals,
+    })),
+});
+
+export type DispatchRow = z.output<typeof dispatchesSchema>["data"]["rows"][number];
+
 /** Each report's answer, by name. */
 export const REPORT_SCHEMAS = {
   "lead-conversion": reportSchema(conversionRowSchema, conversionTotalsSchema),
@@ -577,6 +673,7 @@ export const REPORT_SCHEMAS = {
   "sales-forecast": forecastSchema,
   insights: insightsSchema,
   "visits-km": reportSchema(visitsKmRowSchema, visitsKmTotalsSchema),
+  dispatches: dispatchesSchema,
 } as const;
 
 export type ReportData<N extends ReportName> = z.output<(typeof REPORT_SCHEMAS)[N]>["data"];
@@ -596,6 +693,17 @@ export interface ReportParams {
   readonly roles: readonly string[];
   /** `group_by`, or `level` on the territory report; null for the report's default. */
   readonly groupBy: string | null;
+  /** RPT-008 · The dispatch report's own filters (FS-110 Part E); the others leave them out. */
+  readonly dispatch?: DispatchFilters;
+}
+
+/** RPT-008 · What the dispatch report narrows to: one product, category or dealer, and types. */
+export interface DispatchFilters {
+  readonly productId: string | null;
+  readonly categoryId: string | null;
+  readonly partnerId: string | null;
+  /** Order types; replacement and sample orders count unless left out. */
+  readonly orderTypes: readonly string[];
 }
 
 // ── the 360° lead view (RPT-003) ─────────────────────────────────────────────────

@@ -43,7 +43,14 @@ import {
   applicableEverywhere,
   emptyDraft,
   type CalculatorDraft,
+  type DraftProblems,
 } from "@/features/subsidy/lib/calculator-draft";
+import {
+  calculationProblemsOf,
+  isRateLocked,
+  priceSourceOfQuotation,
+  saveRefusalLines,
+} from "@/features/subsidy/lib/rate-lock";
 import { SYSTEM_LABELS } from "@/features/subsidy/lib/subsidy-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
@@ -58,6 +65,8 @@ const log = createLogger({
 });
 
 const TOTAL_DIFFERS = "calculation_total_differs";
+/** FS-110 · A GGRC quotation revised on a new price date loses its subsidy. */
+const NOT_CARRIED = "subsidy_not_carried";
 
 function isZero(value: string): boolean {
   return /^-?0+(\.0+)?$/.test(value);
@@ -71,7 +80,7 @@ function systemLabel(code: string): string {
 
 /** The quotation warnings the subsidy card says in its own words; the notices leave them out. */
 export function isSubsidyWarning(code: string): boolean {
-  return code === TOTAL_DIFFERS;
+  return code === TOTAL_DIFFERS || code === NOT_CARRIED;
 }
 
 /**
@@ -84,9 +93,9 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
   const [showFull, setShowFull] = useState(false);
   const { subsidy } = quotation;
   const draft = quotation.status === "draft";
-  const differs = parseWarnings(quotation.warnings).some(
-    (warning) => warning.code === TOTAL_DIFFERS,
-  );
+  const warnings = parseWarnings(quotation.warnings);
+  const differs = warnings.some((warning) => warning.code === TOTAL_DIFFERS);
+  const notCarried = warnings.some((warning) => warning.code === NOT_CARRIED);
   const calculate =
     draft && canEdit && quotation.lead !== null ? (
       <Link
@@ -114,6 +123,17 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
         </div>
         {calculate}
       </CardHeader>
+      {subsidy === null && notCarried ? (
+        <CardContent>
+          <Notice tone="warning">
+            <p>
+              This version is priced on a new date, so the subsidy of the last one wasn&apos;t
+              carried over: under GGRC the items&apos; rates come from the price list on that
+              date. Calculate the subsidy again.
+            </p>
+          </Notice>
+        </CardContent>
+      ) : null}
       {subsidy === null ? null : (
         <CardContent className="flex flex-col gap-4">
           {differs ? (
@@ -393,11 +413,15 @@ function StepCalculator({
 }): React.JSX.Element {
   const crops = useQuery(subsidyCropsQueryOptions(scheme));
   const [draft, setDraft] = useState<CalculatorDraft>(() => emptyDraft(system.systemType));
+  // FS-110 · The save's refusals on the inputs, until the designer changes something.
+  const [saved, setSaved] = useState<DraftProblems>({});
   return (
     <div className="flex flex-col gap-4">
       {header}
       <SystemCalculator
         scheme={scheme}
+        priceSource={isRateLocked(scheme) ? priceSourceOfQuotation(quotation) : undefined}
+        savedProblems={saved}
         system={system}
         parameters={parameters}
         catalogue={crops.data ?? []}
@@ -406,8 +430,13 @@ function StepCalculator({
           void crops.refetch();
         }}
         draft={draft}
-        onDraftChange={setDraft}
-        after={(calculation) => <SaveSubsidy quotation={quotation} calculation={calculation} />}
+        onDraftChange={(next) => {
+          setDraft(next);
+          setSaved({});
+        }}
+        after={(calculation) => (
+          <SaveSubsidy quotation={quotation} calculation={calculation} onRefused={setSaved} />
+        )}
         template={{
           quotationId: quotation.id,
           placeOfSupplyTerritoryId: quotation.placeOfSupply.territory.id,
@@ -420,9 +449,12 @@ function StepCalculator({
 function SaveSubsidy({
   quotation,
   calculation,
+  onRefused,
 }: {
   quotation: Quotation;
   calculation: SubsidyCalculationState;
+  /** FS-110 · The calculation's field refusals, to show on its inputs. */
+  onRefused: (problems: DraftProblems) => void;
 }): React.JSX.Element {
   const router = useRouter();
   const save = useSetQuotationSubsidy();
@@ -470,13 +502,9 @@ function SaveSubsidy({
       }
       const fields = readFieldErrors(error);
       if (fields !== null) {
-        setRefusal(
-          Object.entries(fields).map(([path, message]) =>
-            path === "category_code"
-              ? `Category: ${message}`
-              : `${path.replace(/^calculation\./, "")}: ${message}`,
-          ),
-        );
+        const { placed, other } = calculationProblemsOf(fields);
+        onRefused(placed);
+        setRefusal(saveRefusalLines(placed, other));
         return;
       }
       const view = toUserFacingError(error);

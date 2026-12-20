@@ -274,3 +274,65 @@ describe("[RPT-003] Lead360Card", () => {
     });
   });
 });
+
+describe("[RPT-008] The dispatch report (FS-110)", () => {
+  afterEach(reset);
+
+  /** A wide window, so the seeded dispatches fall inside whatever day the test runs. */
+  const WIDE: ReportParams = {
+    ...DEFAULTS,
+    from: shiftCalendarDay(todayInIndia(), -365),
+    to: todayInIndia(),
+  };
+
+  it("lists each line, and groups them with the same totals", async () => {
+    signInAs("admin");
+    const lines = await getReport("dispatches", WIDE);
+    expect(lines.groupBy).toBeNull();
+    expect(lines.rows.length).toBeGreaterThan(0);
+    expect(lines.rows.every((row) => row.kind === "line")).toBe(true);
+
+    const byProduct = await getReport("dispatches", { ...WIDE, groupBy: "product" });
+    expect(byProduct.rows.every((row) => row.kind === "group")).toBe(true);
+    expect(byProduct.totals).toEqual(lines.totals);
+
+    const byDealer = await getReport("dispatches", { ...WIDE, groupBy: "dealer" });
+    expect(byDealer.totals.value).toBe(lines.totals.value);
+
+    await expect(getReport("dispatches", { ...WIDE, groupBy: "colour" })).rejects.toMatchObject({
+      status: 422,
+    });
+  });
+
+  it("narrows to an order type, and is for staff with dispatch and orders", async () => {
+    signInAs("admin");
+    const exports = await getReport("dispatches", {
+      ...WIDE,
+      dispatch: { productId: null, categoryId: null, partnerId: null, orderTypes: ["export"] },
+    });
+    expect(exports.rows.every((row) => row.kind !== "line" || row.orderType === "export")).toBe(
+      true,
+    );
+
+    signInAs("dealer");
+    await expect(getReport("dispatches", WIDE)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("shows the lines, then regroups by product from the By filter", async () => {
+    signInAs("admin");
+    const user = show(
+      <ReportView name="dispatches" />,
+      `?from=${WIDE.from ?? ""}&to=${WIDE.to ?? ""}`,
+    );
+
+    const table = await screen.findByRole("table", { name: "Dispatch lines, oldest first" });
+    expect(within(table).getByRole("rowheader", { name: "Total" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Order type/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /By/ }));
+    await user.click(await screen.findByRole("radio", { name: "Product" }));
+    expect(
+      await screen.findByRole("table", { name: "Dispatches by product" }),
+    ).toBeInTheDocument();
+  });
+});

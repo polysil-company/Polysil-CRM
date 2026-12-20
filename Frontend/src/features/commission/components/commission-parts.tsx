@@ -91,6 +91,7 @@ export interface FigureRows {
   readonly giFitting: string;
   readonly pvcHdpeFitting: string;
   readonly installation: string;
+  readonly transportation: string;
   readonly commissionBase: string;
   readonly commissionPct: string;
   readonly commissionAmount: string;
@@ -101,7 +102,8 @@ export interface FigureRows {
 }
 
 /**
- * Stage 18's working, line by line: the cost before GST, less the fittings and installation,
+ * Stage 18's working, line by line: the cost before GST, less the fittings, installation and
+ * transportation (FS-110),
  * is the commission base; each amount is its base at its rate; the total is both.
  */
 export function CommissionFigures({
@@ -120,6 +122,7 @@ export function CommissionFigures({
     { term: "GI fittings", value: less(figures.giFitting) },
     { term: "PVC and HDPE fittings", value: less(figures.pvcHdpeFitting) },
     { term: "Installation", value: less(figures.installation) },
+    { term: "Transportation", value: less(figures.transportation) },
     { term: "Commission base", value: money(figures.commissionBase), rule: true },
     {
       term: `Commission at ${formatPct(figures.commissionPct)}`,
@@ -155,5 +158,63 @@ export function CommissionFigures({
         </div>
       ))}
     </dl>
+  );
+}
+
+/** FS-110 · A percentage as typed, with its hint or its problem under it. */
+export function PctField({
+  id,
+  label,
+  optional = false,
+  placeholder,
+  description,
+  value,
+  error,
+  disabled = false,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  optional?: boolean;
+  placeholder?: string | undefined;
+  description?: string | undefined;
+  value: string;
+  error: string | null;
+  disabled?: boolean;
+  onChange: (next: string) => void;
+}): React.JSX.Element {
+  const describedBy =
+    error !== null ? `${id}-error` : description === undefined ? undefined : `${id}-hint`;
+  return (
+    <Field data-invalid={error === null ? undefined : true}>
+      <FieldLabel htmlFor={id}>
+        {label}
+        {optional ? <span className="font-normal text-muted-foreground">(optional)</span> : null}
+      </FieldLabel>
+      <InputGroup>
+        <InputGroupInput
+          id={id}
+          inputMode="decimal"
+          autoComplete="off"
+          className="tabular-nums"
+          placeholder={placeholder}
+          value={value}
+          disabled={disabled}
+          aria-invalid={error === null ? undefined : true}
+          aria-describedby={describedBy}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+        />
+        <InputGroupAddon align="end">%</InputGroupAddon>
+      </InputGroup>
+      {error === null ? (
+        description === undefined ? null : (
+          <FieldDescription id={`${id}-hint`}>{description}</FieldDescription>
+        )
+      ) : (
+        <FieldError id={`${id}-error`}>{error}</FieldError>
+      )}
+    </Field>
   );
 }

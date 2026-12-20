@@ -115,6 +115,10 @@ const HEADLINES: { readonly [N in ReportName]: (data: ReportData<N>) => Figure }
     value: `${formatNumber(Number(data.totals.km), 1)} km`,
     note: `${plural(data.totals.visits, "visit", "visits")} by ${plural(data.rows.length, "person", "people")}`,
   }),
+  dispatches: (data) => ({
+    value: formatInrCompact(data.totals.value),
+    note: data.totals.qtyUnits === "" ? "Nothing dispatched" : `shipped: ${data.totals.qtyUnits}`,
+  }),
 };
 
 /** The reports whose figures the home page asks for; a logged one is opened only on purpose. */

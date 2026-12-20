@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { isApiError } from "@/lib/api/errors";
+import { writeMockRole } from "@/lib/dev/mock-settings";
 import { MOCK_PRODUCTS } from "@/mocks/data/quotations";
 import { mockDb, resetMockDb } from "@/mocks/db";
 
@@ -130,5 +131,40 @@ describe("[QUOT-019] A dealer's own quotation", () => {
         }),
       ),
     ).resolves.toEqual({ status: 422, code: "partner_closed" });
+  });
+});
+
+describe("[QUOT-019] Only a dealer's named staff quote for it (FS-110)", () => {
+  afterEach(() => {
+    resetMockDb();
+    writeMockRole("admin");
+  });
+
+  it("refuses an officer who isn't named on a dealer that has named staff", async () => {
+    writeMockRole("employee");
+
+    await expect(refusal(dealerDraft(partnerNamed("Patel Agro Traders")))).resolves.toEqual({
+      status: 403,
+      code: "not_dealer_employee",
+    });
+  });
+
+  it("lets a named officer quote, and anyone quote a dealer nobody is named on", async () => {
+    writeMockRole("employee");
+
+    await expect(dealerDraft(partnerNamed("Shree Ganesh Agro Agency"))).resolves.toMatchObject({
+      buyer: "partner",
+    });
+    await expect(dealerDraft(partnerNamed("Ambika Krishi Kendra"))).resolves.toMatchObject({
+      buyer: "partner",
+    });
+  });
+
+  it("lets an administrator quote any dealer", async () => {
+    writeMockRole("admin");
+
+    await expect(dealerDraft(partnerNamed("Patel Agro Traders"))).resolves.toMatchObject({
+      buyer: "partner",
+    });
   });
 });

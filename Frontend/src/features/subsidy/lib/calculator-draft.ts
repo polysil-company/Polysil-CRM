@@ -175,23 +175,36 @@ export function isBlankLine(line: DraftLine): boolean {
   );
 }
 
+/** FS-110 · A locked line names no item yet. */
+export const PICK_FROM_PRICE_LIST = "Pick the item from the price list.";
+/** FS-110 · A locked line's item has no price on the price date, so it can't be used. */
+export const NOT_ON_PRICE_LIST = "No price for this item on the price list. Pick another.";
+
 function lineProblems(
   lines: readonly DraftLine[],
   path: string,
   problems: Record<string, string>,
+  locked: boolean,
 ): SubsidyLineRequest[] {
   const out: SubsidyLineRequest[] = [];
   lines
     .filter((line) => !isBlankLine(line))
     .forEach((line, index) => {
       const at = `${path}[${String(index)}]`;
-      if (line.description.trim() === "") problems[`${at}.description`] = "Name the item.";
-      if (line.uom.trim() === "") problems[`${at}.uom`] = "Give its unit, like Mtr. or No.";
-      const rate =
-        line.rate.trim() === "" && line.productId !== undefined
-          ? "No rate on the price list. Type it."
-          : decimalProblem(line.rate, MAX_DECIMALS.rate, "the rate");
-      if (rate !== null) problems[`${at}.rate`] = rate;
+      // FS-110 · On a locked scheme the item, its unit and its rate come from the price list.
+      if (locked && line.productId === undefined) {
+        problems[`${at}.product_id`] = PICK_FROM_PRICE_LIST;
+      } else if (locked && line.rate.trim() === "") {
+        problems[`${at}.product_id`] = NOT_ON_PRICE_LIST;
+      } else {
+        if (line.description.trim() === "") problems[`${at}.description`] = "Name the item.";
+        if (line.uom.trim() === "") problems[`${at}.uom`] = "Give its unit, like Mtr. or No.";
+        const rate =
+          line.rate.trim() === "" && line.productId !== undefined
+            ? "No rate on the price list. Type it."
+            : decimalProblem(line.rate, MAX_DECIMALS.rate, "the rate");
+        if (rate !== null) problems[`${at}.rate`] = rate;
+      }
       const qty =
         line.qty.trim() === "" && line.productId !== undefined
           ? "Type the quantity."
@@ -217,6 +230,8 @@ export function planCalculation(
   system: SystemConfig,
   /** The lead's scheme for an application; null leaves the backend's default (GGRC). */
   scheme: string | null = null,
+  /** FS-110 · Lines must be price-list items (a GGRC calculation that will be saved). */
+  locked = false,
 ): CalculationPlan {
   const problems: Record<string, string> = {};
   const missing: string[] = [];
@@ -251,11 +266,11 @@ export function planCalculation(
         area: crop.area.trim(),
         crop_spacing: crop.cropSpacing.trim(),
         lateral_spacing: crop.lateralSpacing.trim(),
-        lines: isSprinkler ? [] : lineProblems(crop.lines, `${at}.lines`, problems),
+        lines: isSprinkler ? [] : lineProblems(crop.lines, `${at}.lines`, problems, locked),
       };
     });
 
-  const headLines = system.hasHeadUnit ? lineProblems(draft.headLines, "head_lines", problems) : [];
+  const headLines = system.hasHeadUnit ? lineProblems(draft.headLines, "head_lines", problems, locked) : [];
 
   const optionalMoney = (value: string, field: string): string | undefined => {
     if (value.trim() === "") return undefined;

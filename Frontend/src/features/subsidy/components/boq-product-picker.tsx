@@ -38,11 +38,14 @@ export function BoqProductPicker({
   id,
   block,
   onPick,
+  placeholder,
   ...aria
 }: {
   id: string;
   block: TemplateBlock;
   onPick: (product: BoqTemplateProduct) => void;
+  /** Defaults to "Add a head-unit product" or "Add a field-unit product". */
+  placeholder?: string | undefined;
   "aria-describedby"?: string | undefined;
 }): React.JSX.Element {
   const [search, setSearch] = useState("");
@@ -62,7 +65,9 @@ export function BoqProductPicker({
   return (
     <SearchCombobox
       id={id}
-      placeholder={block === "head" ? "Add a head-unit product" : "Add a field-unit product"}
+      placeholder={
+        placeholder ?? (block === "head" ? "Add a head-unit product" : "Add a field-unit product")
+      }
       noun="subsidy-eligible product"
       search={search}
       onSearch={setSearch}

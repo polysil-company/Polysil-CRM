@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { can, canApprove, type ModulePermission } from "./permissions";
+import { can, canApprove, canEverywhere, type ModulePermission } from "./permissions";
 
 const permissions: readonly ModulePermission[] = [
   { module: "leads", actions: ["view", "create"], scope: "org_subtree" },
@@ -39,5 +39,17 @@ describe("[APPR-001] canApprove", () => {
     expect(canApprove([{ module: "sales_orders", actions: ["view", "create"], scope: null }])).toBe(
       false,
     );
+  });
+});
+
+describe("[CHNL-012] canEverywhere", () => {
+  it("needs the action at company-wide scope, as FS-110's administrator", () => {
+    const admin: readonly ModulePermission[] = [
+      { module: "partners", actions: ["view", "edit"], scope: "global" },
+    ];
+    expect(canEverywhere(admin, "partners", "edit")).toBe(true);
+    expect(canEverywhere(admin, "partners", "delete")).toBe(false);
+    expect(canEverywhere(permissions, "leads", "create")).toBe(false);
+    expect(canEverywhere([], "partners", "edit")).toBe(false);
   });
 });

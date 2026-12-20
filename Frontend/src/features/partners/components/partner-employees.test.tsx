@@ -78,6 +78,7 @@ const PARTNER: Partner = {
     { id: "usr-002", name: "Priya Nair", active: true },
     { id: "usr-010", name: "Meera Iyer", active: false },
   ],
+  youLookAfter: false,
   createdAt: "2026-04-10T05:30:00Z",
 };
 
@@ -209,5 +210,92 @@ describe("[CHNL-012] Who looks after a partner: on screen", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("Not an active staff user: usr-099.")).toBeInTheDocument();
+  });
+});
+
+describe("[CHNL-012] Who may change a partner (FS-110)", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  it("shows a district manager who looks after it, but not the picker", async () => {
+    signInAs("district_manager");
+    show(<EditPartner partnerId={idOf("Patel Agro Traders")} />);
+
+    const named = await screen.findByText(/Meera Iyer \(left\)/);
+    expect(named).toHaveTextContent("Priya Nair");
+    expect(
+      screen.getByText("Only an administrator changes who looks after a partner."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add me" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Business name")).toBeInTheDocument();
+  });
+
+  it("puts an administrator-only refusal on the field", async () => {
+    signInAs("admin");
+    server.use(
+      http.patch(buildApiUrl("/partners/:partnerId"), () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "employees_admin_only",
+              message: "Only an administrator changes who looks after a dealer.",
+            },
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const user = show(<EditPartner partnerId={idOf("Ambika Krishi Kendra")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Add me" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(
+      await screen.findByText("Only an administrator changes who looks after a dealer"),
+    ).toBeInTheDocument();
+    expect(employeesOf("Ambika Krishi Kendra")).toEqual([]);
+  });
+
+  it("lets the officer who looks after a dealer correct its contact, and nothing else", async () => {
+    signInAs("employee");
+    const user = show(<EditPartner partnerId={idOf("Shree Ganesh Agro Agency")} />);
+
+    const form = await screen.findByRole("form", {
+      name: "Edit Shree Ganesh Agro Agency's contact",
+    });
+    expect(within(form).queryByLabelText("Business name")).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText(/Credit limit/)).not.toBeInTheDocument();
+    const mobile = within(form).getByLabelText("Mobile (optional)");
+    await user.clear(mobile);
+    await user.type(mobile, "9876501234");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockDb.partners.find((item) => item.name === "Shree Ganesh Agro Agency")?.mobile).toBe(
+        "919876501234",
+      );
+    });
+  });
+
+  it("keeps an officer out of a dealer they don't look after", async () => {
+    signInAs("employee");
+    show(<EditPartner partnerId={idOf("Patel Agro Traders")} />);
+
+    expect(await screen.findByText("You can't change partners")).toBeInTheDocument();
+  });
+
+  it("offers Edit contact on a dealer I look after, and no quotation where only its staff quote", async () => {
+    signInAs("employee");
+    const { unmount } = renderWithProviders(
+      <PartnerDetail partnerId={idOf("Shree Ganesh Agro Agency")} />,
+    );
+    expect(await screen.findByRole("link", { name: "Edit contact" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /New quotation/ })).toBeInTheDocument();
+    unmount();
+
+    renderWithProviders(<PartnerDetail partnerId={idOf("Patel Agro Traders")} />);
+    await screen.findByRole("list", { name: "Staff who look after it" });
+    expect(screen.queryByRole("link", { name: /Edit/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /New quotation/ })).not.toBeInTheDocument();
   });
 });

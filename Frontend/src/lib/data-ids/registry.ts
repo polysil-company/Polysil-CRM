@@ -1120,7 +1120,7 @@ export const DATA_IDS = {
       "GET /staff-directory",
     ],
     notes:
-      "FS-109 / BE-040 (#293). employee_ids is the whole list ([] clears, omit keeps), at most 10, staff only. The link grants nothing yet: what it allows waits on the client (questions 4 to 7).",
+      "FS-109 / BE-040 (#293). employee_ids is the whole list ([] clears, omit keeps), at most 10, staff only. FS-110 (#294): only an administrator changes it (403 employees_admin_only); the people named see the dealer from any area, alone quote and order for it (403 not_dealer_employee), and correct its contact (Partner.you_look_after).",
   },
   "MKT-001": {
     domain: "MKT",
@@ -1588,6 +1588,15 @@ export const DATA_IDS = {
     notes:
       "FS-106. Staff who may track; a field officer sees themself. Opening it is written to the tracking view log (`what: km_report`), so the reports home does not ask for it.",
   },
+  "RPT-008": {
+    domain: "RPT",
+    title: "Dispatch report — what left, by product, category, dealer, place, month or order type",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /reports/dispatches", "GET /reports/dispatches?format=xlsx"],
+    notes:
+      "FS-110 Part E (#294). Staff with reports, dispatch and orders view. Ungrouped: one row per dispatch line, the first 1,000. Grouped rows carry qty_by_uom (a row can mix units); value is the taxable amount before GST.",
+  },
   "SUBS-001": {
     domain: "SUBS",
     title: "Subsidy forms and case status",
@@ -1789,6 +1798,15 @@ export const DATA_IDS = {
     endpoints: ["POST /subsidy/boq-templates/{id}/fill"],
     notes:
       "On the calculator, Start a subsidy application and a quotation's subsidy step. A null rate or quantity stays blank, never 0.",
+  },
+  "SUBS-022": {
+    domain: "SUBS",
+    title: "My commissions — a dealer's or distributor's own commissions, for its login (FS-110)",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /dealer-commissions/mine"],
+    notes:
+      "FS-110 Part D (#294). Dealer logins only (staff get 403 dealer_only); no remarks; not its sub-dealers'. The staff list, export and detail refuse dealer logins (403 staff_only).",
   },
 
   "REPO-001": {

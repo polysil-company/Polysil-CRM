@@ -56,6 +56,8 @@ const partnerWireSchema = z.object({
    * Absent from a backend before #293, read as nobody.
    */
   employees: z.array(partnerEmployeeWireSchema).default([]),
+  /** FS-110 · The caller is one of its active employees: they may edit its contact fields. */
+  you_look_after: z.boolean().default(false),
   created_at: z.string().min(1),
 });
 
@@ -81,6 +83,11 @@ export interface Partner {
   readonly active: boolean;
   readonly users: number;
   readonly employees: readonly PartnerEmployee[];
+  /**
+   * FS-110 · The signed-in staff member is one of its active employees. They reach its leads,
+   * quotations and orders from any area, and may edit its contact fields without partner edit.
+   */
+  readonly youLookAfter: boolean;
   readonly createdAt: string;
 }
 
@@ -118,6 +125,7 @@ function toPartner(wire: z.output<typeof partnerWireSchema>): Partner {
       name: employee.full_name.trim() || "Unknown",
       active: employee.is_active,
     })),
+    youLookAfter: wire.you_look_after,
     createdAt: wire.created_at,
   };
 }

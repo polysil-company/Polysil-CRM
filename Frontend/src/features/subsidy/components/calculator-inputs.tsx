@@ -1,7 +1,10 @@
 "use client";
 
 import { Add01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import type * as React from "react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,7 +22,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { quotePreviewQueryOptions } from "@/features/quotations/api/quotations.queries";
 import { TextField } from "@/features/quotations/components/builder-parts";
+import type { BoqTemplateProduct } from "@/features/subsidy/api/boq-templates.schemas";
 import {
   GRAVEL_FILTER_SIZES,
   HYDROCYCLONE_SIZES,
@@ -41,9 +46,19 @@ import {
   type SchemeInputsDraft,
   sprinklerAreaHint,
 } from "@/features/subsidy/lib/calculator-draft";
+import { priceRequestOf, type PriceSource } from "@/features/subsidy/lib/rate-lock";
+import { toUserFacingError } from "@/lib/api/error-messages";
+import { isApiError, readFieldErrors } from "@/lib/api/errors";
+import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
+import { BoqProductPicker } from "./boq-product-picker";
 import { CropPicker } from "./crop-picker";
+
+const log = createLogger({
+  file: "features/subsidy/components/calculator-inputs.tsx",
+  dataId: "SUBS-002",
+});
 
 const NOZZLE_LABELS: Readonly<Record<Nozzle, string>> = { plastic: "Plastic", brass: "Brass" };
 
@@ -78,11 +93,18 @@ export interface LinesEditorProps {
   lines: readonly DraftLine[];
   problems: DraftProblems;
   onChange: (lines: readonly DraftLine[]) => void;
+  /**
+   * FS-110 · Present when the lines must be price-list items (GGRC, to be saved): the item is
+   * picked, and its rate and unit come from this price source, read only.
+   */
+  priceSource?: PriceSource | undefined;
 }
 
 /**
  * SUBS-002 · Bill-of-quantities rows as the designer types them: item, unit, rate, quantity.
- * A row left blank is not sent. The rate is the scheme's, not our price list's (GAP-080).
+ * A row left blank is not sent. The rate is the scheme's, not our price list's (GAP-080) —
+ * except where FS-110 locks it: on a GGRC calculation that will be saved, the designer picks
+ * each item from the price list and types only the quantity.
  */
 export function LinesEditor({
   idPrefix,
@@ -91,11 +113,61 @@ export function LinesEditor({
   lines,
   problems,
   onChange,
+  priceSource,
 }: LinesEditorProps): React.JSX.Element {
+  const queryClient = useQueryClient();
+  const [pricing, setPricing] = useState<string | null>(null);
   const paths = linePaths(lines, basePath);
+  const locked = priceSource !== undefined;
+  const block = basePath === "head_lines" ? "head" : "field";
   const change = (next: DraftLine): void => {
     onChange(lines.map((line) => (line.key === next.key ? next : line)));
   };
+  /** FS-110 · The picked item at the price list's rate and unit; no price leaves the rate blank. */
+  const pick = (line: DraftLine, product: BoqTemplateProduct): Promise<void> =>
+    log.trace("handlePickPriceListItem", async () => {
+      if (priceSource === undefined) return;
+      setPricing(line.key);
+      const base = {
+        key: line.key,
+        description: product.description,
+        uom: product.uom,
+        qty: line.qty,
+        productId: product.id,
+      };
+      try {
+        const preview = await queryClient.fetchQuery(
+          quotePreviewQueryOptions(priceRequestOf(priceSource, product.id)),
+        );
+        const priced = preview.lines[0];
+        change({
+          ...base,
+          description: priced?.description ?? product.description,
+          uom: priced?.uom ?? product.uom,
+          rate: priced?.rate ?? "",
+        });
+      } catch (error) {
+        // No list prices it (or the catalogue item can't be sold): the line can't be used.
+        if (
+          isApiError(error) &&
+          (error.code === "product_not_priced" ||
+            readFieldErrors(error)?.["lines[0].product_id"] !== undefined)
+        ) {
+          change({ ...base, rate: "" });
+          return;
+        }
+        log.warn("handlePickPriceListItem", "The item couldn't be priced", {
+          context: { productId: product.id },
+          error,
+        });
+        const view = toUserFacingError(error);
+        toast.error(`${product.description} couldn't be priced`, {
+          description: view.description,
+        });
+      } finally {
+        setPricing(null);
+      }
+    });
   /** SUBS-021 · Renaming a filled item drops its product; typing a field clears its notes. */
   const edit = (line: DraftLine, field: LineField, value: string): DraftLine => {
     const { productId, notes, ...rest } = line;
@@ -126,10 +198,10 @@ export function LinesEditor({
           const message =
             path === undefined
               ? undefined
-              : firstProblem(
-                  problems,
-                  LINE_FIELDS.map((field) => `${path}.${field}`),
-                );
+              : firstProblem(problems, [
+                  `${path}.product_id`,
+                  ...LINE_FIELDS.map((field) => `${path}.${field}`),
+                ]);
           const messageId = `${idPrefix}-${line.key}-message`;
           return (
             <li
@@ -142,10 +214,20 @@ export function LinesEditor({
             >
               {LINE_FIELDS.map((field) => {
                 const id = `${idPrefix}-${line.key}-${field}`;
-                const invalid = path !== undefined && problems[`${path}.${field}`] !== undefined;
+                const invalid =
+                  path !== undefined &&
+                  (problems[`${path}.${field}`] !== undefined ||
+                    (field === "description" && problems[`${path}.product_id`] !== undefined));
                 const numeric = field === "rate" || field === "qty";
+                // FS-110 · Locked: the item is picked; its unit and rate are the price list's.
+                const fromList = locked && field !== "qty";
                 // SUBS-021 · A filled line's blank rate or quantity waits to be typed.
-                const toType = numeric && line.productId !== undefined && line[field].trim() === "";
+                const toType =
+                  numeric &&
+                  !fromList &&
+                  line.productId !== undefined &&
+                  line[field].trim() === "";
+                const picking = locked && field === "description" && line.productId === undefined;
                 return (
                   <div
                     key={field}
@@ -163,22 +245,48 @@ export function LinesEditor({
                         of {rowName.toLowerCase()} {number}
                       </span>
                     </label>
-                    <Input
-                      id={id}
-                      value={line[field]}
-                      inputMode={numeric ? "decimal" : undefined}
-                      autoComplete="off"
-                      placeholder={field === "uom" ? "Mtr." : toType ? "Type it" : undefined}
-                      className={cn(
-                        numeric && "tabular-nums",
-                        toType && "border-warning bg-warning-soft",
-                      )}
-                      aria-invalid={invalid || undefined}
-                      aria-describedby={message === undefined ? undefined : messageId}
-                      onChange={(event) => {
-                        change(edit(line, field, event.target.value));
-                      }}
-                    />
+                    {picking && pricing !== line.key ? (
+                      <BoqProductPicker
+                        id={id}
+                        block={block}
+                        placeholder="Pick from the price list"
+                        aria-describedby={message === undefined ? undefined : messageId}
+                        onPick={(product) => {
+                          void pick(line, product);
+                        }}
+                      />
+                    ) : (
+                      <Input
+                        id={id}
+                        value={
+                          picking ? "Pricing…" : fromList && line[field] === "" ? "—" : line[field]
+                        }
+                        readOnly={fromList}
+                        inputMode={numeric && !fromList ? "decimal" : undefined}
+                        autoComplete="off"
+                        placeholder={
+                          fromList
+                            ? undefined
+                            : field === "uom"
+                              ? "Mtr."
+                              : toType
+                                ? "Type it"
+                                : undefined
+                        }
+                        className={cn(
+                          numeric && "tabular-nums",
+                          toType && "border-warning bg-warning-soft",
+                          fromList && "bg-muted text-muted-foreground",
+                        )}
+                        aria-invalid={invalid || undefined}
+                        aria-busy={picking || undefined}
+                        aria-describedby={message === undefined ? undefined : messageId}
+                        onChange={(event) => {
+                          if (fromList) return;
+                          change(edit(line, field, event.target.value));
+                        }}
+                      />
+                    )}
                   </div>
                 );
               })}
@@ -240,6 +348,8 @@ export interface CropBlockCardProps {
   onChange: (next: DraftCrop) => void;
   /** Absent for the first block, which always stays. */
   onRemove?: (() => void) | undefined;
+  /** FS-110 · Lines come from this price source (GGRC, to be saved). */
+  priceSource?: PriceSource | undefined;
 }
 
 function standardOf(catalogue: readonly SubsidyCrop[], name: string | null): string | null {
@@ -259,6 +369,7 @@ export function CropBlockCard({
   problems,
   onChange,
   onRemove,
+  priceSource,
 }: CropBlockCardProps): React.JSX.Element {
   const at = `crops[${String(index)}]`;
   const id = `crop-${String(index)}`;
@@ -426,6 +537,7 @@ export function CropBlockCard({
               lines={crop.lines}
               problems={problems}
               onChange={setter("lines")}
+              priceSource={priceSource}
             />
           </div>
         )}
@@ -448,7 +560,11 @@ export function HeadUnitCard({
   draft,
   problems,
   onChange,
-}: Omit<QuotationCostsCardProps, "system">): React.JSX.Element {
+  priceSource,
+}: Omit<QuotationCostsCardProps, "system"> & {
+  /** FS-110 · Lines come from this price source (GGRC, to be saved). */
+  priceSource?: PriceSource | undefined;
+}): React.JSX.Element {
   return (
     <Card>
       <CardHeader>
@@ -469,6 +585,7 @@ export function HeadUnitCard({
           onChange={(headLines) => {
             onChange({ ...draft, headLines });
           }}
+          priceSource={priceSource}
         />
       </CardContent>
     </Card>

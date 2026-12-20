@@ -11,6 +11,8 @@ import {
   getCommissionPreview,
   getLiveCommission,
   listCommissionRates,
+  listCommissions,
+  listMyCommissions,
   payCommission,
   recordCommission,
 } from "@/features/commission/api/commission.api";
@@ -23,11 +25,13 @@ import { writeMockRole } from "@/lib/dev/mock-settings";
 import { shiftCalendarDay, todayInIndia } from "@/lib/format";
 import { mockMeFor } from "@/mocks/data/sessions";
 import { mockDb, resetMockDb } from "@/mocks/db";
+import { mockCommissions } from "@/mocks/handlers/commission";
 import { mockApplications } from "@/mocks/handlers/subsidy-applications";
 import { server } from "@/mocks/node";
 import { renderWithProviders } from "@/test/render";
 
 import { CommissionsList } from "./commissions-list";
+import { MyCommissions } from "./my-commissions";
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof NextNavigation>()),
@@ -84,6 +88,8 @@ const ROUND = {
   gi_fitting: "3000",
   pvc_hdpe_fitting: "1570.30",
   installation: null,
+  transportation: null,
+  commission_pct: null,
   tod_base: null,
   remark: null,
 };
@@ -136,13 +142,40 @@ describe("[SUBS-016] Stage 18 — the contract", () => {
     expect(readFieldErrors(error)?.gi_fitting).toMatch(/more than the cost/);
   });
 
-  it("has no rate once the scheme's rate is retired before the full-FP date", async () => {
+  it("takes the lead's % (FS-110), or one typed here, and refuses when neither is set", async () => {
+    const applicationId = closedApplication();
+    const leadId = mockApplications().find((item) => item.id === applicationId)?.lead.id;
+    const lead = mockDb.leads.find((item) => item.id === leadId);
+    if (lead === undefined) throw new Error("The closed application has no lead");
+
+    const typed = await recordCommission(applicationId, {
+      body: { ...ROUND, commission_pct: "4", transportation: "2000" },
+      idempotencyKey: key(),
+    });
+    // Transportation leaves the base: ₹1,02,000 − 2,000 = ₹1,00,000, at the typed 4%.
+    expect(typed).toMatchObject({
+      commissionBase: "100000.00",
+      commissionAmount: "4000.00",
+      commissionPctSource: "recorded",
+      transportation: "2000.00",
+    });
+
+    lead.commission_pct = null;
+    expect((await getCommissionPreview(applicationId)).commissionPct).toBeNull();
+    const error = await recordCommission(applicationId, {
+      body: ROUND,
+      idempotencyKey: key(),
+    }).catch((caught: unknown) => caught);
+    expect(isApiError(error) ? error.code : null).toBe("commission_pct_missing");
+    expect(readFieldErrors(error)?.commission_pct).toMatch(/on the lead/);
+  });
+
+  it("previews TOD from the rate table and 0 once it is retired", async () => {
     const applicationId = closedApplication();
     const closedOn = mockApplications().find(
       (item) => item.id === applicationId,
     )?.full_fp_received_on;
     if (closedOn == null) throw new Error("The closed application has no full-FP date");
-    // A 0% scheme-wide rate from that day retires the 5% one.
     await addCommissionRate({
       body: {
         scheme: "GGRC",
@@ -156,10 +189,9 @@ describe("[SUBS-016] Stage 18 — the contract", () => {
       idempotencyKey: key(),
     });
 
-    expect((await getCommissionPreview(applicationId)).commissionPct).toBeNull();
-    expect(
-      await codeOf(recordCommission(applicationId, { body: ROUND, idempotencyKey: key() })),
-    ).toBe("no_rate");
+    const preview = await getCommissionPreview(applicationId);
+    expect(preview).toMatchObject({ commissionPct: "5.00", todPct: "0.00" });
+    expect(preview.payableFrom).not.toBeNull();
   });
 });
 
@@ -200,6 +232,20 @@ describe("[SUBS-017] Accounts — the contract", () => {
         }),
       ),
     ).toBe("validation_error");
+    // FS-110 Part D: not before a calendar month after full FP.
+    expect(mine.payableFrom).not.toBeNull();
+    const stored = mockDb.commissions?.find((item) => item.id === mine.id);
+    if (stored === undefined) throw new Error("The recorded commission is not stored");
+    stored.payable_from = tomorrow;
+    expect(
+      await codeOf(
+        payCommission(mine.id, {
+          body: { paid_on: todayInIndia(), payment_reference: "UTR1" },
+          idempotencyKey: key(),
+        }),
+      ),
+    ).toBe("not_yet_payable");
+    stored.payable_from = todayInIndia();
     const paid = await payCommission(mine.id, {
       body: { paid_on: todayInIndia(), payment_reference: "NEFT UTR 4471" },
       idempotencyKey: key(),
@@ -219,6 +265,65 @@ describe("[SUBS-017] Accounts — the contract", () => {
         decideCommission("anything", "approve", { body: { remark: null }, idempotencyKey: key() }),
       ),
     ).toBe("forbidden");
+  });
+});
+
+describe("[SUBS-017] Commission per lead — the contract (FS-110)", () => {
+  afterEach(() => {
+    resetMockDb();
+    writeMockRole("admin");
+  });
+
+  function leadOf(applicationId: string): NonNullable<(typeof mockDb.leads)[number]> {
+    const leadId = mockApplications().find((item) => item.id === applicationId)?.lead.id;
+    const lead = mockDb.leads.find((item) => item.id === leadId);
+    if (lead === undefined) throw new Error("The application has no lead");
+    return lead;
+  }
+
+  it("refuses to approve once the lead's % moved after recording", async () => {
+    writeMockRole("admin");
+    const applicationId = closedApplication();
+    const recorded = await recordCommission(applicationId, { body: ROUND, idempotencyKey: key() });
+    expect(recorded.commissionPctSource).toBe("lead");
+    leadOf(applicationId).commission_pct = "6.00";
+
+    writeMockRole("account_manager");
+    expect(
+      await codeOf(
+        decideCommission(recorded.id, "approve", { body: { remark: null }, idempotencyKey: key() }),
+      ),
+    ).toBe("commission_pct_changed");
+  });
+
+  it("lists only what is payable now with due", async () => {
+    writeMockRole("account_manager");
+    const [seeded] = mockCommissions();
+    if (seeded === undefined) throw new Error("No seeded commission");
+    seeded.status = "approved";
+    seeded.payable_from = shiftCalendarDay(todayInIndia(), 5);
+    expect((await listCommissions({ status: null, due: true, cursor: null })).items).toHaveLength(
+      0,
+    );
+    seeded.payable_from = todayInIndia();
+    expect((await listCommissions({ status: null, due: true, cursor: null })).items).toHaveLength(
+      1,
+    );
+  });
+
+  it("keeps the staff list from dealers, and shows a dealer only its own", async () => {
+    const [seeded] = mockCommissions();
+    if (seeded === undefined) throw new Error("No seeded commission");
+    expect(await codeOf(listMyCommissions())).toBe("dealer_only");
+
+    writeMockRole("dealer");
+    expect(await codeOf(listCommissions({ status: null, cursor: null }))).toBe("staff_only");
+    expect(await listMyCommissions()).toEqual([]);
+
+    seeded.partner = { id: "prt-201", name: "Shah Agro Traders" };
+    const [mine] = await listMyCommissions();
+    expect(mine).toMatchObject({ status: "calculated", total: seeded.total });
+    expect(mine).not.toHaveProperty("remark");
   });
 });
 
@@ -303,18 +408,30 @@ describe("[SUBS-016] Stage 18 — the screen", () => {
     expect(gi).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("says when no rate is in force, with the way to add one", async () => {
-    mockDb.commissionRates = [];
+  it("asks for a % when the lead has none, then records the typed one (FS-110)", async () => {
     mockDb.commissions = [];
-    show(<ApplicationDetail applicationId={closedApplication()} />);
+    const applicationId = closedApplication();
+    const leadId = mockApplications().find((item) => item.id === applicationId)?.lead.id;
+    const lead = mockDb.leads.find((item) => item.id === leadId);
+    if (lead === undefined) throw new Error("The closed application has no lead");
+    lead.commission_pct = null;
+    const user = show(<ApplicationDetail applicationId={applicationId} />);
 
-    expect(
-      await screen.findByText(/No commission rate is in force for Babra Farm Supplies/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Commission rates/ })).toHaveAttribute(
-      "href",
-      "/subsidy-masters?table=commission",
-    );
+    expect(await screen.findByText(/The lead has no commission % yet\./)).toBeInTheDocument();
+    const card = screen.getByRole("region", { name: /Dealer commission/ });
+    const form = await within(card).findByRole("form", { name: /Record the commission/ });
+    await user.click(within(form).getByRole("button", { name: /Record/ }));
+    const pct = within(form).getByLabelText("Commission %");
+    expect(await within(form).findByText(/Type one, or set it on the lead/)).toBeInTheDocument();
+    expect(pct).toHaveAttribute("aria-invalid", "true");
+
+    await user.type(within(form).getByLabelText("GI fittings"), "3000");
+    await user.type(within(form).getByLabelText("PVC and HDPE fittings"), "1570.30");
+    await user.type(pct, "4");
+    await user.click(within(form).getByRole("button", { name: /Record/ }));
+    expect(await screen.findByText(/Commission recorded/)).toBeInTheDocument();
+    // The recorded card replaces the form's, so look on the screen, not in the old card.
+    expect(await screen.findByText(/Typed when recording/)).toHaveTextContent("4%");
   });
 
   it("shows nothing on an application still open", async () => {
@@ -403,5 +520,36 @@ describe("[SUBS-018] Commission rates — the screen", () => {
 
     expect(await screen.findByText("Rate added")).toBeInTheDocument();
     expect(mockDb.commissionRates[0]?.commission_pct).toBe("5.50");
+  });
+});
+
+describe("[SUBS-022] My commissions — the screen (FS-110)", () => {
+  afterEach(() => {
+    resetMockDb();
+    writeMockRole("admin");
+  });
+
+  it("shows a dealer what is on the way and what is paid, in its own words", async () => {
+    const [seeded] = mockCommissions();
+    if (seeded === undefined) throw new Error("No seeded commission");
+    seeded.partner = { id: "prt-201", name: "Shah Agro Traders" };
+    seeded.status = "approved";
+    seeded.payable_from = shiftCalendarDay(todayInIndia(), 9);
+    signInAs("dealer");
+    show(<MyCommissions />);
+
+    const list = await screen.findByRole("list", { name: "My commissions" });
+    const [row] = within(list).getAllByRole("listitem");
+    if (row === undefined) throw new Error("No row");
+    expect(within(row).getByText("Approved")).toBeInTheDocument();
+    expect(within(row).getByText(/^Payable from /)).toBeInTheDocument();
+    expect(screen.getByText("On the way")).toBeInTheDocument();
+    expect(screen.queryByText(/Recorded by/)).not.toBeInTheDocument();
+  });
+
+  it("says when there are none yet", async () => {
+    signInAs("dealer");
+    show(<MyCommissions />);
+    expect(await screen.findByText("No commissions yet")).toBeInTheDocument();
   });
 });

@@ -50,8 +50,13 @@ export function useSubsidyCalculation(
   draft: CalculatorDraft,
   system: SystemConfig,
   scheme: string | null = null,
+  /** FS-110 · The lines must be price-list items: a GGRC calculation that will be saved. */
+  locked = false,
 ): SubsidyCalculationState {
-  const plan = useMemo(() => planCalculation(draft, system, scheme), [draft, system, scheme]);
+  const plan = useMemo(
+    () => planCalculation(draft, system, scheme, locked),
+    [draft, system, scheme, locked],
+  );
   const debounced = useDebouncedValue(plan, CALCULATE_DEBOUNCE_MS);
   const query = useQuery({
     ...subsidyCalculationQueryOptions(debounced.request ?? NOTHING),

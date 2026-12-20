@@ -77,3 +77,20 @@ export function can(
     (permission) => permission.module === module && permission.actions.includes(action),
   );
 }
+
+/**
+ * FS-110 · Whether the grant reaches company-wide (`global` scope): the backend's "admin" for
+ * what only an administrator may do, such as changing who looks after a dealer.
+ */
+export function canEverywhere(
+  permissions: readonly ModulePermission[],
+  module: ModuleCode,
+  action: PermissionAction = "view",
+): boolean {
+  return permissions.some(
+    (permission) =>
+      permission.module === module &&
+      permission.actions.includes(action) &&
+      permission.scope === "global",
+  );
+}

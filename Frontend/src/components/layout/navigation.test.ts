@@ -132,6 +132,12 @@ describe("[APP-006] route guards", () => {
     expect(canOpenPath("/dashboard", dealer, "partner_user")).toBe(true);
   });
 
+  it("[SUBS-022] opens My commissions to partners only, and Dealer commissions to staff only", () => {
+    expect(canOpenPath("/my-commissions", dealer, "partner_user")).toBe(true);
+    expect(canOpenPath("/my-commissions", admin, "staff")).toBe(false);
+    expect(canOpenPath("/dealer-commissions", dealer, "partner_user")).toBe(false);
+  });
+
   it("lets staff with the permission in, and keeps out staff without it", () => {
     expect(canOpenPath("/approval-limits", admin, "staff")).toBe(true);
     expect(canOpenPath("/leads/duplicates", admin, "staff")).toBe(true);
