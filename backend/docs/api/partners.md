@@ -41,6 +41,7 @@ means nothing in your scope; 403 means you may not view partners at all.
 | `partner_type` | query | string \| null |  | distributor, dealer or sub_dealer. |
 | `parent_id` | query | string \| null |  | Children of this partner. |
 | `is_active` | query | boolean \| null |  |  |
+| `employee_id` | query | string \| null |  | FS-109: the partners this staff user looks after now ("my dealers" with your own id). |
 | `limit` | query | integer |  |  |
 | `cursor` | query | string \| null |  | From a previous page's next_cursor. |
 
@@ -90,6 +91,7 @@ down under itself. `price_tier` is set to the type. The code must be unique.
 | `is_gst_registered` | boolean |  | Default `False`. |
 | `credit_limit` | number \| string \| null |  | Staff only. Rupees. |
 | `payment_terms_days` | integer \| null |  | Staff only. |
+| `employee_ids` | string[] \| null |  | FS-109 (BE-040): the staff who look after this partner, the whole set; [] removes everyone. Staff only (a partner login: 422 set by staff only). At most 10. A new id must be an active staff user, from any office; one already linked is kept whatever its state. |
 
 **Responses**
 
@@ -125,6 +127,7 @@ narrow the filters. An empty list gives a file with the header row only.
 | `partner_type` | query | string \| null |  | distributor, dealer or sub_dealer. |
 | `parent_id` | query | string \| null |  | Children of this partner. |
 | `is_active` | query | boolean \| null |  |  |
+| `employee_id` | query | string \| null |  | FS-109: the partners this staff user looks after now ("my dealers" with your own id). |
 
 **Responses**
 
@@ -194,6 +197,7 @@ terms, the territory and the type are staff-only or never change.
 | `territory_id` | string \| null |  | Staff only. |
 | `credit_limit` | number \| string \| null |  | Staff only. |
 | `payment_terms_days` | integer \| null |  | Staff only. |
+| `employee_ids` | string[] \| null |  | FS-109 (BE-040): the staff who look after this partner, the whole set; [] removes everyone. Staff only (a partner login: 422 set by staff only). At most 10. A new id must be an active staff user, from any office; one already linked is kept whatever its state. Omit to keep. |
 
 **Responses**
 
@@ -324,6 +328,7 @@ many, and each is reactivated through `PATCH /users/{id}`.
 | `payment_terms_days` | integer \| null | yes | Null unless the reader may edit partners. |
 | `is_active` | boolean | yes |  |
 | `users` | integer | yes | Active partner users anchored here. |
+| `employees` | PartnerEmployee[] |  | FS-109 (BE-040): the staff who look after this partner now, by name. The whole list: send it back whole as employee_ids. Grants nothing yet. |
 | `created_at` | string | yes |  |
 
 **`PartnerCreate`**
@@ -344,6 +349,15 @@ many, and each is reactivated through `PATCH /users/{id}`.
 | `is_gst_registered` | boolean |  | Default `False`. |
 | `credit_limit` | number \| string \| null |  | Staff only. Rupees. |
 | `payment_terms_days` | integer \| null |  | Staff only. |
+| `employee_ids` | string[] \| null |  | FS-109 (BE-040): the staff who look after this partner, the whole set; [] removes everyone. Staff only (a partner login: 422 set by staff only). At most 10. A new id must be an active staff user, from any office; one already linked is kept whatever its state. |
+
+**`PartnerEmployee`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `full_name` | string | yes |  |
+| `is_active` | boolean | yes | False once the person is switched off or deleted. The link stays until someone removes it. |
 
 **`PartnerPage`**
 
@@ -375,6 +389,7 @@ many, and each is reactivated through `PATCH /users/{id}`.
 | `territory_id` | string \| null |  | Staff only. |
 | `credit_limit` | number \| string \| null |  | Staff only. |
 | `payment_terms_days` | integer \| null |  | Staff only. |
+| `employee_ids` | string[] \| null |  | FS-109 (BE-040): the staff who look after this partner, the whole set; [] removes everyone. Staff only (a partner login: 422 set by staff only). At most 10. A new id must be an active staff user, from any office; one already linked is kept whatever its state. Omit to keep. |
 
 **`PartnerStateChange`**
 
@@ -398,6 +413,7 @@ many, and each is reactivated through `PATCH /users/{id}`.
 | `payment_terms_days` | integer \| null | yes | Null unless the reader may edit partners. |
 | `is_active` | boolean | yes |  |
 | `users` | integer | yes | Active partner users anchored here. |
+| `employees` | PartnerEmployee[] |  | FS-109 (BE-040): the staff who look after this partner now, by name. The whole list: send it back whole as employee_ids. Grants nothing yet. |
 | `created_at` | string | yes |  |
 | `users_inactive` | integer | yes | Partner users anchored here who are inactive. Reopening restores none of them. |
 

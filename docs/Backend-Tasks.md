@@ -126,8 +126,8 @@ in the same shape. Never renumber or reuse a number.
 
 **Dealers and their employees** — the client's ask of 24 Oct. The questions are in the client document *Polysil CRM — Employees on dealers* (24 Oct); each item says whether it can start before the answers.
 
-- [ ] **BE-039** · A quotation for a dealer or distributor, with no farmer's lead · QUOT-004, QUOT-006 · high · **can start now**
-- [ ] **BE-040** · The employee(s) who look after a dealer or distributor · CHNL-001 · high · **the link can start now; what it grants waits on the client**
+- [x] **BE-039** · A quotation for a dealer or distributor, with no farmer's lead · QUOT-004, QUOT-006 · high
+- [x] **BE-040** · The employee(s) who look after a dealer or distributor · CHNL-001 · high · **the link is done; what it grants waits on the client**
 - [ ] **BE-041** · An employee's leads go to their dealer when the employee leaves · ADMN-004, LEAD-008 · normal · **waits on the client**
 
 **From the 3 Nov pick-up** — what the frontend found while building the backend's changes of 23 Oct to 3 Nov.
@@ -144,7 +144,7 @@ in the same shape. Never renumber or reuse a number.
 
 **From the client's report of 28 Nov**: a GGRC drip quotation's items, installation and sump are typed, not taken from the price list
 
-- [ ] **BE-045** · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area · SUBS-002, SUBS-004, QUOT-014 · high · **with decisions**
+- [ ] **BE-045** · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area · SUBS-002, SUBS-004, QUOT-014 · high · **narrowed 17 Dec: three asks left, waiting on the client**
 
 **From the client's decision of 3 Dec**: dealers keep their own stock and invoices (Q51)
 
@@ -152,8 +152,8 @@ in the same shape. Never renumber or reuse a number.
 
 **From the client's ask of 3 Dec**: a picture on each marketing material item
 
-- [ ] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal · **can start now**
-- [ ] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high · **can start now**
+- [x] **BE-047** · Upload a picture for a marketing material item, and send it on the catalogue (`image_url`, GAP-329) · MKT-002, MKT-003 · normal
+- [x] **BE-048** · Tell the Android app its latest release and the oldest version still allowed: `GET /app/android/latest` · APP-017 · high
 
 **From the client's sheet of 4 Dec** (`Customer_relationship_app_flow.xlsx`): the Polysil website, edited from an Admin "Public Website" tab, with the details visible after a mobile sign-in
 
@@ -839,7 +839,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-039 · A quotation for a dealer or distributor, with no farmer's lead
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 24 Oct 2026 · QUOT-004, QUOT-006 · the client: "employees can't process existing dealers' and distributors' quotations"
 - **What:**
   - Today `POST /quotations` needs a `lead_id`: every quotation is a farmer's. The client needs quotations where **the dealer is the buyer**, buying stock, with no farmer involved.
@@ -850,12 +850,17 @@ in the same shape. Never renumber or reuse a number.
   - Lists and filters (`GET /quotations?partner_id=`) need to work without a lead; the lead column is empty.
 - **Why it can start now:** the client's open questions 6 and 7 (approvals, delivery address) only change defaults. The defaults above match how orders already work.
 - **Done when:** it is in `quotations.md`. The frontend then adds "New quotation for a dealer", reusing the dealer picker built for SO-012.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #293
+- **Backend notes:** shipped as FS-109 Part A (migration 106; `backend/docs/handover/dealer-quotations-and-employees.md`; `docs/api/quotations.md`).
+  - `POST /quotations` without `lead_id` and with `partner_id`: the dealer is the buyer. Party, place of supply and territory default from the dealer's record; priced at its tier; `sales_type` commercial (default) or industrial.
+  - New `buyer` (`"farmer"` / `"partner"`) on every quotation and list row, and the list filter `?buyer=`. `lead` is null on a dealer's quotation.
+  - Pick the dealer with `GET /lookups/partners` (not `for=order`: its supplier rows are refused with `partner_not_readable`).
+  - New codes: `lead_or_partner_required`, `partner_not_readable`, `sales_type_needs_lead`, `buyer_fixed` (the dealer cannot change on the draft), `partner_closed`, `no_office`; on the order, `buyer_mixed` (with a farmer's quotation) and `buyer_not_you` (a dealer login ordering another dealer's).
+  - Approval and delivery follow the dealer sales order defaults (your Q5, Q6).
 
 ### BE-040 · The employee(s) who look after a dealer or distributor
 
-- **Status:** ⬜ Open · **the link can start now; what it grants waits on the client**
+- **Status:** ✅ Done (the link) · what it grants waits on the client
 - **Asked:** 24 Oct 2026 · CHNL-001 · the client: "there is no employee selection in dealer, need to add employees in dealer"
 - **What:**
   - **Can start now:**
@@ -864,8 +869,14 @@ in the same shape. Never renumber or reuse a number.
     - Filter `GET /partners?employee_id=` and `GET /lookups/partners?mine=true`, for "my dealers".
   - **Waits on the client** (questions 2–5): whether a sub-dealer follows its dealer's employee; who may set it (Admin only, or managers too); what it grants (the dealer's orders, payments, ledger and credit); and whether only the assigned employee may make the dealer's quotations and orders.
 - **Done when:** the link is in `partners.md`. The frontend adds the field to the partner form and "My dealers". The rules follow the client's answers.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #293
+- **Backend notes:** shipped as FS-109 Part B (migration 106; `backend/docs/handover/dealer-quotations-and-employees.md`; `docs/api/partners.md`).
+  - `employees: [{id, full_name, is_active}]` on every partner (list, get, and the create, patch, close and reopen answers). A dealer's own login sees it too.
+  - `employee_ids` on `POST` and `PATCH /partners`: the **whole** list (`[]` clears, omit keeps). At most 10. A new id must be an active staff user, from any office; someone already on the list who has since left does not block the save. A patch with only `employee_ids` is fine. A dealer's login sending it: 422 "set by staff only".
+  - "My dealers": `GET /partners?employee_id=<id>` (also on the export) and `GET /lookups/partners?mine=true` (staff only; with `for=order` the supplier rows drop out).
+  - The partner export gains an Employees column; the partner's history gets `partner.employees_changed`.
+  - Staff picker: `GET /staff-directory`, which leaves out the caller, so nobody can add themselves yet.
+  - The link grants nothing and restricts nothing; a sub-dealer does not inherit. These wait on the client (your questions 4 to 7).
 
 ### BE-041 · An employee's leads go to their dealer when the employee leaves
 
@@ -953,7 +964,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-045 · Subsidy quotation lines from the subsidised price list, with per-hectare items priced by area
 
-- **Status:** ⬜ Open · **with decisions** (below)
+- **Status:** ⬜ Open · **narrowed 17 Dec**: three asks left, waiting on the client
 - **Asked:** 28 Nov 2026 · SUBS-002, SUBS-004, QUOT-014 · the client's screenshot of *Start a subsidy application* (GGRC, Drip, POL/GJ/2026-27/00015)
 - **What the client said:**
   - "Product and price not linked."
@@ -980,7 +991,11 @@ in the same shape. Never renumber or reuse a number.
   - a field-unit or head-unit line priced from the subsidised list, and the four per-hectare items with their area quantity, calculate, save and print;
   - the request and response shapes are in `subsidy.md`, `subsidy-applications.md` and `quotations.md`.
 - **Done in:** —
-- **Backend notes:** —
+- **Backend notes (17 Dec, narrowing):** the BOQ templates (FS-108, #288) cover asks 1 and 2 for templated lines: a template row takes its product, unit and rate from the subsidised price list in force, and a per-Ha row its quantity from the crop's own area (decision 1 answered: each crop block's area, as the client's workbook does). Ask 4 (the GGRC list): loaded on the test box from the 13 June workbook; prod waits on the client confirming it. **What is left:**
+  1. `installation_rate_per_ha` and `sump.rate_per_ha` are still typed rupees per Ha.
+  2. Choosing the sump automatically (decision 2, client question 1 of 17 Dec).
+  3. Locking price-list rates (decision 3, client question 2): today the rate is editable; lock it on the screen if the client says so.
+  A product row added by hand outside a template still takes a typed rate; say if you need a price lookup there.
 - **Frontend then (plan item 52, waiting on this):**
   - a product search in each field-unit and head-unit row, filling the unit and rate;
   - automatic rows for the per-hectare items, showing their quantity from the area;
@@ -1084,7 +1099,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-047 · Upload a picture for a marketing material item, and send it on the catalogue
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 3 Dec 2026 · MKT-002, MKT-003 · the client's ask: "uploading image and showing it appropriately in preview with each item"
 - **What happens today:**
   - `Material.image_url` is in `backend/api/schemas/marketing.py` and `marketing-material.md`, described as "Not built yet (GAP-329)". It is always `null`.
@@ -1099,13 +1114,13 @@ in the same shape. Never renumber or reuse a number.
 - **Errors the frontend will show:** `413` over 10 MB; `422 attachment_type` for a file that isn't JPEG, PNG or WebP (HEIC: say if you convert it or refuse it, since iPhone photos are HEIC); `404` for an item not in scope; `403` without `edit`.
 - **Why:** the client wants each item's picture in the catalogue and when ordering, so a dealer or field officer sees what they are ordering (a banner, a leaflet, a cap) instead of only its name.
 - **Done when:** an item uploaded with a picture returns a loadable `image_url` on `GET /marketing-materials`, for an admin and for a dealer; removing it returns `null`; `marketing-material.md` has the endpoints and fields.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-100 (`backend/docs/handover/marketing-pictures.md`). Ticked late, 17 Dec.
 - **Frontend then:** an image picker on the catalogue item (Admin and Marketing: add, replace, remove, with a preview before saving), the picture as a thumbnail on each item in the catalogue and in the order dialog, tap to see it full size, and a neat placeholder for an item without one. The schema already reads `image_url`.
 
 ### BE-048 · Tell the Android app its latest release and the oldest version still allowed
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** ✅ Done
 - **Asked:** 3 Dec 2026 · APP-017 · the client's ask: the app should say when an update is out, update when the user taps Install, and be able to make an update required
 - **What happens today:** nothing tells the app a new APK exists. Staff learn of one by word of mouth and install it by hand from GitHub Releases.
 - **How a release is described (frontend side, PR #274):** the Android APK workflow now asks, every time it is run, whether the release is **optional** or **required**, and for a line of notes for staff. Next to each APK on the GitHub Release (`android-v<version>`, public repo) it publishes `polysil-tracking-<version>-<host>.json`:
@@ -1140,8 +1155,8 @@ in the same shape. Never renumber or reuse a number.
 - **Why not hard-code it:** a required release must take effect the moment it's published, without a backend deploy.
 - **Done when:** with the 0.1.4 release published for `crm.polysilirrigation.com`, `GET /app/android/latest` on production answers it, without a token; marking a release required raises `min_version_code`; `docs/api/` has the endpoint.
 - **Frontend note (8 Dec 2026, PR #282):** read against the FS-101 handover (#280). The app calls it from the WebView through the same API client as every screen. The WebView loads the live site and the API is at `/api/v1` on the same origin, so it isn't a cross-origin call and CORS needs nothing. `{data: null}`, `503` and `429` carry on, and a `503` or `429` isn't retried. The call gives up after 5 seconds. The frontend keeps its mock on until #280 is deployed; tick this box once it is.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #280 (merged into `integration` 8 Dec 2026)
+- **Backend notes:** shipped as FS-101 (`backend/docs/handover/android-update-check.md`). Ticked late, 17 Dec.
 - **Frontend then:** connect APP-017 (built on mocks in PR #274: the launch check, banner, menu, bell entry and the "Update to continue" screen) and move it out of the mocks-only list.
 
 ### BE-049 · The website's content: items for every section, uploads, settings and SEO

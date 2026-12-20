@@ -279,7 +279,8 @@ jobs:
     # the pull request is marked ready. After-merge and nightly always run it.
     if: needs.changes.outputs.backend == 'true' && inputs.slow-suites
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The suite alone took 28.5 minutes in December; 30 cut a passing run off at the end.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: backend

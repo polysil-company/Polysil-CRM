@@ -2230,7 +2230,8 @@ async def list_lost_reasons(db: AsyncSession) -> list[LookupItem]:
 
 
 async def list_partners(db: AsyncSession, *, q: str | None = None,
-                        limit: int = 50, for_order: bool = False) -> list[PartnerPick]:
+                        limit: int = 50, for_order: bool = False,
+                        mine_of: str | None = None) -> list[PartnerPick]:
     """The partner picker for assignment (FS-003 4). channel_partner's own policies
     scope it: a dealer sees its subtree, a manager the partners in its territories,
     an admin all. q matches the name, the code, the contact person or one of the
@@ -2252,14 +2253,20 @@ async def list_partners(db: AsyncSession, *, q: str | None = None,
            AND (CAST(:like AS text) IS NULL
                 OR cp.name ILIKE CAST(:like AS text) OR cp.code ILIKE CAST(:like AS text)
                 OR cp.contact_name ILIKE CAST(:like AS text)
-                OR cp.id IN (SELECT partner_ids_by_user_name(CAST(:like AS text))))"""
+                OR cp.id IN (SELECT partner_ids_by_user_name(CAST(:like AS text))))
+           AND (CAST(:mine AS uuid) IS NULL
+                OR cp.id IN (SELECT e.partner_id FROM partner_employee e
+                              WHERE e.user_id = CAST(:mine AS uuid) AND e.ended_at IS NULL))"""
     suppliers = """
         UNION ALL
         SELECT s.id, s.code, s.name, 'distributor', s.territory_id, s.territory_name,
                s.territory_level, true
           FROM order_suppliers(CAST(:like AS text), :lim) s"""
-    sql = f"SELECT * FROM ({area}{suppliers if for_order else ''}) x ORDER BY name, id LIMIT :lim"
-    rows = (await db.execute(text(sql), {"like": like, "lim": limit})).all()
+    # FS-109: "my dealers" are the caller's own links, so the supplier rows drop out
+    with_suppliers = for_order and mine_of is None
+    sql = (f"SELECT * FROM ({area}{suppliers if with_suppliers else ''}) x "
+           "ORDER BY name, id LIMIT :lim")
+    rows = (await db.execute(text(sql), {"like": like, "lim": limit, "mine": mine_of})).all()
     return [PartnerPick(
         id=str(r.id), code=r.code, name=r.name, partner_type=r.ptype,
         territory=TerritoryParent(id=str(r.tid), name=r.tname, level=r.tlevel) if r.tid else None,

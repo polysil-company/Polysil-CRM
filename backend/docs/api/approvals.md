@@ -771,7 +771,8 @@ One approval chain.
 | `status` | `draft` \| `sent` \| `viewed` \| `accepted` \| `rejected` \| `negotiation` \| `expired` | yes |  |
 | `sales_type` | `commercial` \| `industrial` \| `export` \| `subsidised` \| `marketing` \| `sample` | yes |  |
 | `source` | `internal` \| `external` | yes |  |
-| `lead` | LeadRef \| null | yes | Null when the lead is deleted or outside your lead scope. |
+| `lead` | LeadRef \| null | yes | Null when the lead is deleted or outside your lead scope, and on a dealer's own purchase (buyer partner), which has none. |
+| `buyer` | `farmer` \| `partner` | yes | FS-109: farmer for a lead's quotation, partner for a dealer or distributor buying stock (no lead). |
 | `party` | Party | yes |  |
 | `partner` | api__schemas__leads__PartnerRef \| null | yes |  |
 | `owner` | UserRef \| null | yes | The lead's owner; null while unassigned. |
