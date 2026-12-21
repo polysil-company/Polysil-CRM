@@ -50,8 +50,14 @@ const REFUSALS: Readonly<Record<string, { title: string; description: string }>>
   },
 };
 
+/** What the field reads of a lead; the lead page passes the whole lead. */
+export type CommissionPctLead = Pick<
+  Lead,
+  "id" | "stage" | "commissionPct" | "customerName" | "channelPartner"
+>;
+
 /** The stages whose commission % can still change: a won lead takes this field alone. */
-function mayChange(lead: Lead): boolean {
+function mayChange(lead: CommissionPctLead): boolean {
   return lead.stage !== "lost" && lead.stage !== "merged";
 }
 
@@ -64,7 +70,7 @@ export function LeadCommissionPct({
   lead,
   canChange,
 }: {
-  lead: Lead;
+  lead: CommissionPctLead;
   /** Staff with leads.edit. A dealer login is refused by the backend anyway. */
   canChange: boolean;
 }): React.JSX.Element {
@@ -80,7 +86,7 @@ export function LeadCommissionPct({
   );
 }
 
-function CommissionPctDialog({ lead }: { lead: Lead }): React.JSX.Element {
+function CommissionPctDialog({ lead }: { lead: CommissionPctLead }): React.JSX.Element {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);

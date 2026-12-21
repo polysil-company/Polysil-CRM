@@ -122,3 +122,43 @@ export const SingleChoice: Story = {
 export const SingleChoiceLoading: Story = {
   render: () => <SingleFilterPillDemo initial={null} options={[]} />,
 };
+
+const OFFICES: readonly FilterOption<string>[] = [
+  "Ahmedabad Head Office",
+  "Rajkot Area Office",
+  "Pratapgarh District, UP",
+  "Jaipur District, RJ",
+  "Nashik Area Office",
+  "Indore District, MP",
+  "Vadodara Area Office",
+  "Surat District, GJ",
+].map((name) => ({ value: name.toLowerCase().replaceAll(" ", "-"), label: name }));
+
+/** A long list searched on the server: here the story filters locally, the app asks the API. */
+function SearchedPillDemo({ initial }: { initial: string | null }): React.JSX.Element {
+  const [selected, setSelected] = useState<string | null>(initial);
+  const [q, setQ] = useState("");
+  const shown = OFFICES.filter((office) => office.label.toLowerCase().includes(q.toLowerCase()));
+
+  return (
+    <SingleFilterPill
+      label="Office"
+      options={shown}
+      selected={selected}
+      selectedLabel="1 chosen"
+      search={{ label: "Search offices", value: q, onSearch: setQ }}
+      emptyMessage={`No offices match “${q}”.`}
+      onChange={setSelected}
+    />
+  );
+}
+
+/** A search box above the options, which scroll under it; the pill keeps the chosen name. */
+export const SingleChoiceSearched: Story = {
+  render: () => <SearchedPillDemo initial="rajkot-area-office" />,
+};
+
+/** A value from a shared link the options don't hold: the pill reads `selectedLabel`, not an id. */
+export const SingleChoiceFromALink: Story = {
+  render: () => <SearchedPillDemo initial="an-office-on-page-two" />,
+};

@@ -270,7 +270,7 @@ The nightly run of 17 Dec failed on a flaky test: `[SUBS-020] … asks to reload
 
 #### Before
 
-The client answered our open questions on 19 Dec. The backend built the answers as FS-110 in PR #294 (`fix/client-answers-19dec`), still open, with a handover note (`backend/docs/handover/client-answers-19-dec.md`) and generated API docs. The frontend had none of it:
+The client answered our open questions on 19 Dec. The backend built the answers as FS-110 in PR #294 (`fix/client-answers-19dec`), merged into `integration` on 21 Dec and deployed to staging, with a handover note (`backend/docs/handover/client-answers-19-dec.md`) and generated API docs. The frontend had none of it:
 
 - Under GGRC, a designer could type any rate and unit on a subsidy line.
 - Anyone with partner edit could change who looks after a partner, and anyone with quotation rights could quote for any dealer.
@@ -321,15 +321,18 @@ The client answered our open questions on 19 Dec. The backend built the answers 
 - Each dispatch line in the window: product, dispatch number, day, dealer, quantity, order type and value.
 - Or totals by product, category, dealer, district, state, office, month or order type.
 - Quantities stay per unit ("120 MTR, 40 NOS"). Value is the taxable amount for the share dispatched.
-- Extra filters: **Product**, **Category**, **Dealer** and **Order type**, besides the window and areas.
+- Extra filters: **Product**, **Category**, **Dealer**, **Office** and **Order type**, besides the window and areas.
+- Products, dealers and offices are searched on the server, from a search box at the top of their pill, so a long catalogue or partner list is never cut at its first page. The pill keeps the chosen name once the search moves on. A value opened from a shared link shows the dealer's name, or "1 chosen" for a product or office.
 - Excel, CSV and PDF as on every report, and a card on the reports home.
 
 #### Discussion
 
-- **Mocked until #294 merges.** The handover names a spec, `docs/specs/features/FS-110-client-answers-19-dec.md`, but it is in no commit on any branch. So this follows the handover, the generated API docs on that branch and the backend code (`api/services/rate_lock.py`, `reports.py`). Every new wire field is optional or defaulted (`transportation` "0.00", `commission_pct_source` "table", `payable_from` null), so the backend before #294 reads as before.
+- **Contract checked against staging (21 Dec).** #294 merged and staging's `/openapi.json` serves `GET /dealer-commissions/mine`, `GET /reports/dispatches` (with `org_unit_id`), `commission_pct` on `PATCH /leads/{id}` and `dealer_leads` on the handover. Every field the frontend reads matches its schema there. The screens are not yet walked on staging with a real login.
+- **Built before #294 merged.** The handover names a spec, `docs/specs/features/FS-110-client-answers-19-dec.md`, but it is in no commit on any branch. So this follows the handover, the generated API docs on that branch and the backend code (`api/services/rate_lock.py`, `reports.py`). Every new wire field is optional or defaulted (`transportation` "0.00", `commission_pct_source` "table", `payable_from` null), so the backend before #294 reads as before.
 - **GGRC pricing** asks the same endpoint the quotation lines use, with `sales_type: subsidised` and the quotation's list and date, so the rate shown is the one the backend will check.
 - **A seeded commission recorded before FS-110** keeps source "table" and no payable-from date, so it stays payable at once.
-- **Office filter on the dispatch report** isn't offered as a filter: there's no office picker to reuse yet. Grouping by office is offered. Products and dealers in the filters are their first page; a search picker can follow if the lists grow.
+- **Office, product and dealer filters search on the server.** `SingleFilterPill` takes an optional `search` (a search box above its options, which scroll under it) and `selectedLabel` (the chosen value's name when the options don't hold it). Every other pill is unchanged. Offices come from `GET /org-units?is_open=true`, readable by anyone signed in.
+- **My commissions has history in the mock.** Two older closed files of the demo dealer (Shah Agro Traders) carry an approved commission, payable now, and a paid one. They appear in the staff list too, with working links.
 - **The commission % on the lead** is staff only on screen as well as in the backend. A partner sees it, read-only, once set.
 
 #### Files changed
@@ -343,8 +346,11 @@ The client answered our open questions on 19 Dec. The backend built the answers 
 - `src/features/commission/` — schemas, API, queries, labels, the % and transportation fields, payable-from, Payable now, and `components/my-commissions.tsx` (new).
 - `src/features/leads/api/leads.schemas.ts`, `components/lead-commission-pct.tsx` (new), `lead-detail.tsx` — the commission % on the lead.
 - `src/app/(app)/my-commissions/page.tsx` (new), `src/components/layout/navigation.ts` — My commissions for partners.
-- `src/features/reports/` — the dispatch report: schema, API, catalogue, `components/dispatch-filters.tsx` (new), body, view and home card.
-- `src/mocks/` — `handlers/rate-lock.ts` (new); the commission, leads, partners, quotations, orders, users, subsidy applications and reports mocks follow #294.
+- `src/features/reports/` — the dispatch report: schema, API, catalogue, `components/dispatch-filters.tsx` (new, with searched Product, Dealer and Office pills), body, view and home card.
+- `src/components/patterns/filter-pill.tsx` — optional `search` and `selectedLabel` on `SingleFilterPill`.
+- `src/features/leads/components/lead-commission-pct.tsx` — takes `CommissionPctLead`, the five fields it reads.
+- Stories: `src/components/patterns/filter-pill.stories.tsx` (searched and from-a-link), `src/features/reports/components/dispatch-filters.stories.tsx`, `src/features/commission/components/my-commissions.stories.tsx`, `src/features/leads/components/lead-commission-pct.stories.tsx` (new).
+- `src/mocks/` — `handlers/rate-lock.ts` (new); the commission, leads, partners, quotations, orders, users, subsidy applications and reports mocks follow #294; `data/sessions.ts` exports `MOCK_DEMO_DEALER`, whose older closed files seed My commissions.
 - `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Tested-Features.md`, `Docs/Plan.md` — SUBS-022 and RPT-008, the stories, §9.2.
 
 #### Tests
@@ -358,8 +364,10 @@ The client answered our open questions on 19 Dec. The backend built the answers 
 - `src/features/commission/components/commission.test.tsx` — the lead's %, typed %, transportation, `commission_pct_missing`, `commission_pct_changed`, `not_yet_payable`, Payable now, `staff_only` and `dealer_only`, and "[SUBS-022] My commissions — the screen (FS-110)".
 - `src/features/leads/components/lead-commission-pct.test.tsx` — "[LEAD-010] The dealer's commission on a lead (FS-110)".
 - `src/components/layout/navigation.test.ts` — My commissions for partners only.
-- `src/features/reports/components/reports.test.tsx` — "[RPT-008] The dispatch report (FS-110)".
-- By hand, on mocks: as Admin, open a subsidised GGRC quotation's subsidy step and pick an item. Open a won lead with a dealer and set its commission. Open Reports → Dispatches and group by product. As a dealer, open My commissions.
+- `src/features/reports/components/reports.test.tsx` — "[RPT-008] The dispatch report (FS-110)": now also `org_unit_id` matching the office group, the product search keeping the picked name, and the Office pill.
+- `src/components/patterns/filter-pill.test.tsx` — a searched pill and a chosen value the options don't hold.
+- Stories render with no accessibility violations (`vitest --project storybook` on the four story files: 18 passed).
+- By hand, on mocks, at 360px dark and 1440px light: as Admin, a subsidised GGRC quotation's subsidy step with an item picked (rate and unit read-only); a won lead's commission; Reports → Dispatches searched by product and filtered by office; the handover dialog keeping dealers' leads. As a dealer, My commissions with an approved and a paid commission. No horizontal overflow.
 
 ## 16 December 2026
 

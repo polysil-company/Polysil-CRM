@@ -24,7 +24,7 @@ import {
 } from "@/mocks/data/commission";
 import { mockSessionPartnerId } from "@/mocks/data/partner-scope";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
-import { mockMeFor } from "@/mocks/data/sessions";
+import { MOCK_DEMO_DEALER, mockMeFor } from "@/mocks/data/sessions";
 import { mockDb } from "@/mocks/db";
 
 import { applyScenario } from "./scenario";
@@ -181,10 +181,70 @@ export function mockCommissions(): CommissionWire[] {
     decided_at: null,
     decision_remark: null,
     paid_on: null,
-    payment_reference: null,
     payable_from: null,
+    payment_reference: null,
   });
+  seedDealerHistory(closed);
   return mockDb.commissions;
+}
+
+/**
+ * FS-110 Part D: the demo dealer's older closed files, on the lead's 5%: the newer approved and
+ * payable a month after full FP, the older paid — so My commissions (SUBS-022) shows both.
+ */
+function seedDealerHistory(primary: ApplicationWire): void {
+  const history = mockApplications().filter(
+    (application) =>
+      application.id !== primary.id &&
+      application.status === "full_fp_received" &&
+      application.partner?.id === MOCK_DEMO_DEALER.id,
+  );
+  history.forEach((application, index) => {
+    const preview = previewOf(application);
+    if (preview instanceof Response || preview.commission_pct === null) return;
+    const fullFpOn = application.full_fp_received_on ?? todayInIndia();
+    const payableFrom = payableFromOf(fullFpOn);
+    const gi = 1600 + index * 400;
+    const pvc = 1200;
+    const paid = index > 0;
+    mockDb.commissions?.push({
+      id: mockCommissionId(2 + index),
+      application: {
+        id: application.id,
+        application_no: application.application_no,
+        reg_no: application.reg_no,
+      },
+      partner: preview.partner,
+      status: paid ? "paid" : "approved",
+      cost_excl_gst: preview.cost_excl_gst,
+      a_plus_b: preview.a_plus_b,
+      gi_fitting: money(gi),
+      pvc_hdpe_fitting: money(pvc),
+      installation: preview.installation,
+      transportation: preview.transportation,
+      commission_pct: preview.commission_pct,
+      commission_pct_source: "lead",
+      tod_pct: preview.tod_pct ?? "0.00",
+      ...workOutCommission({
+        costExclGst: Number(preview.cost_excl_gst),
+        gi,
+        pvc,
+        installation: Number(preview.installation),
+        todBase: null,
+        commissionPct: Number(preview.commission_pct),
+        todPct: Number(preview.tod_pct ?? "0"),
+      }),
+      remark: null,
+      recorded_by: { id: "usr-coordinator", name: "Meera Shah" },
+      recorded_at: `${fullFpOn}T11:00:00.000Z`,
+      decided_by: { id: "usr-accounts", name: "Kiran Desai" },
+      decided_at: `${fullFpOn}T15:00:00.000Z`,
+      decision_remark: null,
+      paid_on: paid ? payableFrom : null,
+      payable_from: payableFrom,
+      payment_reference: paid ? `NEFT/${application.application_no}` : null,
+    });
+  });
 }
 
 /** The application's live commission: the newest one not cancelled. */

@@ -131,7 +131,9 @@ describe("[SUBS-016] Stage 18 — the contract", () => {
       todAmount: "2040.00",
       total: "7140.00",
     });
-    expect(mockDb.commissions).toHaveLength(1);
+    expect(
+      mockDb.commissions?.filter((item) => item.application.id === applicationId),
+    ).toHaveLength(1);
   });
 
   it("refuses fittings above the cost, on the field", async () => {
@@ -301,14 +303,18 @@ describe("[SUBS-017] Commission per lead — the contract (FS-110)", () => {
     const [seeded] = mockCommissions();
     if (seeded === undefined) throw new Error("No seeded commission");
     seeded.status = "approved";
+    const dueIds = async (): Promise<string[]> =>
+      (await listCommissions({ status: null, due: true, cursor: null })).items.map(
+        (item) => item.id,
+      );
     seeded.payable_from = shiftCalendarDay(todayInIndia(), 5);
-    expect((await listCommissions({ status: null, due: true, cursor: null })).items).toHaveLength(
-      0,
-    );
+    expect(await dueIds()).not.toContain(seeded.id);
     seeded.payable_from = todayInIndia();
-    expect((await listCommissions({ status: null, due: true, cursor: null })).items).toHaveLength(
-      1,
-    );
+    expect(await dueIds()).toContain(seeded.id);
+    // The demo dealer's older paid one is never due again.
+    const paid = mockCommissions().find((item) => item.status === "paid");
+    expect(paid).toBeDefined();
+    expect(await dueIds()).not.toContain(paid?.id);
   });
 
   it("keeps the staff list from dealers, and shows a dealer only its own", async () => {
@@ -318,10 +324,12 @@ describe("[SUBS-017] Commission per lead — the contract (FS-110)", () => {
 
     writeMockRole("dealer");
     expect(await codeOf(listCommissions({ status: null, cursor: null }))).toBe("staff_only");
-    expect(await listMyCommissions()).toEqual([]);
+    const before = await listMyCommissions();
+    expect(before.map((row) => row.id)).not.toContain(seeded.id);
+    expect(before.map((row) => row.status).sort()).toEqual(["approved", "paid"]);
 
     seeded.partner = { id: "prt-201", name: "Shah Agro Traders" };
-    const [mine] = await listMyCommissions();
+    const mine = (await listMyCommissions()).find((row) => row.id === seeded.id);
     expect(mine).toMatchObject({ status: "calculated", total: seeded.total });
     expect(mine).not.toHaveProperty("remark");
   });
@@ -461,9 +469,15 @@ describe("[SUBS-017] Dealer commissions — the screen", () => {
     await user.click(within(approve).getByRole("button", { name: "Approve" }));
     expect(await screen.findByText("Commission approved")).toBeInTheDocument();
 
+    const [seeded] = mockCommissions();
+    if (seeded === undefined) throw new Error("No seeded commission");
     await user.click(screen.getByRole("button", { name: "To pay" }));
     const toPay = await screen.findByRole("list", { name: "Dealer commissions" });
-    await user.click(await within(toPay).findByRole("button", { name: /^Record the payment/ }));
+    await user.click(
+      await within(toPay).findByRole("button", {
+        name: new RegExp(`^Record the payment on ${seeded.application.application_no}`),
+      }),
+    );
     const pay = await screen.findByRole("dialog", { name: "Record the payment" });
     await user.click(within(pay).getByRole("button", { name: "Record payment" }));
     expect(await within(pay).findByText("Give the UTR or cheque number.")).toBeInTheDocument();
@@ -548,6 +562,8 @@ describe("[SUBS-022] My commissions — the screen (FS-110)", () => {
   });
 
   it("says when there are none yet", async () => {
+    mockCommissions();
+    mockDb.commissions = [];
     signInAs("dealer");
     show(<MyCommissions />);
     expect(await screen.findByText("No commissions yet")).toBeInTheDocument();

@@ -28,6 +28,7 @@ function reportQuery(name: ReportName, params: ReportParams): Record<string, str
     product_id: params.dispatch?.productId ?? undefined,
     category_id: params.dispatch?.categoryId ?? undefined,
     partner_id: params.dispatch?.partnerId ?? undefined,
+    org_unit_id: params.dispatch?.officeId ?? undefined,
     order_type:
       params.dispatch === undefined || params.dispatch.orderTypes.length === 0
         ? undefined

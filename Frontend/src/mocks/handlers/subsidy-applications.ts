@@ -18,7 +18,7 @@ import { readMockRole } from "@/lib/dev/mock-settings";
 import { calendarDayOf, todayInIndia } from "@/lib/format";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
-import { mockMeFor } from "@/mocks/data/sessions";
+import { MOCK_DEMO_DEALER, mockMeFor } from "@/mocks/data/sessions";
 import { MOCK_SUBSIDY_CROPS } from "@/mocks/data/subsidy";
 import {
   MOCK_DOCUMENT_TYPES,
@@ -441,6 +441,11 @@ export function mockApplications(): ApplicationWire[] {
   });
   const closedLead = leads[SEED_COUNT];
   if (closedLead !== undefined) seedClosed(closedLead, today);
+  // FS-110 Part D: two older closed files of the demo dealer's, so My commissions has history.
+  leads.slice(SEED_COUNT + 1, SEED_COUNT + 3).forEach((lead, index) => {
+    lead.assigned_partner = { ...MOCK_DEMO_DEALER, partner_type: "dealer" };
+    seedClosed(lead, shiftDay(today, -(45 + index * 60)));
+  });
   return mockDb.subsidyApplications;
 }
 

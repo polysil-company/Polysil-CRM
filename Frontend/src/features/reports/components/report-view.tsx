@@ -69,10 +69,11 @@ const reportSearchParams = {
   team: parseAsId,
   roles: parseAsArrayOf(parseAsRole).withDefault([]),
   by: parseAsGroup,
-  /** RPT-008 · The dispatch report's product, category, dealer and order types. */
+  /** RPT-008 · The dispatch report's product, category, dealer, office and order types. */
   product: parseAsId,
   category: parseAsId,
   dealer: parseAsId,
+  office: parseAsId,
   types: parseAsArrayOf(parseAsStringLiteral(ORDER_TYPES)).withDefault([]),
 };
 
@@ -106,6 +107,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
           productId: values.product,
           categoryId: values.category,
           partnerId: values.dealer,
+          officeId: values.office,
           orderTypes: [...new Set(values.types)],
         }
       : undefined;
@@ -133,6 +135,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
       (dispatch.productId !== null ||
         dispatch.categoryId !== null ||
         dispatch.partnerId !== null ||
+        dispatch.officeId !== null ||
         dispatch.orderTypes.length > 0));
 
   return (
@@ -241,6 +244,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
                 product: null,
                 category: null,
                 dealer: null,
+                office: null,
                 types: null,
               });
             }}

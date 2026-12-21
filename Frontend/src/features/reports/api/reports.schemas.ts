@@ -697,11 +697,16 @@ export interface ReportParams {
   readonly dispatch?: DispatchFilters;
 }
 
-/** RPT-008 · What the dispatch report narrows to: one product, category or dealer, and types. */
+/**
+ * RPT-008 · What the dispatch report narrows to: one product, category, dealer or office, and
+ * order types.
+ */
 export interface DispatchFilters {
   readonly productId: string | null;
   readonly categoryId: string | null;
   readonly partnerId: string | null;
+  /** The order's office (`org_unit_id`). */
+  readonly officeId: string | null;
   /** Order types; replacement and sample orders count unless left out. */
   readonly orderTypes: readonly string[];
 }

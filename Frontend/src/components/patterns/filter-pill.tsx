@@ -3,6 +3,7 @@
 import { useId } from "react";
 import type * as React from "react";
 
+import { SearchField } from "@/components/patterns/search-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon, type IconGlyph } from "@/components/ui/icon";
@@ -132,9 +133,26 @@ export function FilterPill<TValue extends string>({
   );
 }
 
+/** A search box above a pill's options, for lists too long to load at once. */
+export interface FilterPillSearch {
+  /** Accessible name, e.g. "Search products". */
+  label: string;
+  /** The applied search; the caller fetches the options that match it. */
+  value: string;
+  placeholder?: string;
+  onSearch: (value: string) => void;
+}
+
 export interface SingleFilterPillProps<TValue extends string> extends FilterPillBaseProps<TValue> {
   selected: TValue | null;
   onChange: (next: TValue | null) => void;
+  /** Search on the server instead of listing every option; the options scroll under it. */
+  search?: FilterPillSearch;
+  /**
+   * The selected value's name when the options don't hold it (a search moved past it, or it is
+   * not on the first page), so the pill never shows a raw id.
+   */
+  selectedLabel?: string | undefined;
 }
 
 /**
@@ -149,11 +167,14 @@ export function SingleFilterPill<TValue extends string>({
   icon,
   emptyMessage,
   className,
+  search,
+  selectedLabel,
 }: SingleFilterPillProps<TValue>): React.JSX.Element {
   const idPrefix = useId();
   const selectedOption = options.find((option) => option.value === selected);
   // A value the options no longer offer still reads as set, so the pill never hides a filter.
-  const summary = selected === null ? undefined : (selectedOption?.label ?? selected);
+  const summary =
+    selected === null ? undefined : (selectedOption?.label ?? selectedLabel ?? selected);
 
   return (
     <FilterPillFrame
@@ -161,11 +182,20 @@ export function SingleFilterPill<TValue extends string>({
       icon={icon}
       summary={summary}
       className={className}
-      wide={hasDescriptions(options)}
+      wide={hasDescriptions(options) || search !== undefined}
       onClear={() => {
         onChange(null);
       }}
     >
+      {search === undefined ? null : (
+        <SearchField
+          label={search.label}
+          value={search.value}
+          {...(search.placeholder === undefined ? {} : { placeholder: search.placeholder })}
+          onSearch={search.onSearch}
+          className="mb-1 md:w-full"
+        />
+      )}
       {options.length === 0 ? (
         <FilterPillMessage message={emptyMessage} />
       ) : (
@@ -175,7 +205,7 @@ export function SingleFilterPill<TValue extends string>({
           onValueChange={(value) => {
             onChange(value);
           }}
-          className="gap-0"
+          className={cn("gap-0", search !== undefined && "max-h-64 overflow-y-auto")}
         >
           {options.map((option, index) => {
             const ids = optionIds(idPrefix, index);
