@@ -88,6 +88,12 @@ async def test_the_report_counts_what_left_by_line_and_by_group(
     none = next(x for x in r.json()["data"]["rows"] if x["key"]["id"] is None)
     assert none["key"]["label"] == "No dealer" and none["qty_units"]
 
+    for group in ("category", "district", "office", "state", "month", "order_type"):
+        r = await client.get(f"{V1}/reports/dispatches", headers=dm,
+                             params={**params, "group_by": group})
+        assert r.status_code == 200, (group, r.text)
+        assert sum(x["dispatches"] for x in r.json()["data"]["rows"]) >= 1, group
+
     r = await client.get(f"{V1}/reports/dispatches", headers=dm,
                          params={**params, "format": "xlsx"})
     assert r.status_code == 200 and r.content[:2] == b"PK"

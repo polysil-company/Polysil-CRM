@@ -685,10 +685,13 @@ DISPATCH_LINE_CAP = 1000
 
 
 def _ancestor(level: str) -> Any:
-    """The order territory's ancestor at a level, or null (an export order, EC-26)."""
-    return sa.text(f"(SELECT tc.ancestor_id FROM territory_closure tc JOIN territory t "
-                   f"ON t.id = tc.ancestor_id WHERE tc.descendant_id = sales_order.territory_id "
-                   f"AND t.level = '{level}' LIMIT 1)")
+    """The order territory's ancestor at a level, or null (an export order, EC-26).
+    `level` is one of two literals from the grouping table, never caller input."""
+    assert level in ("district", "state")
+    return sa.literal_column(
+        f"(SELECT tc.ancestor_id FROM territory_closure tc JOIN territory t "
+        f"ON t.id = tc.ancestor_id WHERE tc.descendant_id = sales_order.territory_id "
+        f"AND t.level = '{level}' LIMIT 1)")
 
 
 async def dispatches(db: AsyncSession, caller: Caller, f: Filters, group_by: str | None, *,
@@ -751,7 +754,9 @@ async def dispatches(db: AsyncSession, caller: Caller, f: Filters, group_by: str
 
     key, label = {
         "product": (OLN.c.product_id, sa.func.min(OLN.c.description)),
-        "category": (sa.text("(SELECT product_category_id FROM product WHERE id = order_line.product_id)"), None),
+        # literal_column, not text(): the key is labelled (a TextClause cannot be)
+        "category": (sa.literal_column(
+            "(SELECT product_category_id FROM product WHERE id = order_line.product_id)"), None),
         "dealer": (ORD.c.partner_id, None),
         "district": (_ancestor("district"), None),
         "state": (_ancestor("state"), None),

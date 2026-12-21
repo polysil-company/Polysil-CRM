@@ -65,6 +65,7 @@ UNGATED_PREFIXES: dict[str, str] = {
 }
 UNGATED: dict[str, str] = {
     "GET /api/v1/approvals/thresholds": "staff only, checked in the handler",
+    "GET /api/v1/dealer-commissions/mine": "a dealer's own commissions: the handler refuses staff, partner_commission_list() answers only the partner claim (FS-110, D-13)",
     "GET /api/v1/users/reports-to-choices": "staff with users.create or users.edit, checked in the definer and the service (FS-099)",
     "GET /api/v1/campaigns": "every staff user reads the list for the lead form's picker; cost hidden without campaigns.view (FS-040, RBAC.md note)",
     "GET /api/v1/campaigns/{campaign_id}": "as the list (FS-040)",
@@ -197,7 +198,7 @@ REPORT_NEEDS: dict[str, tuple[str, ...]] = {
     "follow-ups": ("tasks",), "dealer-performance": ("sales_orders", "partners"),
     "campaign-performance": ("leads",), "territory-performance": ("leads",),
     "complaints": ("complaints",), "sales-forecast": ("leads",), "insights": ("leads",),
-    "visits-km": ("tracking",),
+    "visits-km": ("tracking",), "dispatches": ("dispatch", "sales_orders"),
 }
 
 
