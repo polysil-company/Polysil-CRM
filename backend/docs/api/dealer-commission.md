@@ -109,6 +109,7 @@ queue to pay.
 | `partner_id` | query | string \| null |  |  |
 | `paid_from` | query | string \| null |  | ISO date. |
 | `paid_to` | query | string \| null |  | ISO date, inclusive. |
+| `due` | query | boolean \| null |  | FS-110: approved, payable from today or earlier, not yet paid. |
 | `limit` | query | integer |  |  |
 | `cursor` | query | string \| null |  |  |
 
@@ -141,6 +142,7 @@ The commission report as Excel or CSV, with the same filters (FS-030).
 | `partner_id` | query | string \| null |  |  |
 | `paid_from` | query | string \| null |  | ISO date. |
 | `paid_to` | query | string \| null |  | ISO date, inclusive. |
+| `due` | query | boolean \| null |  | FS-110: approved, payable from today or earlier, not yet paid. |
 
 **Responses**
 
@@ -153,6 +155,27 @@ The commission report as Excel or CSV, with the same filters (FS-030).
 | `404` | `ErrorResponse` | Not found in your scope. |
 | `409` | `ErrorResponse` | `not_closed`, `commission_exists`, `status_changed`. |
 | `422` | `ErrorResponse` | `format_not_available` (`pdf` on a list); `export_too_large`; a bad filter. |
+
+---
+
+## `GET /api/v1/dealer-commissions/mine`
+
+**My Commissions**
+
+FS-110 (60.20): a dealer's or distributor's own commissions, newest first, for
+its login. Not its sub-dealers'. No remarks. Staff get `403 dealer_only`.
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_list_MyCommission__` | Successful Response |
+| `400` | `ErrorResponse` | `idempotency_key_required`: a write sent without an Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | Not permitted, or `own_decision`. |
+| `404` | `ErrorResponse` | Not found in your scope. |
+| `409` | `ErrorResponse` | `not_closed`, `commission_exists`, `status_changed`. |
+| `422` | `ErrorResponse` | `no_partner`, `no_rate`, `remark_required`, a field. |
 
 ---
 
@@ -375,6 +398,8 @@ clears the previous decision. `409 commission_exists` once approved or paid.
 | `gi_fitting` | number \| string |  | Default `0`. |
 | `pvc_hdpe_fitting` | number \| string |  | Default `0`. |
 | `installation` | number \| string \| null |  | Null takes the installation from the stored calculation. |
+| `transportation` | number \| string \| null |  | FS-110 (60.12): leaves the commission base. Null takes the calculation's transport line (sprinkler), or 0 (drip, GAP-687). |
+| `commission_pct` | number \| string \| null |  | Null takes the lead's percentage. A different one is kept as `recorded` (GAP-688). `422 commission_pct_missing` when neither is set. |
 | `tod_base` | number \| string \| null |  | Null: the same as the commission base. |
 | `remark` | string \| null |  |  |
 
@@ -444,8 +469,10 @@ the stored calculation, and the rate in force on the full-FP date.
 | `gi_fitting` | string | yes |  |
 | `pvc_hdpe_fitting` | string | yes |  |
 | `installation` | string | yes |  |
+| `transportation` | string | yes |  |
 | `commission_base` | string | yes |  |
 | `commission_pct` | string | yes |  |
+| `commission_pct_source` | `lead` \| `recorded` \| `table` | yes | Where the percentage came from: the lead, typed when recording, or the old rate table (before FS-110). |
 | `commission_amount` | string | yes |  |
 | `tod_base` | string | yes |  |
 | `tod_pct` | string | yes |  |
@@ -459,6 +486,7 @@ the stored calculation, and the rate in force on the full-FP date.
 | `decision_remark` | string \| null | yes |  |
 | `paid_on` | string \| null | yes |  |
 | `payment_reference` | string \| null | yes |  |
+| `payable_from` | string \| null | yes | Pay is refused before this date (`422 not_yet_payable`). |
 
 **`CommissionIn`**
 
@@ -467,6 +495,8 @@ the stored calculation, and the rate in force on the full-FP date.
 | `gi_fitting` | number \| string |  | Default `0`. |
 | `pvc_hdpe_fitting` | number \| string |  | Default `0`. |
 | `installation` | number \| string \| null |  | Null takes the installation from the stored calculation. |
+| `transportation` | number \| string \| null |  | FS-110 (60.12): leaves the commission base. Null takes the calculation's transport line (sprinkler), or 0 (drip, GAP-687). |
+| `commission_pct` | number \| string \| null |  | Null takes the lead's percentage. A different one is kept as `recorded` (GAP-688). `422 commission_pct_missing` when neither is set. |
 | `tod_base` | number \| string \| null |  | Null: the same as the commission base. |
 | `remark` | string \| null |  |  |
 
@@ -508,6 +538,12 @@ the stored calculation, and the rate in force on the full-FP date.
 |---|---|---|---|
 | `data` | Rate | yes |  |
 
+**`Envelope_list_MyCommission__`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | MyCommission[] | yes |  |
+
 **`Envelope_list_Rate__`**
 
 | Field | Type | Required | Notes |
@@ -527,6 +563,23 @@ the stored calculation, and the rate in force on the full-FP date.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `error` | ErrorBody | yes |  |
+
+**`MyCommission`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes |  |
+| `application_no` | string | yes |  |
+| `farmer_name` | string \| null | yes |  |
+| `status` | `calculated` \| `approved` \| `returned` \| `paid` | yes |  |
+| `commission_base` | string | yes |  |
+| `commission_pct` | string | yes |  |
+| `commission_amount` | string | yes |  |
+| `tod_amount` | string | yes |  |
+| `total` | string | yes |  |
+| `payable_from` | string \| null | yes |  |
+| `paid_on` | string \| null | yes |  |
+| `recorded_at` | string | yes |  |
 
 **`PageMeta`**
 
@@ -552,9 +605,11 @@ the stored calculation, and the rate in force on the full-FP date.
 | `cost_excl_gst` | string | yes | calculation.total.blocks.cost_excl_gst: includes installation, insurance, inspection, education, sump. |
 | `a_plus_b` | string \| null | yes | Material only (head and field units). |
 | `installation` | string | yes |  |
-| `commission_pct` | string \| null | yes | Null when no rate is in force: add one. |
-| `tod_pct` | string \| null | yes |  |
+| `transportation` | string | yes | The default transport deduction (FS-110). |
+| `commission_pct` | string \| null | yes | The lead's percentage (FS-110); null until whoever handles the lead sets it. |
+| `tod_pct` | string \| null | yes | From the rate table; 0 when none is in force. |
 | `rate_id` | string \| null | yes |  |
+| `payable_from` | string | yes | A calendar month after full FP (60.18). |
 
 **`Rate`**
 

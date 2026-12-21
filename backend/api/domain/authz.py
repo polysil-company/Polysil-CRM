@@ -46,7 +46,10 @@ class ScopeSpec:
     caller's own row from the view-permission gate: `app_user.id` against the
     caller's user id, so /auth/me works without `users.view`; `channel_partner.id`
     against the caller's partner, so a dealer can read their own partner row
-    without `partners.view`.
+    without `partners.view`. `looked_after` is the column naming the dealer a row
+    belongs to: staff named as that dealer's employees reach the row wherever it
+    sits (FS-110, D-11). It is not a scope: it grants no permission, so the
+    restrictive permission policies still decide what they may do.
     """
 
     module: str
@@ -61,12 +64,18 @@ class ScopeSpec:
     self_column: str | None = None
     self_ref: str | None = None  # "user" or "partner"; required with self_column
     parent_fallback: Mapping[str, str] = field(default_factory=dict)
+    looked_after: str | None = None
+    # FS-110 EC-13: whether the named-employee reach also admits insert and update.
+    # Off for the dealer row itself: price tier, credit and territory stay with
+    # partners.edit in scope, and contact edits go through a definer. Never delete.
+    looked_after_writes: bool = True
 
     def __post_init__(self) -> None:
         names = [self.module, self.table, *self.parents.values()]
         columns = [c for c in (self.own, self.org_subtree, self.org_subtree_via,
                                self.territory, self.partner_subtree, self.soft_delete,
-                               self.self_column, *self.parents) if c is not None]
+                               self.self_column, self.looked_after,
+                               *self.parents) if c is not None]
         for n in names + columns + list(self.parent_fallback.values()):
             if not _IDENT.match(n):
                 raise DeclarationError(f"{self.module}: {n!r} is not a safe identifier")
@@ -114,7 +123,7 @@ class ScopeSpec:
         emitter's output is byte-stable."""
         seen: list[str] = []
         for c in (*(self.branch_column(s) for s in self.declared_scopes()),
-                  self.soft_delete, *self.parents):
+                  self.soft_delete, self.looked_after, *self.parents):
             if c is not None and c not in seen:
                 seen.append(c)
         return tuple(seen)

@@ -33,7 +33,7 @@ from api.errors import (
 from api.schemas import subsidy_applications as sch
 from api.schemas.leads import UserRef
 from api.schemas.subsidy import CalculateResponse
-from api.services import people, subsidy_schemes
+from api.services import people, rate_lock, subsidy_schemes
 from api.services import subsidy as engine
 from api.services.clock import today_ist
 from api.services.leads import _decode_cursor, _encode_cursor
@@ -108,7 +108,8 @@ _CREATE_ERRORS = {
 
 async def create(db: AsyncSession, caller: Caller, body: sch.ApplicationCreate) -> sch.Application:
     lead = (await db.execute(text(
-        "SELECT l.id, ms.code AS mis FROM lead l JOIN mis_system ms ON ms.id = l.mis_system_id "
+        "SELECT l.id, ms.code AS mis, l.territory_id::text AS territory "
+        "FROM lead l JOIN mis_system ms ON ms.id = l.mis_system_id "
         "WHERE l.id = CAST(:l AS uuid) AND l.deleted_at IS NULL"), {"l": body.lead_id})).one_or_none()
     if lead is None:
         raise NotFoundError("No such lead.")
@@ -121,6 +122,19 @@ async def create(db: AsyncSession, caller: Caller, body: sch.ApplicationCreate) 
                                {"i": scheme_id})).scalar_one()
     if body.calculation.scheme.upper() != scheme.upper():
         raise ValidationFailed(fields={"calculation.scheme": f"This lead's scheme is {scheme}."})
+    if scheme.upper() in rate_lock.LOCKED_SCHEMES:
+        # FS-110 EC-8, R5: priced as the lead's accepted subsidised quotation was, or
+        # in the lead's state at the farmer tier when there is none
+        q = (await db.execute(text(
+            "SELECT place_of_supply_territory_id::text AS place, partner_id::text AS partner, "
+            "chosen_price_list_id::text AS chosen, price_effective_date AS day FROM quotation "
+            "WHERE lead_id = CAST(:l AS uuid) AND status = 'accepted' AND sales_type = 'subsidised' "
+            "AND deleted_at IS NULL ORDER BY accepted_at DESC NULLS LAST LIMIT 1"),
+            {"l": body.lead_id})).one_or_none()
+        await rate_lock.check(
+            db, body.calculation, place_territory_id=q.place if q else lead.territory,
+            partner_id=q.partner if q else None, chosen_list_id=q.chosen if q else None,
+            as_of=body.calculation.as_of or (q.day if q else None) or today_ist())
     try:
         calc = await engine.calculate(db, body.calculation)
     except ValidationFailed as exc:

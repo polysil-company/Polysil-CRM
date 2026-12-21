@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from api.deps import CallerDep, Claims, DbSession, IdemKey, require, require_any
+from api.errors import ForbiddenError
 from api.idempotency import payload_digest, run_idempotent
 from api.routers.exporting import EXPORT_RESPONSE, ExportFormat, export, filters_of
 from api.schemas.auth import Envelope, ErrorResponse
@@ -23,6 +24,7 @@ from api.schemas.commission import (
     CommissionIn,
     CommissionPage,
     Decision,
+    MyCommission,
     Payment,
     Preview,
     Rate,
@@ -38,6 +40,17 @@ rates = APIRouter(prefix="/commission-rates", tags=["dealer commission"])
 
 Id = Annotated[str, Path(pattern=UUID_RE)]
 _READ = Depends(require_any(("subsidy", "view"), ("payments", "view")))
+
+
+async def _staff(caller: CallerDep) -> None:
+    """FS-110 B4: dealer logins hold payments.view, and the staff report carries
+    internal remarks. A dealer reads its own through /dealer-commissions/mine."""
+    if caller.partner_id is not None:
+        raise ForbiddenError("Dealers see their own commissions at /dealer-commissions/mine.",
+                             code="staff_only")
+
+
+_STAFF = Depends(_staff)
 
 _ERRORS: dict[int | str, dict[str, object]] = {
     400: {"model": ErrorResponse,
@@ -87,13 +100,24 @@ async def record(app_id: Id, body: CommissionIn, db: DbSession, claims: Claims, 
     return await _idem(db, claims, idem, f"POST /api/v1/subsidy-applications/{app_id}/commission", body, work)
 
 
-@router.get("", response_model=CommissionPage, responses=_ERRORS, dependencies=[_READ])
+@router.get("/mine", response_model=Envelope[list[MyCommission]], responses=_ERRORS)
+async def my_commissions(db: DbSession, caller: CallerDep) -> Envelope[list[MyCommission]]:
+    """FS-110 (60.20): a dealer's or distributor's own commissions, newest first, for
+    its login. Not its sub-dealers'. No remarks. Staff get `403 dealer_only`."""
+    if caller.partner_id is None:
+        raise ForbiddenError("This list is for a dealer's own login.", code="dealer_only")
+    return Envelope(data=await service.mine(db))
+
+
+@router.get("", response_model=CommissionPage, responses=_ERRORS, dependencies=[_READ, _STAFF])
 async def list_commissions(
     db: DbSession,
     status_: Annotated[str | None, Query(alias="status", description="Comma-separated: calculated,approved.")] = None,
     partner_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
     paid_from: Annotated[str | None, Query(description="ISO date.")] = None,
     paid_to: Annotated[str | None, Query(description="ISO date, inclusive.")] = None,
+    due: Annotated[bool | None, Query(description="FS-110: approved, payable from today or "
+                                                  "earlier, not yet paid.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query()] = None,
 ) -> CommissionPage:
@@ -101,10 +125,10 @@ async def list_commissions(
     first. `?status=calculated` is Accounts' queue to approve; `?status=approved` the
     queue to pay."""
     return await service.list_commissions(db, status=status_, partner_id=partner_id, paid_from=paid_from,
-                                          paid_to=paid_to, cursor=cursor, limit=limit)
+                                          paid_to=paid_to, due=due, cursor=cursor, limit=limit)
 
 
-@router.get("/export", response_class=Response, responses={**_ERRORS, **EXPORT_RESPONSE}, dependencies=[_READ])
+@router.get("/export", response_class=Response, responses={**_ERRORS, **EXPORT_RESPONSE}, dependencies=[_READ, _STAFF])
 async def export_commissions(db: DbSession, caller: CallerDep,
                              filters: Annotated[dict[str, Any], Depends(filters_of(list_commissions))], fmt: ExportFormat = "xlsx") -> Response:
     """The commission report as Excel or CSV, with the same filters (FS-030)."""
@@ -112,7 +136,7 @@ async def export_commissions(db: DbSession, caller: CallerDep,
                         columns=exports.DEALER_COMMISSIONS, user_id=caller.user_id, filters=filters, db=db)
 
 
-@router.get("/{commission_id}", response_model=Envelope[Commission], responses=_ERRORS, dependencies=[_READ])
+@router.get("/{commission_id}", response_model=Envelope[Commission], responses=_ERRORS, dependencies=[_READ, _STAFF])
 async def get_commission(commission_id: Id, db: DbSession) -> Envelope[Commission]:
     """One commission."""
     return Envelope(data=await service.get(db, commission_id))

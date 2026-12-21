@@ -66,7 +66,14 @@ def scope_predicate(spec: ScopeSpec, caller: Caller,
     soft-delete policy. The two are compared by the parity suite; a divergence
     here is a bug in one of them, not a feature.
     """
-    return _soft_delete(spec, caller, table, _scope_clause(spec, caller, table))
+    clause = _scope_clause(spec, caller, table)
+    # FS-110 D-11: the dealers the caller is named on, wherever they sit, as the
+    # {t}_sel_looked_after policy. Only for a caller with some reach on the module:
+    # with none, the restrictive permission policy refuses the row anyway.
+    if spec.looked_after and caller.scopes.get(spec.module) is not None:
+        clause = sa.or_(clause, table.c[spec.looked_after].in_(
+            sa.select(sa.func.app_looked_after_partners(type_=_ID))))
+    return _soft_delete(spec, caller, table, clause)
 
 
 def _soft_delete(spec: ScopeSpec, caller: Caller, table: TableClause | Any,
@@ -146,7 +153,8 @@ def write_predicate(spec: ScopeSpec, caller: Caller,
     """The rows this caller may write, mirroring the policy's WITH CHECK: the read
     predicate, or, for a self-keyed subtree, the row's same-table parent being in
     the subtree."""
-    read = scope_predicate(spec, caller, table)
+    read = (scope_predicate(spec, caller, table) if spec.looked_after_writes
+            else _soft_delete(spec, caller, table, _scope_clause(spec, caller, table)))
     parent = spec.self_parent()
     if (caller.scopes.get(spec.module) == "partner_subtree" and spec.partner_subtree == "id"
             and parent and caller.partner_id is not None):

@@ -271,9 +271,9 @@ async def test_a_settled_commission_keeps_the_file_closed(client: httpx.AsyncCli
     await s.execute(text(
         "INSERT INTO dealer_commission (application_id, partner_id, rate_id, status, cost_excl_gst, gi_fitting, "
         "pvc_hdpe_fitting, installation, commission_base, commission_pct, commission_amount, tod_base, tod_pct, "
-        "tod_amount, total, first_recorded_by, recorded_by) "
+        "tod_amount, total, first_recorded_by, recorded_by, commission_pct_source) "
         "SELECT CAST(:a AS uuid), CAST(:p AS uuid), r.id, 'approved', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
-        "CAST(:u AS uuid), CAST(:u AS uuid) FROM commission_rate r LIMIT 1"),
+        "CAST(:u AS uuid), CAST(:u AS uuid), 'table' FROM commission_rate r LIMIT 1"),
         {"a": app["id"], "p": office.shop.partner, "u": me})
     await s.commit()
     try:

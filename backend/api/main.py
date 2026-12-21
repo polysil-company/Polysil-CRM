@@ -16,6 +16,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 
 from api.config import LOCALHOST_ORIGIN, get_settings
 from api.db.session import engine
@@ -24,6 +25,7 @@ from api.errors import (
     ApiError,
     ValidationFailed,
     api_error_handler,
+    db_error_handler,
     internal_error_handler,
     validation_error_handler,
 )
@@ -215,6 +217,8 @@ def create_app() -> FastAPI:
     # And everything else, so a 500 is the envelope too rather than Starlette's
     # plain-text default (ISS-072). The body carries no detail.
     app.add_exception_handler(Exception, internal_error_handler)
+    # FS-110: the dealer-employee trigger's refusal is a 403 wherever it surfaces
+    app.add_exception_handler(DBAPIError, db_error_handler)
     app.add_exception_handler(BodyTooLarge, body_too_large_handler)
 
     # Base path is /api/v1. The version is in the path rather than a header so a

@@ -48,7 +48,12 @@ async def test_the_pasted_partners_guard_is_the_generators(db: AsyncSession) -> 
     # 088 (FS-086) adds the assigned districts to 028's office text
     m88 = _load("088_held_districts")
     assert m88 is not None
-    assert _norm(m.PARTNERS_GUARD.replace(m88.OFFICE, m88.AREA)) == guard
+    # 107 (FS-110) swaps in the looked-after branch; 028 plus 088 is its anchor
+    m107 = _load("107_dealer_employee_reach")
+    assert m107 is not None
+    anchor = _norm(m107.OLD_GUARD["partners"])
+    assert _norm(m.PARTNERS_GUARD.replace(m88.OFFICE, m88.AREA)) == anchor
+    assert _norm(m107.NEW_GUARD["partners"]) == guard
     for fn in ("minutes_visible(uuid)", "channel_partner_user_counts(uuid[])",
                "task_link_visible_as(uuid, uuid, uuid, uuid)"):
         body = (await db.execute(text("SELECT pg_get_functiondef(CAST(:f AS regprocedure))"),

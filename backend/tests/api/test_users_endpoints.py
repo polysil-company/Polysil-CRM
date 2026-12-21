@@ -332,6 +332,7 @@ async def test_handover_moves_open_leads_and_can_deactivate_the_leaver(
                           json={"to_user_id": target["id"]}, headers={**h, **key})
     assert r.status_code == 200, r.text
     assert r.json()["data"] == {"leads_moved": 1, "remaining": 1, "tasks_moved": 0,
+                                  "kept_with_dealer": 0, "kept_with_dealer_unworked": 0,
                                   "deactivated": False}
     replay = await client.post(f"{V1}/users/{leaver['id']}/handover",
                                json={"to_user_id": target["id"]}, headers={**h, **key})
@@ -340,6 +341,7 @@ async def test_handover_moves_open_leads_and_can_deactivate_the_leaver(
     r = await client.post(f"{V1}/users/{leaver['id']}/handover",
                           json={"to_user_id": target["id"]}, headers={**h, **_key()})
     assert r.json()["data"] == {"leads_moved": 1, "remaining": 0, "tasks_moved": 0,
+                                  "kept_with_dealer": 0, "kept_with_dealer_unworked": 0,
                                   "deactivated": False}
     owned = await client.get(f"{V1}/leads", params={"owner_user_id": target["id"]}, headers=h)
     assert {x["id"] for x in owned.json()["data"]} == set(leads[:2])
@@ -352,6 +354,7 @@ async def test_handover_moves_open_leads_and_can_deactivate_the_leaver(
                              headers={**h, **_key()})
     assert done.status_code == 200, done.text
     assert done.json()["data"] == {"leads_moved": 0, "remaining": 0, "tasks_moved": 0,
+                                     "kept_with_dealer": 0, "kept_with_dealer_unworked": 0,
                                      "deactivated": True}
     assert (await client.get(f"{V1}/users/{leaver['id']}", headers=h)
             ).json()["data"]["is_active"] is False
@@ -552,3 +555,50 @@ async def test_a_role_that_needs_a_territory_is_refused_on_a_person_without_one(
                            headers={**h, **_key()})
     assert r.status_code == 200, r.text
     assert r.json()["data"]["role"]["code"] == "state_coordinator"
+
+
+async def test_handover_can_keep_dealer_leads_with_the_dealer(
+        client: httpx.AsyncClient, admin: Admin) -> None:
+    """FS-110 Part C (60.8 to 60.11): a manager chooses; a lead with an active dealer
+    stays with it, owner cleared, and the rest go to the person named."""
+    h = await _auth(client, admin.user)
+    leaver = await _create(client, h, _staff_body(admin, full_name="Leaver Two"))
+    target = await _create(client, h, _staff_body(admin, full_name="Target Two"))
+    with_dealer = [await _lead(client, h, admin) for _ in range(2)]
+    plain = await _lead(client, h, admin)
+    for lid in [*with_dealer, plain]:
+        await _assign(client, h, lid, leaver["id"])
+    for lid in with_dealer:
+        r = await client.post(f"{V1}/leads/{lid}/assign", headers={**h, **_key()},
+                              json={"assigned_partner_id": admin.dealer_id})
+        assert r.status_code == 200, r.text
+    url = f"{V1}/users/{leaver['id']}/handover"
+
+    # a lead with no dealer needs a person (EC-15)
+    r = await client.post(url, json={"dealer_leads": "keep_with_dealer"}, headers={**h, **_key()})
+    assert r.status_code == 422 and "to_user_id" in r.json()["error"]["fields"], r.text
+    r = await client.post(url, json={}, headers={**h, **_key()})
+    assert r.status_code == 422, "to_user_id is still required without keep_with_dealer"
+
+    r = await client.post(url, headers={**h, **_key()},
+                          json={"dealer_leads": "keep_with_dealer", "to_user_id": target["id"]})
+    assert r.status_code == 200, r.text
+    got = r.json()["data"]
+    assert (got["leads_moved"], got["kept_with_dealer"], got["remaining"]) == (3, 2, 0)
+    assert 0 <= got["kept_with_dealer_unworked"] <= 2
+    for lid in with_dealer:
+        lead = (await client.get(f"{V1}/leads/{lid}", headers=h)).json()["data"]
+        assert lead["owner"] is None and lead["assigned_partner"]["id"] == admin.dealer_id, lead
+    lead = (await client.get(f"{V1}/leads/{plain}", headers=h)).json()["data"]
+    assert lead["owner"]["id"] == target["id"]
+
+    # every open lead has a working dealer: no person needed
+    other = await _create(client, h, _staff_body(admin, full_name="Leaver Three"))
+    lid = await _lead(client, h, admin)
+    await _assign(client, h, lid, other["id"])
+    r = await client.post(f"{V1}/leads/{lid}/assign",
+                          json={"assigned_partner_id": admin.dealer_id}, headers={**h, **_key()})
+    assert r.status_code == 200, r.text
+    r = await client.post(f"{V1}/users/{other['id']}/handover",
+                          json={"dealer_leads": "keep_with_dealer"}, headers={**h, **_key()})
+    assert r.status_code == 200 and r.json()["data"]["kept_with_dealer"] == 1, r.text
