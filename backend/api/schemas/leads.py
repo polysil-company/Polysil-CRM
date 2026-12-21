@@ -196,6 +196,9 @@ class Lead(BaseModel):
     land_hectares: str | None = Field(default=None,
                                       description="Land in hectares, a decimal string.")
     land_acres: str | None = Field(description="The same land in acres, from the hectares.")
+    commission_pct: str | None = Field(
+        default=None, description="FS-110 (60.12): the dealer's commission on this subsidy "
+        "lead, a percentage set by whoever handles the lead. Null until set.")
     state_name: str | None = Field(default=None,
                                    description="The state above the lead's territory.")
     lost_reason: ReasonRef | None
@@ -459,6 +462,13 @@ class LeadPatch(BaseModel):
     campaign_id: Annotated[str | None, Field(default=None, pattern=UUID_RE,
         description="An active campaign; null clears it. The campaign already on the lead "
         "may be re-sent even if it has been switched off.")]
+    commission_pct: Annotated[Decimal | None, Field(
+        default=None, ge=0, le=25, max_digits=5, decimal_places=2,
+        description="FS-110: the dealer's commission percentage, 0 to 25; null clears it. "
+        "Staff only (`403 commission_pct_staff_only`). Needs a dealer on the lead. A won lead "
+        "takes this field alone; other edits stay refused. Refused "
+        "once the commission is approved or paid (`409 commission_settled`), and when the "
+        "lead's dealer is not its subsidy application's (`422 commission_dealer_mismatch`).")]
 
 
 # ── duplicates ───────────────────────────────────────────────────────────────

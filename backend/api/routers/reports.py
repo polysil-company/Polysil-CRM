@@ -208,6 +208,26 @@ async def complaints(db: DbSession, caller: CallerDep, from_: From = None, to: T
     return await _answer(await service.complaints(db, caller, await _filters(db, from_, to, territory_id, owner_id), group_by), fmt, "complaints", caller, db)
 
 
+@router.get("/dispatches", responses=_ERRORS)
+async def dispatches(db: DbSession, caller: CallerDep, from_: From = None, to: To = None,
+                     territory_id: Territory = None, fmt: Format = "json",
+                     group_by: Annotated[Literal["product", "category", "dealer", "district", "office", "state", "month", "order_type"] | None, Query(description="Absent: one row per dispatch line, the first 1,000. Grouped rows carry `qty_by_uom` (a dealer row can hold Nos and Mtr); `qty` and `uom` only when grouped by product with one unit. A null key is its own bucket: No dealer, No district.")] = None,
+                     product_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
+                     category_id: Annotated[str | None, Query(pattern=UUID_RE)] = None,
+                     partner_id: Annotated[str | None, Query(pattern=UUID_RE, description="The order's dealer or distributor.")] = None,
+                     org_unit_id: Annotated[str | None, Query(pattern=UUID_RE, description="The order's office.")] = None,
+                     order_type: Annotated[str | None, Query(max_length=200, description="Comma-separated order types; replacement and sample orders count unless left out.")] = None) -> Response:
+    """FS-110 (60.21, 60.22): what left the warehouses, for material planning. Live
+    dispatches by dispatch date in IST, in your order scope; voided ones are left out.
+    Value is the line's taxable amount (after discounts, before GST) for the share
+    dispatched; order charges are left out. Staff only; needs `dispatch.view` and
+    `sales_orders.view`."""
+    return await _answer(await service.dispatches(
+        db, caller, await _filters(db, from_, to, territory_id, None), group_by, product_id=product_id,
+        category_id=category_id, partner_id=partner_id, org_unit_id=org_unit_id, order_type=order_type),
+        fmt, "dispatches", caller, db)
+
+
 @leads.get("/{lead_id}/360", responses=_ERRORS,
            dependencies=[Depends(require("leads", "view")), Depends(require("reports", "view"))])
 async def lead_360(lead_id: Annotated[str, Path(pattern=UUID_RE)], db: DbSession, caller: CallerDep) -> Response:

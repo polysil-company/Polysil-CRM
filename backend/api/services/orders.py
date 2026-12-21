@@ -1731,6 +1731,16 @@ async def amend_order(db: AsyncSession, caller: Caller, order_id: str,
                       body: sch.RemarkRequest, settings: Settings) -> sch.Order:
     """FS-036: an approved order with nothing shipped or paid back to draft under its
     number. The rules are order_amend()'s, in migration 041."""
+    # FS-110 rule 5 (EC-10): the dealer's named employees only; on a farmer order the
+    # order's partner can be the supplying distributor (087), which is not checked
+    ok = (await db.execute(text(
+        "SELECT coalesce(partner_employee_can_act(lead_dealer_of(o.lead_id), 'sales_orders') "
+        "AND (o.lead_id IS NOT NULL "
+        "OR partner_employee_can_act(o.partner_id, 'sales_orders')), false) "
+        "FROM sales_order o WHERE o.id = CAST(:o AS uuid)"), {"o": order_id})).scalar_one_or_none()
+    if ok is False:
+        raise ForbiddenError("Only the dealer's named employees can do this.",
+                             code="not_dealer_employee")
     await _call(db, "SELECT order_amend(CAST(:o AS uuid), :r, :e)",
                 {"o": order_id, "r": body.remark, "e": body.expected_status})
     return await get_order(db, caller, order_id)

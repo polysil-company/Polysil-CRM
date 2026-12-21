@@ -300,12 +300,17 @@ async def create_partner(body: PartnerCreate, db: DbSession, caller: CallerDep, 
 
 
 @partners.patch("/{item_id}", response_model=Envelope[Partner], responses=_MUTATION_ERRORS,
-                dependencies=[Depends(require("partners", "edit"))])
+                dependencies=[Depends(require("partners", "view"))])
 async def patch_partner(item_id: ItemId, body: PartnerPatch, db: DbSession, caller: CallerDep,
                         claims: Claims, idem: IdemKey) -> JSONResponse:
     """Correct a partner. Send only what changes. A partner editing its own subtree
     may change name, contact name, mobile, email, address, GSTIN and PAN; credit
-    terms, the territory and the type are staff-only or never change."""
+    terms, the territory and the type are staff-only or never change.
+
+    Staff need partner edit permission, except a dealer's named employee
+    (`you_look_after`), who may change the contact name, mobile, email and address of
+    that dealer from any area. Only an administrator changes `employee_ids`
+    (`403 employees_admin_only`); sending the list back unchanged is fine."""
     payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
 
     async def work() -> tuple[int, dict]:

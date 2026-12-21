@@ -1,0 +1,76 @@
+"""FS-110 Part A (Client-Questions 60.2, 60.3): on a GGRC subsidy document every
+material line is an item from the price list, at the list's rate on the price date,
+in the item's own unit. The designer picks; nothing is typed.
+
+Checked where a calculation is saved: a subsidised quotation's subsidy and a
+subsidy application. The standalone calculator is a preview that stores nothing
+and stays open to typed lines (GAP-690). Installation, transport and the sump keep
+their scheme rates. Other schemes are unchanged (GAP-669).
+
+The rates are resolved as the BOQ template fill resolves them (FS-108): the place
+of supply's state, the buyer's tier, and a chosen list when there is one."""
+
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.domain.pricing.resolve import pick
+from api.domain.pricing.types import PriceList, price_sales_type
+from api.errors import ValidationFailed
+from api.schemas.subsidy import CalculateRequest, Line
+from api.services import pricing
+
+LOCKED_SCHEMES = frozenset({"GGRC"})
+SALE_TYPE = "subsidised"
+
+
+def _lines(req: CalculateRequest) -> list[tuple[str, Line]]:
+    out = [(f"calculation.head_lines[{i}]", ln) for i, ln in enumerate(req.head_lines)]
+    for c, crop in enumerate(req.crops):
+        out += [(f"calculation.crops[{c}].lines[{i}]", ln) for i, ln in enumerate(crop.lines)]
+    return out
+
+
+async def check(db: AsyncSession, req: CalculateRequest, *, place_territory_id: str,
+                partner_id: str | None, chosen_list_id: str | None, as_of: dt.date) -> None:
+    """Refuse a GGRC request whose material lines are not the price list's."""
+    if req.scheme.upper() not in LOCKED_SCHEMES:
+        return
+    lines = _lines(req)
+    missing = {f"{path}.product_id": "Pick the item from the price list."
+               for path, ln in lines if not ln.product_id}
+    if missing:
+        raise ValidationFailed("On a GGRC quotation every item comes from the price list.",
+                               code="product_required", fields=missing)
+    ids = sorted({str(ln.product_id).lower() for _, ln in lines})
+    _, tier, state = await pricing.resolve_scope(db, partner_id=partner_id,
+                                                 place_of_supply_territory_id=place_territory_id)
+    only: PriceList | None = None
+    if chosen_list_id is not None:
+        only = await pricing.chosen_list(db, chosen_list_id, day=as_of, state_territory_id=state,
+                                         tier=tier, document_type=SALE_TYPE, new=False)
+    rates = await pricing.load_rates(db, ids, as_of=as_of, state_territory_id=state, tier=tier,
+                                     sales_type=price_sales_type(SALE_TYPE), only=only)
+    uoms = {r.id: r.uom for r in (await db.execute(text(
+        "SELECT p.id::text AS id, u.code::text AS uom FROM product p JOIN uom u ON u.id = p.uom_id "
+        "WHERE p.id = ANY(CAST(:i AS uuid[]))"), {"i": ids})).all()}
+    bad: dict[str, str] = {}
+    code = "rate_locked"
+    for path, ln in lines:
+        pid = str(ln.product_id).lower()
+        rate = pick(rates.get(pid, []))
+        if rate is None:
+            bad[f"{path}.product_id"] = f"No price on {as_of.isoformat()} in the price list."
+            code = "product_not_priced"
+        elif uoms.get(pid) is not None and ln.uom.strip().lower() != str(uoms[pid]).lower():
+            bad[f"{path}.uom"] = f"This item is sold per {uoms[pid]}."
+            code = "uom_mismatch" if code == "rate_locked" else code
+        elif Decimal(ln.rate) != Decimal(rate.rate):
+            bad[f"{path}.rate"] = f"The price list says {rate.rate} on {as_of.isoformat()}."
+    if bad:
+        raise ValidationFailed("GGRC rates come from the price list on the price date.",
+                               code=code, fields=bad)

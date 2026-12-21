@@ -19,6 +19,14 @@ class CommissionIn(BaseModel):
     installation: Decimal | None = Field(
         default=None, ge=0, max_digits=14, decimal_places=2,
         description="Null takes the installation from the stored calculation.")
+    transportation: Decimal | None = Field(
+        default=None, ge=0, max_digits=14, decimal_places=2,
+        description="FS-110 (60.12): leaves the commission base. Null takes the "
+        "calculation's transport line (sprinkler), or 0 (drip, GAP-687).")
+    commission_pct: Decimal | None = Field(
+        default=None, ge=0, le=25, max_digits=5, decimal_places=2,
+        description="Null takes the lead's percentage. A different one is kept as "
+        "`recorded` (GAP-688). `422 commission_pct_missing` when neither is set.")
     tod_base: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=2,
                                      description="Null: the same as the commission base.")
     remark: str | None = Field(default=None, max_length=1000)
@@ -54,9 +62,12 @@ class Preview(BaseModel):
                                            "installation, insurance, inspection, education, sump.")
     a_plus_b: str | None = Field(description="Material only (head and field units).")
     installation: str
-    commission_pct: str | None = Field(description="Null when no rate is in force: add one.")
-    tod_pct: str | None
+    transportation: str = Field(description="The default transport deduction (FS-110).")
+    commission_pct: str | None = Field(description="The lead's percentage (FS-110); null "
+                                                   "until whoever handles the lead sets it.")
+    tod_pct: str | None = Field(description="From the rate table; 0 when none is in force.")
     rate_id: str | None
+    payable_from: str = Field(description="A calendar month after full FP (60.18).")
 
 
 class Commission(BaseModel):
@@ -69,8 +80,12 @@ class Commission(BaseModel):
     gi_fitting: str
     pvc_hdpe_fitting: str
     installation: str
+    transportation: str
     commission_base: str
     commission_pct: str
+    commission_pct_source: Literal["lead", "recorded", "table"] = Field(
+        description="Where the percentage came from: the lead, typed when recording, or "
+                    "the old rate table (before FS-110).")
     commission_amount: str
     tod_base: str
     tod_pct: str
@@ -84,11 +99,30 @@ class Commission(BaseModel):
     decision_remark: str | None
     paid_on: str | None
     payment_reference: str | None
+    payable_from: str | None = Field(description="Pay is refused before this date "
+                                                 "(`422 not_yet_payable`).")
 
 
 class CommissionPage(BaseModel):
     data: list[Commission]
     meta: PageMeta
+
+
+class MyCommission(BaseModel):
+    """A dealer's own commission (FS-110, 60.20). No remarks."""
+
+    id: str
+    application_no: str
+    farmer_name: str | None
+    status: Literal["calculated", "approved", "returned", "paid"]
+    commission_base: str
+    commission_pct: str
+    commission_amount: str
+    tod_amount: str
+    total: str
+    payable_from: str | None
+    paid_on: str | None
+    recorded_at: str
 
 
 class RateIn(BaseModel):

@@ -1117,6 +1117,11 @@ def _map_write_error(exc: DBAPIError) -> Exception:
                                  code="quotation_not_draft")
     if code == "42501":
         return ForbiddenError("Not permitted on this quotation.")
+    if code == "DLEMP":
+        # FS-110 (code review F-1): an ApiError, so a draft that cannot follow its
+        # lead's new dealer is kept rather than failing the assign
+        return ForbiddenError("Only the dealer's named employees can do this.",
+                              code="not_dealer_employee")
     return exc
 
 
@@ -1338,6 +1343,20 @@ async def delete_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
 
 # ── send ─────────────────────────────────────────────────────────────────────
 
+async def _dealer_can_act(db: AsyncSession, quotation_id: str) -> None:
+    """FS-110 rule 5 (EC-10): with active named staff on the lead's dealer or the
+    quotation's dealer, only they (or global staff, or the dealer's login) send or
+    answer it. Inserts and re-points are the trigger's (migration 107)."""
+    ok = (await db.execute(text(
+        "SELECT partner_employee_can_act(lead_dealer_of(q.lead_id), 'quotations') "
+        "AND (q.partner_id IS NOT DISTINCT FROM lead_dealer_of(q.lead_id) "
+        "OR partner_employee_can_act(q.partner_id, 'quotations')) "
+        "FROM quotation q WHERE q.id = CAST(:id AS uuid)"), {"id": quotation_id})).scalar_one()
+    if not ok:
+        raise ForbiddenError("Only the dealer's named employees can do this.",
+                             code="not_dealer_employee")
+
+
 async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                          body: sch.SendRequest, settings: Settings) -> sch.Quotation:
     """Freeze the draft, number it, mint the link, hand the PDF to the worker.
@@ -1367,6 +1386,7 @@ async def send_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         raise ConflictError("The version this revises was accepted meanwhile.",
                             code="predecessor_accepted")
     await _buyer_open(db, quotation_id)
+    await _dealer_can_act(db, quotation_id)
 
     ctx = await _price(db, partner_id=str(row.partner_id) if row.partner_id else None,
                        pos_territory_id=str(row.place_of_supply_territory_id),
@@ -1506,6 +1526,7 @@ async def transition_quotation(db: AsyncSession, caller: Caller, quotation_id: s
                                fields={"valid_until": str(row.valid_until)})
     if body.to in ("accepted", "negotiation"):
         await _buyer_open(db, quotation_id)   # FS-109 A13; a rejection needs no open dealer
+        await _dealer_can_act(db, quotation_id)
     try:
         await db.execute(text("""
             UPDATE quotation SET status = CAST(:to AS quotation_status),
