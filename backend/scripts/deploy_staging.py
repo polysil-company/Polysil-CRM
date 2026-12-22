@@ -60,7 +60,9 @@ RELEASED_NAV = ("dashboard", "messages", "leads", "qr-codes", "quotations", "sal
                 "receipts", "dealer-commissions", "stock", "complaint-targets",
                 "subsidy-masters", "masters",
                 # FS-092 (BE-046), the DMS screens
-                "dealer-stock", "dealer-invoices")
+                "dealer-stock", "dealer-invoices",
+                # the website's content (BE-049) and a dealer's own commissions (FS-110)
+                "public-website", "my-commissions")
 # --source: the code comes from a checkout of the shared repo (its backend/ and
 # Frontend/), the release branch; the client's data files always come from here
 CODE_ROOT = ROOT

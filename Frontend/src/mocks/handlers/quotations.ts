@@ -2136,6 +2136,14 @@ export const quotationHandlers = [
         pdf_ready: quotation.pdf_state === "ready",
         // As the backend sends it since its PR 40: with its own mount prefix.
         pdf_url: `/api/v1/public/q/${String(params.token)}/pdf`,
+        subsidy:
+          quotation.subsidy == null
+            ? null
+            : {
+                scheme: quotation.subsidy.scheme,
+                subsidy: quotation.subsidy.subsidy,
+                farmer_share: quotation.subsidy.farmer_share,
+              },
       },
     };
     return HttpResponse.json(body);

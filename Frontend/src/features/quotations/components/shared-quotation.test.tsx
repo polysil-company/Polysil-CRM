@@ -123,6 +123,27 @@ describe("[QUOT-012] SharedQuotation", () => {
     expect(screen.getByRole("link", { name: "View quotation" })).toBeInTheDocument();
   });
 
+  it("[QUOT-014] shows the subsidy and what the farmer pays on a subsidised quotation", async () => {
+    serve({
+      sales_type: "subsidised",
+      subsidy: { scheme: "GGRC", subsidy: "700.00", farmer_share: "480.00" },
+    });
+    renderWithProviders(<SharedQuotation token="subsidised-link" />);
+
+    expect(await screen.findByText("Subsidy (GGRC)")).toBeInTheDocument();
+    expect(screen.getByText(formatInr("700.00", { paise: true }))).toBeInTheDocument();
+    expect(screen.getByText("The farmer pays")).toBeInTheDocument();
+    expect(screen.getByText(formatInr("480.00", { paise: true }))).toBeInTheDocument();
+  });
+
+  it("[QUOT-014] leaves the subsidy out of a quotation without one", async () => {
+    serve({ subsidy: null });
+    renderWithProviders(<SharedQuotation token="commercial-link" />);
+
+    expect(await screen.findByText("Total, including GST")).toBeInTheDocument();
+    expect(screen.queryByText("The farmer pays")).not.toBeInTheDocument();
+  });
+
   it("explains a link that doesn't open anything", async () => {
     renderWithProviders(<SharedQuotation token="no-such-link" />);
 
