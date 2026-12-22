@@ -15,6 +15,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.db.test_migration_110 import run_110
+
 VERSIONS = Path(__file__).resolve().parents[2] / "api" / "db" / "migrations" / "versions"
 TRIGGER_SQL = "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'trg_notify_from_event'"
 
@@ -98,6 +100,8 @@ async def test_103_round_trips_and_leaves_nothing_behind(db: AsyncSession) -> No
     """Code review F-3: every patch is in place once, the downgrade removes every trace,
     and the upgrade puts back the same text."""
     await db.execute(text("SELECT set_config('role', 'none', true)"))
+    # 110 rewrites the people_names line 103 anchors on: step it down first
+    await run_110(db, "downgrade")
     m = _103()
     before = await _live(db)
     for sig, pairs in m.PATCHES:
@@ -120,3 +124,4 @@ async def test_103_round_trips_and_leaves_nothing_behind(db: AsyncSession) -> No
 
     await run_103(db, "upgrade")
     assert await _live(db) == before
+    await run_110(db, "upgrade")

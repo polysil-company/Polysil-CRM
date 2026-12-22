@@ -237,9 +237,17 @@ def compose(env: dict[str, str], *args: str, profile: str | None = None) -> str:
 # -- steps -----------------------------------------------------------------
 
 
+# Prod's Caddy is a shared gateway: the same file serves other sites on the box, and
+# it is changed only through the box's own gateway tool (it is immutable there).
+# The deploy never ships it; a change to our block goes through that tool by hand.
+PROD_GATEWAY_FILE = "infra/caddy/Caddyfile.prod"
+
+
 def _tar_filter(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     name = Path(info.name).name
     if name in EXCLUDE_NAMES or name.endswith(EXCLUDE_SUFFIXES):
+        return None
+    if TARGET == "prod" and Path(info.name).as_posix() == PROD_GATEWAY_FILE:
         return None
     # Ownership from a Windows working tree means nothing on the box, and every
     # process there runs as the image's user anyway.
