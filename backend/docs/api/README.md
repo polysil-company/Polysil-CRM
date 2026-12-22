@@ -45,7 +45,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Settings | 2 | [`settings.md`](settings.md) |
 | Stock | 10 | [`stock.md`](stock.md) |
 | Subsidy | 4 | [`subsidy.md`](subsidy.md) |
-| Subsidy Applications | 15 | [`subsidy-applications.md`](subsidy-applications.md) |
+| Subsidy Applications | 16 | [`subsidy-applications.md`](subsidy-applications.md) |
 | Subsidy Masters | 4 | [`subsidy-masters.md`](subsidy-masters.md) |
 | Subsidy Reports | 6 | [`subsidy-reports.md`](subsidy-reports.md) |
 | Subsidy Schemes | 7 | [`subsidy-schemes.md`](subsidy-schemes.md) |

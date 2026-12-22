@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, StringConstraints
 
@@ -27,6 +27,19 @@ class ApplicationCreate(BaseModel):
     calculation: CalculateRequest = Field(description="The FS-008 request, as for "
                                           "POST /subsidy/calculate. Run again here and stored.")
     survey_no: Annotated[str | None, Field(default=None, max_length=100)]
+
+
+class ApplicationDesign(BaseModel):
+    """BE-053: what a quotation for the same lead is filled in from."""
+
+    application_no: str
+    lead_id: str
+    category_code: str = Field(description="The farmer's category chosen on the application.")
+    calculation: dict[str, Any] = Field(description=(
+        "The POST /subsidy/calculate request as it was stored: crops, areas, items and "
+        "quantities, decimals as strings, `scheme` always present. A line typed by hand has a "
+        "null `product_id`. The rates are the application's own, from its price date: price the "
+        "items again before quoting them."))
 
 
 class StageRef(BaseModel):

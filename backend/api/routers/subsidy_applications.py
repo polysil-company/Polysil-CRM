@@ -21,6 +21,7 @@ from api.schemas.leads import UUID_RE
 from api.schemas.subsidy_applications import (
     Application,
     ApplicationCreate,
+    ApplicationDesign,
     ApplicationPage,
     Cancel,
     ChecklistItem,
@@ -168,6 +169,15 @@ async def get_calculation(app_id: Id, db: DbSession) -> Envelope[dict[str, Any]]
     """The FS-008 calculation as it was at create: the same shape as
     POST /subsidy/calculate answers. Never recomputed."""
     return Envelope(data=await service.calculation(db, app_id))
+
+
+@router.get("/{app_id}/calculation-request", response_model=Envelope[ApplicationDesign],
+            responses=_ERRORS, dependencies=[Depends(require("subsidy", "view"))])
+async def get_calculation_request(app_id: Id, db: DbSession) -> Envelope[ApplicationDesign]:
+    """The design the application was made from, to start a quotation for the same
+    lead. Any status answers, cancelled too. The items' rates are the application's:
+    get today's from POST /pricing/quote-lines."""
+    return Envelope(data=await service.calculation_request(db, app_id))
 
 
 @router.get("/{app_id}/stages", response_model=Envelope[list[Entry]], responses=_ERRORS,
