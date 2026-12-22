@@ -1219,7 +1219,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
 
-- **Status:** ⬜ Open · **can start now**
+- **Status:** 🔄 Partly done · **left: `frontend-prod` with #299, and the two checks on production**
 - **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
 - **What happens today:**
   - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
@@ -1234,4 +1234,11 @@ in the same shape. Never renumber or reuse a number.
 - **Why:** the client can't change their own website, and a subsidised quotation can't be sent without its subsidy.
 - **Done when:** on `crm.polysilirrigation.com` an administrator opens Admin → Public website and saves a change, a GGRC quotation saves its subsidy and prints it, and 3 to 6 are answered here.
 - **Done in:** —
-- **Backend notes:** —
+- **Backend notes (22 Dec, production on release #300):**
+  - **Menu (1, 2):** both screens are in production's menu. `seed-prod` wasn't needed: Admin already holds the `website` permission, and nobody changed permissions by hand.
+  - **Versions:** production's frontend and API come from the same `staging` commit, with #294 and #296.
+  - **Price lists (3):** the GGRC subsidised list (13 June 2026, 327 items) is in force, and so is UP's.
+  - **Schemes (4):** GGRC, AP, CG, RJ and UP are loaded.
+  - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
+  - **Farmers' portal (6):** `consumer_portal` is on.
+- **Left:** `frontend-prod` from `staging` (#301), so the customer's link shows the subsidy; then, on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
