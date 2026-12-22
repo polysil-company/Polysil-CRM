@@ -286,6 +286,19 @@ async def calculation(db: AsyncSession, app_id: str) -> dict[str, Any]:
     return out
 
 
+async def calculation_request(db: AsyncSession, app_id: str) -> sch.ApplicationDesign:
+    """The stored request, untouched: nothing is recalculated or priced (BE-053)."""
+    r = (await db.execute(text(
+        "SELECT application_no, lead_id, category_code, calculation_request "
+        "FROM subsidy_application WHERE id = CAST(:a AS uuid)"), {"a": app_id})).one_or_none()
+    if r is None:
+        raise NotFoundError("No such application.")
+    raw = r.calculation_request
+    return sch.ApplicationDesign(
+        application_no=r.application_no, lead_id=str(r.lead_id), category_code=r.category_code,
+        calculation=json.loads(raw) if isinstance(raw, str) else raw)
+
+
 # ── stages ───────────────────────────────────────────────────────────────────
 
 async def stage_defs(db: AsyncSession, scheme: str) -> list[sch.StageDef]:
