@@ -1219,7 +1219,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
 
-- **Status:** 🔄 Partly done · **left: `frontend-prod` with #299, and the two checks on production**
+- **Status:** 🟡 In progress · **left: `frontend-prod` with #299, and the two checks on production**
 - **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
 - **What happens today:**
   - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
