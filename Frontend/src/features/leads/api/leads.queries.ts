@@ -155,11 +155,14 @@ export function leadAssigneesQueryOptions() {
   });
 }
 
-/** LEAD-008 · Partners matching `q`; the previous results stay while the next search loads. */
-export function partnerSearchQueryOptions(q: string) {
+/**
+ * LEAD-008 · Partners matching `q`; the previous results stay while the next search loads.
+ * CHNL-012 · `mine` for only the partners the caller looks after.
+ */
+export function partnerSearchQueryOptions(q: string, mine = false) {
   return queryOptions({
-    queryKey: leadKeys.partners(q),
-    queryFn: ({ signal }) => searchPartners(q, signal),
+    queryKey: mine ? [...leadKeys.partners(q), "mine"] : leadKeys.partners(q),
+    queryFn: ({ signal }) => searchPartners(q, signal, { mine }),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
     meta: { dataId: "LEAD-008" },

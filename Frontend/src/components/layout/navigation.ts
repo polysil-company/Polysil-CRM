@@ -221,6 +221,17 @@ export const NAV_SECTIONS: readonly NavSection[] = [
         href: "/my-invoices",
       },
       {
+        id: "my-commissions",
+        label: "My commissions",
+        description: "Your subsidy commissions: what is paid, what is on the way and when.",
+        icon: Coins01Icon,
+        // SUBS-022 · FS-110 Part D: every dealer and distributor login sees its own.
+        module: null,
+        audience: "partner",
+        dataId: "SUBS-022",
+        href: "/my-commissions",
+      },
+      {
         id: "qr-codes",
         label: "QR codes",
         description: "Codes for printed material that open the enquiry form.",

@@ -42,6 +42,8 @@ function candidateParams(partnerId: string): QuotationListParams {
 function joins(base: Quotation, other: QuotationSummary): boolean {
   if (other.id === base.id || other.supersededBy !== null) return false;
   if (other.salesType === "subsidised") return false;
+  // QUOT-019 · a dealer's own purchases and its farmers' quotations never share an order
+  if (other.buyer !== base.buyer) return false;
   return (other.salesType === "export") === (base.salesType === "export");
 }
 

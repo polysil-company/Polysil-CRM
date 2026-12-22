@@ -25,6 +25,7 @@ import {
 } from "@/features/commission/api/commission.mutations";
 import type { Commission } from "@/features/commission/api/commission.schemas";
 import { useCan, useSession } from "@/features/session/hooks/use-session";
+import { formatBusinessDay } from "@/features/subsidy/lib/application-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCloseAfterSuccess } from "@/hooks/use-close-after-success";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
@@ -48,6 +49,8 @@ export function useCommissionActions(commission: Commission): {
   readonly pay: boolean;
   /** Approving is not for whoever recorded it (403 own_decision). */
   readonly recordedByMe: boolean;
+  /** FS-110 · Approved but not payable yet: the day it becomes payable. */
+  readonly payableFrom: string | null;
 } {
   const session = useSession();
   const accounts = useCan("payments", "approve");
@@ -55,14 +58,20 @@ export function useCommissionActions(commission: Commission): {
   const coordinator = useCan("subsidy", "view");
   const waiting = commission.status === "calculated";
   const recordedByMe = session.data?.user.id === commission.recordedBy.id;
+  // FS-110 · pay is refused before a calendar month after full FP (422 not_yet_payable)
+  const early =
+    commission.status === "approved" &&
+    commission.payableFrom !== null &&
+    commission.payableFrom > todayInIndia();
   return {
     approve: accounts && waiting && !recordedByMe,
     returnIt: accounts && waiting,
     cancel:
       (coordinator && (waiting || commission.status === "returned")) ||
       (accounts && commission.status === "approved"),
-    pay: pays && commission.status === "approved",
+    pay: pays && commission.status === "approved" && !early,
     recordedByMe: accounts && waiting && recordedByMe,
+    payableFrom: pays && early ? commission.payableFrom : null,
   };
 }
 
@@ -80,7 +89,7 @@ export function CommissionActions({
   const actions = useCommissionActions(commission);
   const [opened, setOpened] = useState<Opened | null>(null);
   const any = actions.approve || actions.returnIt || actions.cancel || actions.pay;
-  if (!any && !actions.recordedByMe) return null;
+  if (!any && !actions.recordedByMe && actions.payableFrom === null) return null;
   const name = `${commission.application.number}, ${commission.partner.name ?? "the dealer"}`;
 
   return (
@@ -136,6 +145,11 @@ export function CommissionActions({
           You recorded it, so someone else approves it.
         </p>
       ) : null}
+      {actions.payableFrom === null ? null : (
+        <p className="text-xs text-muted-foreground">
+          Payable from {formatBusinessDay(actions.payableFrom)}, a month after full FP.
+        </p>
+      )}
 
       <Dialog
         open={opened !== null}
@@ -202,6 +216,11 @@ function refusalText(error: unknown): string {
       return "It has moved on since you opened it. Close and look again.";
     if (error.code === "own_decision") return "You recorded it, so someone else approves it.";
     if (error.code === "remark_required") return "Say why.";
+    // FS-110 Part D
+    if (error.code === "commission_pct_changed")
+      return "The lead's commission % changed after it was recorded. Return it so it is recorded again.";
+    if (error.code === "not_yet_payable")
+      return "It isn't payable yet: a commission is paid a calendar month after full FP.";
   }
   return toUserFacingError(error).title;
 }
@@ -364,7 +383,8 @@ function PayForm({
     },
     onError: (error) => {
       const fields = readFieldErrors(error);
-      if (fields !== null) setFieldErrors(fields);
+      if (isApiError(error) && error.code === "not_yet_payable") setRefusal(refusalText(error));
+      else if (fields !== null) setFieldErrors(fields);
       else setRefusal(refusalText(error));
     },
   });

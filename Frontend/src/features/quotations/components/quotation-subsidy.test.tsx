@@ -230,3 +230,94 @@ describe("[QUOT-014] The subsidy step", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("[QUOT-014] GGRC lines come from the price list (FS-110)", () => {
+  afterEach(reset);
+
+  const lateral = MOCK_PRODUCTS[1];
+
+  it("refuses a typed line on save, and takes the list's item at its rate and unit", async () => {
+    signInAs("admin");
+    if (lateral === undefined) throw new Error("No lateral");
+    const draft = await subsidisedDraft();
+    const typed = {
+      ...CALCULATION,
+      crops: CALCULATION.crops.map((crop) => ({
+        ...crop,
+        lines: [{ description: "Lateral", uom: "Mtr.", rate: "12.50", qty: "300" }],
+      })),
+    };
+    await expect(
+      setQuotationSubsidy(draft.id, {
+        body: { category_code: "small_farmer", calculation: typed },
+        idempotencyKey: "lock-1",
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "product_required" });
+
+    const listed = {
+      ...CALCULATION,
+      crops: CALCULATION.crops.map((crop) => ({
+        ...crop,
+        lines: [
+          { description: lateral.name, uom: "MTR", rate: "1", qty: "300", product_id: lateral.id },
+        ],
+      })),
+    };
+    await expect(
+      setQuotationSubsidy(draft.id, {
+        body: { category_code: "small_farmer", calculation: listed },
+        idempotencyKey: "lock-2",
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "rate_locked" });
+  });
+
+  it("has the designer pick each item; the rate and unit are the list's, read only", async () => {
+    signInAs("admin");
+    if (lateral === undefined) throw new Error("No lateral");
+    const draft = await subsidisedDraft();
+    const user = userEvent.setup();
+    renderWithProviders(
+      <>
+        <QuotationSubsidyStep quotationId={draft.id} />
+        <Toaster />
+      </>,
+    );
+
+    expect(
+      await screen.findByText(/Under GGRC every item comes from the price list/, {}, SETTLE),
+    ).toBeInTheDocument();
+    const row = screen.getByRole("listitem", { name: "Field unit item 1" });
+    await user.type(within(row).getByRole("textbox", { name: /^Quantity/ }), "300");
+    expect(
+      await within(row).findByText("Pick the item from the price list.", {}, SETTLE),
+    ).toBeInTheDocument();
+
+    await user.type(within(row).getByRole("combobox", { name: /^Item/ }), "lateral");
+    await user.click(await screen.findByRole("option", { name: /HDPE LATERAL/ }, SETTLE));
+
+    const rate = await within(row).findByRole("textbox", { name: /^Rate/ }, SETTLE);
+    await waitFor(() => {
+      expect(rate).not.toHaveValue("—");
+    });
+    expect(rate).toHaveAttribute("readonly");
+    expect(within(row).getByRole("textbox", { name: /^Unit/ })).toHaveValue("MTR");
+    expect(within(row).getByRole("textbox", { name: /^Item/ })).toHaveValue(lateral.name);
+    expect(within(row).getByRole("textbox", { name: /^Quantity/ })).toHaveValue("300");
+    await waitFor(() => {
+      expect(within(row).queryByText("Pick the item from the price list.")).not.toBeInTheDocument();
+    });
+  });
+
+  it("says a revision on a new price date dropped the subsidy", async () => {
+    signInAs("admin");
+    const draft = await subsidisedDraft();
+    const stored = mockDb.quotations.find((item) => item.id === draft.id);
+    if (stored === undefined) throw new Error("No draft");
+    stored.warnings = ["subsidy_not_carried: the price date changed"];
+    renderWithProviders(<QuotationDetail quotationId={draft.id} />);
+
+    expect(
+      await screen.findByText(/the subsidy of the last one wasn.t carried over/, {}, SETTLE),
+    ).toBeInTheDocument();
+  });
+});

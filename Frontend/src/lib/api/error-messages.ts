@@ -54,9 +54,31 @@ export function toUserFacingError(error: unknown): UserFacingError {
         retryable: true,
       };
     case "http":
-      return httpError(error.status, reference);
+      return CODED_REFUSALS[error.code ?? ""] ?? httpError(error.status, reference);
   }
 }
+
+/**
+ * Refusals the backend names with a code that means the same wherever it comes from. Like
+ * any 403, nothing failed, so there is no reference to copy.
+ */
+const CODED_REFUSALS: Readonly<Record<string, UserFacingError>> = {
+  // FS-110 · once a dealer has named staff, only they (or an admin) quote and order for it
+  not_dealer_employee: {
+    title: "Only the dealer's named staff can do this",
+    description:
+      "This dealer has staff who look after it. Ask one of them, or an administrator, to do it.",
+    reference: undefined,
+    retryable: false,
+  },
+  // FS-110 · only an administrator changes who looks after a dealer
+  employees_admin_only: {
+    title: "Only an administrator changes who looks after a dealer",
+    description: "Ask an administrator to add or take off the staff who look after it.",
+    reference: undefined,
+    retryable: false,
+  },
+};
 
 function httpError(status: number | undefined, reference: string): UserFacingError {
   switch (status) {

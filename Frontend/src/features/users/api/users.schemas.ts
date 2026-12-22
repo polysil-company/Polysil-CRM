@@ -233,6 +233,10 @@ export const handoverResultSchema = z
       remaining: z.number().int().nonnegative(),
       tasks_moved: z.number().int().nonnegative().default(0),
       deactivated: z.boolean(),
+      /** FS-110 Part C · Leads left with their working dealer, with no staff owner. */
+      kept_with_dealer: z.number().int().nonnegative().default(0),
+      /** FS-110 Part C · Of those, leads whose dealer has nobody named to look after it. */
+      kept_with_dealer_unworked: z.number().int().nonnegative().default(0),
     }),
   })
   .transform(({ data }) => ({
@@ -240,14 +244,25 @@ export const handoverResultSchema = z
     remaining: data.remaining,
     tasksMoved: data.tasks_moved,
     deactivated: data.deactivated,
+    keptWithDealer: data.kept_with_dealer,
+    keptWithDealerUnworked: data.kept_with_dealer_unworked,
   }));
 
 export type HandoverResult = z.output<typeof handoverResultSchema>;
 
+/**
+ * FS-110 Part C · Where a leaver's leads that have a working dealer go: to the person taking
+ * over (the default), or kept with the dealer, with no staff owner.
+ */
+export const DEALER_LEADS_CHOICES = ["to_user", "keep_with_dealer"] as const;
+export type DealerLeadsChoice = (typeof DEALER_LEADS_CHOICES)[number];
+
 /** POST /users/{id}/handover */
 export interface HandoverRequest {
-  readonly to_user_id: string;
+  /** Left out only with `keep_with_dealer`, when no lead or open task needs a person. */
+  readonly to_user_id?: string;
   readonly deactivate: boolean;
+  readonly dealer_leads?: DealerLeadsChoice;
 }
 
 // ── the pickers the form needs ──────────────────────────────────────────────────

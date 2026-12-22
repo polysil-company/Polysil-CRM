@@ -57,6 +57,7 @@ import {
 import { cn } from "@/lib/utils";
 
 import { LeadAssignDialog } from "./lead-assign-dialog";
+import { LeadCommissionPct } from "./lead-commission-pct";
 import { LeadDeleteDialog, LeadEditDialog } from "./lead-edit-dialog";
 import { LeadNoteComposer } from "./lead-note-composer";
 import { LeadStageBadge } from "./lead-stage-badge";
@@ -218,6 +219,8 @@ function LeadDetailView({ lead }: { lead: Lead }): React.JSX.Element {
   const canDelete = useCan("leads", "delete");
   const staff = session?.userType === "staff";
   const canSeeTasks = useCan("tasks") && staff;
+  // LEAD-010 · FS-110 Part D: staff who may edit leads set the dealer's commission.
+  const canSetCommission = staff && canEdit;
   const whatsappNumber = lead.phone.replace(/\D/g, "");
   const lost = lead.stage === "lost";
   // LEAD-021 · Waiting for the partner to confirm a win: no delete, lost or merge (FS-105).
@@ -353,6 +356,12 @@ function LeadDetailView({ lead }: { lead: Lead }): React.JSX.Element {
                   ? `${lead.channelPartner.name} · ${partnerTypeLabel(lead.channelPartner.partnerType)}`
                   : EMPTY_VALUE}
               </DetailItem>
+              {/* LEAD-010 · FS-110 Part D: the dealer's commission, once a dealer is assigned. */}
+              {lead.channelPartner !== null && (staff || lead.commissionPct !== null) ? (
+                <DetailItem label="Dealer commission">
+                  <LeadCommissionPct lead={lead} canChange={canSetCommission} />
+                </DetailItem>
+              ) : null}
               {/* The backend sends a partner user no score (walk F-1). */}
               {staff ? (
                 <DetailItem label="Score">

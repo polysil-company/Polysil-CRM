@@ -100,7 +100,17 @@ function QuotationDetailView({ quotation }: { quotation: Quotation }): React.JSX
           </div>
           <p className="text-sm text-muted-foreground">
             For {quotation.party.name} ·{" "}
-            {quotation.lead === null ? (
+            {quotation.buyer === "partner" && quotation.partner !== null ? (
+              <>
+                dealer&rsquo;s own purchase ·{" "}
+                <Link
+                  href={`/partners/${quotation.partner.id}`}
+                  className="text-primary-text underline-offset-4 hover:underline"
+                >
+                  {quotation.partner.name}
+                </Link>
+              </>
+            ) : quotation.lead === null ? (
               "lead not visible"
             ) : (
               <Link
@@ -205,7 +215,7 @@ function QuotationDetailView({ quotation }: { quotation: Quotation }): React.JSX
                     />
                   )}
                 </DetailItem>
-                <DetailItem label="Channel partner">
+                <DetailItem label={quotation.buyer === "partner" ? "Buyer" : "Channel partner"}>
                   {quotation.partner === null
                     ? "Direct sale"
                     : `${quotation.partner.name}${quotation.partner.partnerType === null ? "" : ` · ${partnerTypeLabel(quotation.partner.partnerType)}`}`}

@@ -48,6 +48,14 @@ export type TaxTreatment = (typeof TAX_TREATMENTS)[number];
 export const EXPORT_COUNTRY_MAX_LENGTH = 100;
 
 export const PDF_STATES = ["pending", "ready", "failed"] as const;
+
+/**
+ * QUOT-019 · Who buys: a farmer, through their lead, or a dealer or distributor buying stock with
+ * no lead (FS-109, BE-039). A backend before #293 sends no `buyer`: every quotation is a farmer's.
+ */
+export const QUOTATION_BUYERS = ["farmer", "partner"] as const;
+export type QuotationBuyer = (typeof QUOTATION_BUYERS)[number];
+const buyerSchema = z.enum(QUOTATION_BUYERS).default("farmer");
 export type PdfState = (typeof PDF_STATES)[number];
 
 const isoDateTime = z.iso.datetime({ offset: true });
@@ -111,8 +119,10 @@ const quotationSummaryWireSchema = z.object({
   version: z.number().int().positive(),
   status: z.enum(QUOTATION_STATUSES),
   sales_type: z.enum(SALES_TYPES),
-  /** Null when the lead is deleted or outside the caller's lead scope. */
+  /** Null when the lead is deleted or outside the caller's lead scope, and on a dealer's own. */
   lead: leadRef.nullable(),
+  /** QUOT-019 · farmer or partner (FS-109). */
+  buyer: buyerSchema,
   party_name: z.string().min(1),
   party_mobile: z.string(),
   partner: partnerRef.nullable(),
@@ -141,6 +151,7 @@ export const quotationSummarySchema = quotationSummaryWireSchema.transform((wire
     wire.lead === null
       ? null
       : { id: wire.lead.id, code: wire.lead.inquiry_no, stage: wire.lead.stage },
+  buyer: wire.buyer,
   partyName: wire.party_name,
   partyMobile: wire.party_mobile,
   partner: toPartner(wire.partner),
@@ -178,6 +189,8 @@ export interface QuotationListParams {
   readonly leadId: string | null;
   /** SO-011 · Quotations of one channel partner; left out, every partner's. */
   readonly partnerId?: string | null;
+  /** QUOT-019 · Only a farmer's (on a lead) or only a dealer's own; null for both. */
+  readonly buyer?: QuotationBuyer | null;
   /**
    * SO-011 · Only accepted, current quotations on no live order (BE-029). It narrows, it
    * doesn't promise: an order the caller can't see may still hold one (409 `quotation_on_order`).
@@ -419,7 +432,10 @@ export const quotationWireSchema = z.object({
   /** SO-010 · The LUT an export_lut quotation is zero-rated under, as of its price date. */
   lut_arn: z.string().nullish(),
   source: z.enum(["internal", "external"]),
+  /** Null when the lead is out of scope or deleted, and on a dealer's own (buyer partner). */
   lead: leadRef.nullable(),
+  /** QUOT-019 · farmer or partner (FS-109). */
+  buyer: buyerSchema,
   party: z.object({
     name: z.string().min(1),
     mobile: z.string(),
@@ -503,6 +519,7 @@ export const quotationSchema = quotationWireSchema.transform((wire) => ({
   exportCountry: wire.export_country ?? null,
   lutArn: wire.lut_arn ?? null,
   source: wire.source,
+  buyer: wire.buyer,
   lead:
     wire.lead === null
       ? null
@@ -788,9 +805,22 @@ export interface PartyRequest {
   readonly gstin: string | null;
 }
 
-/** POST /quotations — a draft on a lead. Fields left out default from the lead. */
-export interface CreateQuotationRequest {
-  readonly lead_id: string;
+/**
+ * POST /quotations — a draft on a lead, whose fields left out default from the lead; or
+ * (QUOT-019) a dealer's own, with no `lead_id` and the dealer as `partner_id`, whose party and
+ * place of supply default from the dealer's record. A dealer's is commercial or industrial only.
+ */
+export type CreateQuotationRequest = CreateQuotationBase &
+  (
+    | { readonly lead_id: string }
+    | { readonly partner_id: string; readonly sales_type: DealerSalesType }
+  );
+
+/** QUOT-019 · The sale types a quotation with no lead may be (422 `sales_type_needs_lead`). */
+export const DEALER_SALES_TYPES = ["commercial", "industrial"] as const;
+export type DealerSalesType = (typeof DEALER_SALES_TYPES)[number];
+
+interface CreateQuotationBase {
   readonly sales_type: SalesType;
   /** SO-010 · Required on an export, refused on any other type. */
   readonly export_country?: string;

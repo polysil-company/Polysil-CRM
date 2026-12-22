@@ -20,6 +20,9 @@ const STAFF_ORG_UNITS: Readonly<Record<StaffRole, { id: string; name: string }>>
   qa_manager: { id: "ou-head-office", name: "Head Office" },
 };
 
+/** The demo dealer the dealer login belongs to; seeds give it records of its own. */
+export const MOCK_DEMO_DEALER = { id: "prt-201", name: "Shah Agro Traders" } as const;
+
 const PARTNER_USERS: Readonly<
   Record<PartnerRole, { userId: string; fullName: string; partner: { id: string; name: string } }>
 > = {
@@ -31,7 +34,7 @@ const PARTNER_USERS: Readonly<
   dealer: {
     userId: "usr-201",
     fullName: "Bhavesh Shah",
-    partner: { id: "prt-201", name: "Shah Agro Traders" },
+    partner: MOCK_DEMO_DEALER,
   },
   sub_dealer: {
     userId: "usr-301",

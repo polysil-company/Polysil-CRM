@@ -18,7 +18,12 @@ import { useCreatePartner, usePatchPartner } from "@/features/partners/api/partn
 import { partnerDetailQueryOptions } from "@/features/partners/api/partners.queries";
 import type { Partner } from "@/features/partners/api/partners.schemas";
 import { childTypeOf } from "@/features/partners/lib/partner-labels";
-import { useCan, useIsStaff, useSession } from "@/features/session/hooks/use-session";
+import {
+  useCan,
+  useCanEverywhere,
+  useIsStaff,
+  useSession,
+} from "@/features/session/hooks/use-session";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
@@ -73,6 +78,10 @@ function FormAlert({ text }: { text: string | undefined }): React.JSX.Element | 
 function errorsOf(error: unknown): Partial<Record<PartnerField, string>> {
   const fields = readFieldErrors(error);
   if (fields !== null) return partnerFieldsOf(fields);
+  // FS-110 · the list of who looks after it is an administrator's to change
+  if (isApiError(error) && error.code === "employees_admin_only") {
+    return { employees: toUserFacingError(error).title };
+  }
   if (isApiError(error) && error.status === 403) return { form: "You may not do this." };
   if (isApiError(error) && error.status === 404) {
     return { form: "The partner it goes under is no longer in your area. Choose again." };
@@ -165,6 +174,7 @@ function NewPartnerForm({
 }): React.JSX.Element {
   const router = useRouter();
   const staff = useIsStaff();
+  const canSetEmployees = useCanEverywhere("partners", "edit");
   const create = useCreatePartner();
   const idempotency = useIdempotencyKey();
   const [draft, setDraft] = useState<PartnerDraft>(initial);
@@ -213,6 +223,7 @@ function NewPartnerForm({
         draft={draft}
         errors={errors}
         staff={staff}
+        canSetEmployees={canSetEmployees}
         onChange={(next) => {
           setDraft(next);
           setServerErrors({});
@@ -266,7 +277,10 @@ function EditPartnerForm({ partner }: { partner: Partner }): React.JSX.Element {
   const router = useRouter();
   const session = useSession();
   const canEdit = useCan("partners", "edit");
+  const canSetEmployees = useCanEverywhere("partners", "edit");
   const staff = useIsStaff();
+  // FS-110 · a named employee without partner edit corrects the contact details alone
+  const contactOnly = !canEdit && staff && partner.youLookAfter;
   const patch = usePatchPartner();
   const idempotency = useIdempotencyKey();
   const [draft, setDraft] = useState<PartnerDraft>(() => draftOfPartner(partner));
@@ -293,7 +307,7 @@ function EditPartnerForm({ partner }: { partner: Partner }): React.JSX.Element {
     },
   });
 
-  if (session.data !== undefined && !canEdit) {
+  if (session.data !== undefined && !canEdit && !contactOnly) {
     return (
       <EmptyState
         icon={LockIcon}
@@ -307,7 +321,7 @@ function EditPartnerForm({ partner }: { partner: Partner }): React.JSX.Element {
   return (
     <form
       noValidate
-      aria-label={`Edit ${partner.name}`}
+      aria-label={contactOnly ? `Edit ${partner.name}'s contact` : `Edit ${partner.name}`}
       className="mx-auto flex w-full max-w-3xl flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
@@ -318,12 +332,24 @@ function EditPartnerForm({ partner }: { partner: Partner }): React.JSX.Element {
       }}
     >
       <BackLink href={`/partners/${partner.id}`} label={partner.name} />
-      <h1 className="text-xl font-semibold text-foreground">Edit {partner.name}</h1>
+      <div className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold text-foreground">
+          {contactOnly ? `${partner.name}'s contact` : `Edit ${partner.name}`}
+        </h1>
+        {contactOnly ? (
+          <p className="text-sm text-muted-foreground">
+            You look after this partner, so you can correct who to call and where. Everything else
+            stays with whoever manages partners.
+          </p>
+        ) : null}
+      </div>
       <PartnerFields
         mode="edit"
         draft={draft}
         errors={errors}
         staff={staff}
+        canSetEmployees={canSetEmployees}
+        contactOnly={contactOnly}
         onChange={(next) => {
           setDraft(next);
           setServerErrors({});

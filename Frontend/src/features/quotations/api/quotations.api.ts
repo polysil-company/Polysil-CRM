@@ -67,6 +67,7 @@ export async function listQuotations(
       sales_type: params.salesType,
       lead_id: params.leadId,
       partner_id: params.partnerId ?? undefined,
+      buyer: params.buyer ?? undefined,
       orderable: params.orderable === true ? true : undefined,
       current_only: params.currentOnly ? undefined : false,
     },
@@ -218,13 +219,16 @@ export interface SaveInput<TBody> {
   readonly idempotencyKey: string;
 }
 
-/** QUOT-004 · POST /quotations — a new draft on a lead. */
+/**
+ * QUOT-004 · POST /quotations — a new draft on a lead; QUOT-019 · or a dealer's own, with the
+ * dealer as `partner_id` and no lead.
+ */
 export function createQuotation({
   body,
   idempotencyKey,
 }: SaveInput<CreateQuotationRequest>): Promise<Quotation> {
   return apiRequest({
-    dataId: "QUOT-004",
+    dataId: "lead_id" in body ? "QUOT-004" : "QUOT-019",
     logger: log,
     fn: "createQuotation",
     method: "POST",

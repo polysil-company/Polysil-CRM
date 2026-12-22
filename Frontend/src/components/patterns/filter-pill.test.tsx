@@ -56,6 +56,29 @@ describe("[LEAD-001] SingleFilterPill", () => {
 
     expect(await screen.findByText("Loading sources…")).toBeInTheDocument();
   });
+
+  it("puts a search above the options and names a chosen value the options don't hold", async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn<(value: string) => void>();
+    renderWithProviders(
+      <SingleFilterPill
+        label="Office"
+        options={[{ value: "rajkot", label: "Rajkot Area Office" }]}
+        selected="on-page-two"
+        selectedLabel="1 chosen"
+        search={{ label: "Search offices", value: "", onSearch }}
+        onChange={vi.fn()}
+      />,
+    );
+
+    const pill = screen.getByRole("button", { name: /Office/ });
+    expect(pill).toHaveTextContent("1 chosen");
+    expect(pill).not.toHaveTextContent("on-page-two");
+    await user.click(pill);
+    await user.type(await screen.findByRole("searchbox", { name: "Search offices" }), "raj{Enter}");
+
+    expect(onSearch).toHaveBeenLastCalledWith("raj");
+  });
 });
 
 describe("[LEAD-001] FilterPill with descriptions", () => {

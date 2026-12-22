@@ -26,10 +26,13 @@ import {
   type QuotationWire,
 } from "@/features/quotations/api/quotations.schemas";
 import { buildApiUrl } from "@/lib/api/url";
+import { readMockRole } from "@/lib/dev/mock-settings";
 import { quotationApproverFor } from "@/mocks/data/approvals";
+import { mockMayActForDealer, partnerRecordInScope } from "@/mocks/data/partner-scope";
 import {
   MOCK_PRODUCTS,
   mockDraft,
+  type MockDealerBuyer,
   mockFreight,
   mockLine,
   mockShareUrl,
@@ -40,6 +43,7 @@ import {
   withLines,
 } from "@/mocks/data/quotations";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
+import { mockMeFor } from "@/mocks/data/sessions";
 import { newestFirst } from "@/mocks/data/timeline";
 import { mockDb } from "@/mocks/db";
 
@@ -52,6 +56,7 @@ import {
   chosenRate,
   otherSaleTypeWarning,
 } from "./price-list-choice";
+import { rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
@@ -860,6 +865,170 @@ function exportHeaderRefusal(
   return null;
 }
 
+/** POST /quotations, as the backend reads it: a lead's, or (QUOT-019) a dealer's with no lead. */
+const createQuotationSchema = z.object({
+  lead_id: z.string().min(1).nullish(),
+  partner_id: z.string().min(1).nullish(),
+  sales_type: z.enum(SALES_TYPES).optional(),
+  export_country: z.string().trim().max(100).nullish(),
+  party: partySchema.optional(),
+  terms: z.string().max(2000).nullish(),
+  lines: z.array(lineInSchema).max(200).default([]),
+  freight: freightInSchema.nullish(),
+  ...extraChargesInSchema,
+  chosen_price_list_id: z.string().nullish(),
+});
+
+type CreateQuotationBody = z.output<typeof createQuotationSchema>;
+
+/** QUOT-019 · The dealer a quotation with no lead is for, as the next draft takes it. */
+function dealerBuyerOf(quotation: QuotationWire): MockDealerBuyer | null {
+  const partner = quotation.partner;
+  const owner = quotation.owner;
+  return partner === null || owner === null
+    ? null
+    : { partner, territory: quotation.territory, owner, ownerOrgUnit: quotation.owner_org_unit };
+}
+
+/**
+ * FS-110 · 403 not_dealer_employee when a dealer with named staff is quoted or ordered for by
+ * someone else: the lead's dealer or the dealer buying (`partner_employee_can_act`).
+ */
+export function notDealerEmployee(
+  partnerIds: readonly (string | null | undefined)[],
+  module: "quotations" | "sales_orders",
+): Response | null {
+  return partnerIds.every((partnerId) => mockMayActForDealer(partnerId, mockDb.partners, module))
+    ? null
+    : errorResponse(403, "not_dealer_employee", "Only the dealer's named employees can do this.");
+}
+
+/** The dealers a quotation belongs to: its lead's dealer and its partner. */
+function dealersOf(quotation: QuotationWire): (string | null | undefined)[] {
+  const lead = mockDb.leads.find((item) => item.id === quotation.lead?.id);
+  return [lead?.assigned_partner?.id, quotation.partner?.id];
+}
+
+/** QUOT-019 · 422 partner_closed once a dealer's own quotation's dealer was closed (FS-109). */
+export function partnerClosedRefusal(quotation: QuotationWire): Response | null {
+  if (quotation.buyer !== "partner") return null;
+  const partner = mockDb.partners.find((item) => item.id === quotation.partner?.id);
+  return partner === undefined || partner.is_active
+    ? null
+    : errorResponse(422, "partner_closed", `${partner.name} was closed. Reopen it first.`, {
+        partner_id: "closed",
+      });
+}
+
+/**
+ * QUOT-019 · POST /quotations with no lead (FS-109): the dealer is the buyer, priced at its tier;
+ * the party and the place of supply default from its record; commercial or industrial only.
+ */
+function createDealerQuotation(
+  body: CreateQuotationBody,
+  replay: { readonly key: string; readonly serialized: string },
+): Response {
+  if (body.partner_id == null) {
+    return errorResponse(422, "lead_or_partner_required", "Choose the lead or the dealer.", {
+      lead_id: "a lead, or the dealer who buys",
+    });
+  }
+  const role = readMockRole();
+  const partner = mockDb.partners.find((item) => item.id === body.partner_id);
+  if (
+    partner === undefined ||
+    !partner.is_active ||
+    !partnerRecordInScope(partner, mockDb.partners)
+  ) {
+    return errorResponse(
+      422,
+      "partner_not_readable",
+      "That dealer is outside your area, or closed.",
+      { partner_id: "outside your area, or closed" },
+    );
+  }
+  const salesType = body.sales_type ?? "commercial";
+  if (salesType !== "commercial" && salesType !== "industrial") {
+    return errorResponse(
+      422,
+      "sales_type_needs_lead",
+      "A quotation without a lead is commercial or industrial.",
+      { sales_type: "commercial or industrial without a lead" },
+    );
+  }
+  if (partner.territory === null) {
+    return errorResponse(422, "no_office", "No office covers this dealer's territory.", {
+      partner_id: "no office covers its territory",
+    });
+  }
+  const notNamed = notDealerEmployee([partner.id], "quotations");
+  if (notNamed !== null) return notNamed;
+  const party = body.party ?? {
+    name: partner.name,
+    mobile: partner.mobile ?? "",
+    address: partner.address,
+    gstin: partner.gstin,
+  };
+  if (party.mobile.trim() === "") {
+    return errorResponse(422, "validation_error", "Fix the dealer record or type the party.", {
+      "party.mobile": "The dealer has no mobile: fix the dealer record or type the party.",
+    });
+  }
+  const changed = rateChanges(body.lines);
+  if (Object.keys(changed).length > 0) {
+    return errorResponse(
+      409,
+      "rate_changed",
+      "Prices or tax changed since the preview. Review the new figures and save again.",
+      changed,
+    );
+  }
+  const chosenId = body.chosen_price_list_id ?? null;
+  const listRefusal = chosenListRefusal(chosenId, {
+    placeId: partner.territory.id,
+    partnerId: partner.id,
+    asOf: new Date().toISOString().slice(0, 10),
+    salesType,
+  });
+  if (listRefusal !== null) return listRefusal;
+  const priced = priceLines(body.lines, chosenId);
+  if (!priced.ok) return pricingRefusal(priced);
+  const choiceRefusal = gstChoiceRefusal(salesType, true, body.lines, body.freight);
+  if (choiceRefusal !== null) return choiceRefusal;
+  const extrasRefusal = extraChargesRefusal(salesType, true, body.lines, body);
+  if (extrasRefusal !== null) return extrasRefusal;
+  const me = mockMeFor(role).data;
+  const quotation = mockDraft({
+    id: mockUuid(MOCK_ID_SPACE.quotation, 50_000 + mockDb.quotations.length),
+    lead: null,
+    dealer: {
+      partner: { id: partner.id, name: partner.name, partner_type: partner.partner_type },
+      territory: partner.territory,
+      owner: { id: me.id, full_name: me.full_name },
+      ownerOrgUnit: me.org_unit ?? { id: "ou-head-office", name: "Head Office" },
+    },
+    salesType,
+    party: {
+      name: party.name,
+      mobile: party.mobile,
+      address: party.address ?? null,
+      gstin: party.gstin ?? null,
+    },
+    terms: body.terms ?? null,
+    lines: priced.lines,
+    freight: pricedFreight(body.freight, priced.lines),
+    ...pricedExtras(body, priced.lines),
+    createdAt: new Date().toISOString(),
+  });
+  quotation.chosen_price_list = chosenListRef(chosenId);
+  quotation.warnings = [...quotation.warnings, ...otherSaleTypeWarning(chosenId, salesType)];
+  mockDb.quotations.unshift(quotation);
+  mockDb.quotationEvents.set(quotation.id, []);
+  recordQuotationEvent(quotation, "quotation.created", {});
+  mockDb.quotationWrites.set(replay.key, { body: replay.serialized, quotationId: quotation.id });
+  return HttpResponse.json({ data: quotation }, { status: 201 });
+}
+
 export const quotationHandlers = [
   http.get(buildApiUrl("/quotations"), async ({ request }) => {
     const { scenario, failure } = await applyScenario();
@@ -890,6 +1059,8 @@ export const quotationHandlers = [
     const salesType = url.searchParams.get("sales_type");
     const leadId = url.searchParams.get("lead_id");
     const partnerId = url.searchParams.get("partner_id");
+    // QUOT-019 · farmer (on a lead) or partner (a dealer's own)
+    const buyer = url.searchParams.get("buyer");
     const q = url.searchParams.get("q") ?? "";
     const currentOnly = url.searchParams.get("current_only") !== "false";
     // BE-029 · accepted, current and on no live order
@@ -904,6 +1075,7 @@ export const quotationHandlers = [
               (salesType === null || salesType === "" || quotation.sales_type === salesType) &&
               (leadId === null || leadId === "" || onLead(quotation, leadId)) &&
               (partnerId === null || partnerId === "" || quotation.partner?.id === partnerId) &&
+              (buyer === null || buyer === "" || (quotation.buyer ?? "farmer") === buyer) &&
               (!currentOnly || quotation.superseded_by === null) &&
               (!orderable || isOrderable(quotation)) &&
               matchesSearch(quotation, q),
@@ -1019,23 +1191,15 @@ export const quotationHandlers = [
     const replay = replayWrite(request, raw, 201);
     if (replay.kind === "respond") return replay.response;
 
-    const parsed = z
-      .object({
-        lead_id: z.string().min(1),
-        sales_type: z.enum(SALES_TYPES).optional(),
-        export_country: z.string().trim().max(100).nullish(),
-        party: partySchema.optional(),
-        terms: z.string().max(2000).nullish(),
-        lines: z.array(lineInSchema).max(200).default([]),
-        freight: freightInSchema.nullish(),
-        ...extraChargesInSchema,
-        chosen_price_list_id: z.string().nullish(),
-      })
-      .safeParse(raw);
+    const parsed = createQuotationSchema.safeParse(raw);
     if (!parsed.success) {
       return validation({ lead_id: "required" });
     }
     const body = parsed.data;
+    // QUOT-019 · no lead: the dealer is the buyer (FS-109)
+    if (body.lead_id == null) {
+      return createDealerQuotation(body, replay);
+    }
     const lead = mockDb.leads.find((item) => item.id === body.lead_id);
     if (lead === undefined) {
       return validation({ lead_id: "no such lead" });
@@ -1045,6 +1209,8 @@ export const quotationHandlers = [
         lead_id: `the lead is ${lead.stage}`,
       });
     }
+    const notNamed = notDealerEmployee([lead.assigned_partner?.id], "quotations");
+    if (notNamed !== null) return notNamed;
     const salesType = body.sales_type ?? "commercial";
     if (!PRICED_SALES_TYPES.some((type) => type === salesType)) {
       return errorResponse(
@@ -1351,7 +1517,10 @@ export const quotationHandlers = [
         subsidy: "required",
       });
     }
-    const closed = leadNotOpen(quotation);
+    const closed =
+      leadNotOpen(quotation) ??
+      partnerClosedRefusal(quotation) ??
+      notDealerEmployee(dealersOf(quotation), "quotations");
     if (closed !== null) return closed;
     const gate = sendGateFor(quotation);
     if (gate === "pending") {
@@ -1532,6 +1701,27 @@ export const quotationHandlers = [
     if ("scheme" in parsed.data.calculation && parsed.data.calculation.scheme !== scheme.code) {
       return validation({ "calculation.scheme": `This lead's scheme is ${scheme.code}.` });
     }
+    // FS-110 Part A · a GGRC subsidy's lines are the price list's
+    if (scheme.code.toUpperCase() === "GGRC") {
+      const chosenId = quotation.chosen_price_list?.id ?? null;
+      const locked = rateLockRefusal(parsed.data.calculation, (productId) => {
+        const priced = priceLines(
+          [
+            {
+              product_id: productId,
+              qty: 1,
+              discount_pct: 0,
+              discount2_pct: 0,
+              discount3_pct: 0,
+              gst_slab: null,
+            },
+          ],
+          chosenId,
+        );
+        return priced.ok ? (priced.lines[0] ?? null) : null;
+      });
+      if (locked !== null) return locked;
+    }
     const checked = checkCalculation({ ...parsed.data.calculation, scheme: scheme.code });
     if ("fields" in checked) {
       return validation(
@@ -1648,7 +1838,11 @@ export const quotationHandlers = [
     if (quotation.valid_until !== null && quotation.valid_until < today()) {
       return errorResponse(422, "quotation_expired", "The quotation is past its validity.");
     }
-    const closed = leadNotOpen(quotation);
+    // QUOT-019 · a closed dealer's quotation can still be rejected, not accepted or negotiated
+    const closed =
+      leadNotOpen(quotation) ??
+      (to === "rejected" ? null : partnerClosedRefusal(quotation)) ??
+      (to === "accepted" ? notDealerEmployee(dealersOf(quotation), "quotations") : null);
     if (closed !== null) return closed;
 
     const from = quotation.status;
@@ -1727,9 +1921,13 @@ export const quotationHandlers = [
       );
     }
     const lead = leadOf(quotation);
-    if (lead === undefined) {
+    // QUOT-019 · a dealer's own has no lead; its dealer must still be open
+    const dealer = quotation.buyer === "partner" ? dealerBuyerOf(quotation) : null;
+    if (lead === undefined && dealer === null) {
       return errorResponse(404, "not_found", "The quotation's lead is out of sight.");
     }
+    const closed = partnerClosedRefusal(quotation);
+    if (closed !== null) return closed;
 
     // QUOT-018 · omitted keeps the choice, checked again at the new date; null is Automatic
     const revisedOn = parsed.data.price_effective_date ?? today();
@@ -1776,15 +1974,23 @@ export const quotationHandlers = [
       return [priced];
     });
     const createdAt = new Date().toISOString();
-    const base = mockDraft({
+    const draftBase = {
       id: mockUuid(MOCK_ID_SPACE.quotation, 60_000 + mockDb.quotations.length),
-      lead,
       salesType: quotation.sales_type,
       party: quotation.party,
       terms: quotation.terms,
       lines,
       createdAt,
-    });
+    };
+    const base =
+      lead !== undefined
+        ? mockDraft({ ...draftBase, lead })
+        : dealer !== null
+          ? mockDraft({ ...draftBase, lead: null, dealer })
+          : null;
+    if (base === null) {
+      return errorResponse(404, "not_found", "The quotation's lead is out of sight.");
+    }
     const revision = withLines(
       {
         ...base,
@@ -1801,6 +2007,11 @@ export const quotationHandlers = [
             ]
           : []),
         ...otherSaleTypeWarning(choice, quotation.sales_type),
+        // FS-110 EC-6 · a GGRC subsidy is priced on one date; a new date drops it
+        ...(quotation.subsidy?.scheme.toUpperCase() === "GGRC" &&
+        revisedOn !== quotation.price_effective_date
+          ? ["subsidy_not_carried: the price date changed"]
+          : []),
       ],
     );
     mockDb.quotations.unshift(revision);

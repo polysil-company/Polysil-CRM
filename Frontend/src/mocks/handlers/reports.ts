@@ -3,9 +3,11 @@ import { http, HttpResponse } from "msw";
 import type { LeadWire } from "@/features/leads/api/leads.schemas";
 import type { OrderWire } from "@/features/orders/api/orders.schemas";
 import {
+  DISPATCH_GROUPS,
   REPORT_MAX_DAYS,
   REPORT_NAMES,
   REPORT_ROW_CAP,
+  type DispatchGroup,
   type Lead360Wire,
   type ReportName,
   type ReportWire,
@@ -17,6 +19,7 @@ import { readMockRole } from "@/lib/dev/mock-settings";
 import { calendarDayOf, shiftCalendarDay, todayInIndia } from "@/lib/format";
 import { mockLookupRows } from "@/mocks/data/lookups";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
+import { MOCK_PRODUCT_CATEGORIES } from "@/mocks/data/products";
 import { mockMeFor } from "@/mocks/data/sessions";
 import { mockTerritoryLineage } from "@/mocks/data/territories";
 import { MOCK_TRACKED } from "@/mocks/data/tracking";
@@ -56,6 +59,7 @@ const STAFF_ONLY: ReadonlySet<ReportName> = new Set([
   "territory-performance",
   "campaign-performance",
   "visits-km",
+  "dispatches",
 ]);
 const FUNNEL = ["new", "contacted", "qualified", "quoted", "negotiation", "won"] as const;
 const DROP_OFF = ["contacted", "qualified", "quoted"] as const;
@@ -1013,6 +1017,220 @@ function visitsKm(filters: Filters): ReportWire<"visits-km"> {
   };
 }
 
+// ── dispatches (RPT-008, FS-110 Part E) ─────────────────────────────────────────
+
+type DispatchLineWire = Extract<ReportWire<"dispatches">["rows"][number], { dispatch_no: string }>;
+type DispatchGroupWire = Exclude<ReportWire<"dispatches">["rows"][number], DispatchLineWire>;
+
+const NO_KEY: Readonly<Record<DispatchGroup, string>> = {
+  product: "No product",
+  category: "No category",
+  dealer: "No dealer",
+  district: "No district",
+  state: "No state",
+  office: "No office",
+  month: "No date",
+  order_type: "No type",
+};
+
+function isDispatchGroup(value: string): value is DispatchGroup {
+  return DISPATCH_GROUPS.some((group) => group === value);
+}
+
+/** A quantity without trailing zeros, as the backend's `_qty` writes it. */
+function qtyText(value: number): string {
+  return String(Number(value.toFixed(3)));
+}
+
+function unitsText(byUom: Readonly<Record<string, string>>): string {
+  return Object.entries(byUom)
+    .map(([uom, qty]) => `${qty} ${uom}`)
+    .join(", ");
+}
+
+/**
+ * Live dispatch lines in the window (IST dispatch day), on orders in the areas asked; voided ones
+ * left out. Value: the line's taxable amount for the share dispatched, to the paisa per line.
+ */
+function dispatchReport(
+  filters: Filters,
+  params: URLSearchParams,
+): ReportWire<"dispatches"> | Response {
+  const raw = params.get("group_by");
+  if (raw !== null && !isDispatchGroup(raw)) {
+    return errorResponse(422, "validation_error", "Bad grouping.", {
+      group_by: DISPATCH_GROUPS.join(", "),
+    });
+  }
+  const groupBy = raw;
+  const productId = params.get("product_id");
+  const category = MOCK_PRODUCT_CATEGORIES.find((item) => item.id === params.get("category_id"));
+  const partnerId = params.get("partner_id");
+  const orgUnitId = params.get("org_unit_id");
+  const types = (params.get("order_type") ?? "").split(",").filter((type) => type !== "");
+  const productCategory = (id: string): string | null =>
+    mockDb.products.find((product) => product.id === id)?.product_category ?? null;
+
+  const found = mockDb.orders
+    .filter(
+      (order) =>
+        inArea(filters, order.territory.id) &&
+        (partnerId === null || order.partner?.id === partnerId) &&
+        (orgUnitId === null || order.owner_org_unit.id === orgUnitId) &&
+        (types.length === 0 || types.includes(order.order_type)),
+    )
+    .flatMap((order) =>
+      order.dispatches
+        .filter(
+          (dispatch) => dispatch.voided_at === null && inWindow(filters, dispatch.dispatched_at),
+        )
+        .flatMap((dispatch) =>
+          dispatch.lines.flatMap((sent) => {
+            const line = order.lines.find((item) => item.id === sent.order_line_id);
+            if (line === undefined) return [];
+            if (productId !== null && line.product_id !== productId) return [];
+            if (category !== undefined && productCategory(line.product_id) !== category.code) {
+              return [];
+            }
+            const ordered = Number(line.qty);
+            const qty = Number(sent.qty);
+            const value = ordered === 0 ? 0 : (Number(line.taxable) * qty) / ordered;
+            return [{ order, dispatch, line, qty, value: Number(money(value)) }];
+          }),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        a.dispatch.dispatched_at.localeCompare(b.dispatch.dispatched_at) ||
+        a.dispatch.dispatch_no.localeCompare(b.dispatch.dispatch_no),
+    );
+
+  const totalsOf = (
+    items: readonly { uom: string; qty: number; value: number }[],
+  ): ReportWire<"dispatches">["totals"] => {
+    const byUom: Record<string, number> = {};
+    for (const item of items) byUom[item.uom] = (byUom[item.uom] ?? 0) + item.qty;
+    const qtyByUom = Object.fromEntries(
+      Object.entries(byUom)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([uom, qty]) => [uom, qtyText(qty)]),
+    );
+    return {
+      qty_by_uom: qtyByUom,
+      qty_units: unitsText(qtyByUom),
+      value: money(items.reduce((sum, item) => sum + item.value, 0)),
+    };
+  };
+  const totals = totalsOf(found.map((item) => ({ ...item, uom: item.line.uom })));
+  const filtersWire = filtersOut(filters);
+
+  if (groupBy === null) {
+    const rows: DispatchLineWire[] = found.slice(0, REPORT_ROW_CAP).map((item) => ({
+      dispatch_no: item.dispatch.dispatch_no,
+      dispatched_on: calendarDayOf(item.dispatch.dispatched_at),
+      dealer:
+        item.order.partner === null
+          ? null
+          : { id: item.order.partner.id, name: item.order.partner.name },
+      product: { id: item.line.product_id, name: item.line.description },
+      uom: item.line.uom,
+      qty: qtyText(item.qty),
+      value: money(item.value),
+      order_type: item.order.order_type,
+    }));
+    return {
+      group_by: null,
+      rows,
+      truncated: found.length > REPORT_ROW_CAP,
+      row_count: rows.length,
+      filters: filtersWire,
+      totals,
+    };
+  }
+
+  const keyOf = (item: (typeof found)[number]): { id: string | null; label: string } => {
+    const lineage = mockTerritoryLineage(item.order.territory.id);
+    switch (groupBy) {
+      case "product":
+        return { id: item.line.product_id, label: item.line.description };
+      case "category": {
+        const code = productCategory(item.line.product_id);
+        const match = MOCK_PRODUCT_CATEGORIES.find((entry) => entry.code === code);
+        return match === undefined ? { id: null, label: "" } : { id: match.id, label: match.name };
+      }
+      case "dealer":
+        return item.order.partner === null
+          ? { id: null, label: "" }
+          : { id: item.order.partner.id, label: item.order.partner.name };
+      case "district":
+      case "state": {
+        const at = lineage.find((territory) => territory.level === groupBy);
+        return at === undefined ? { id: null, label: "" } : { id: at.id, label: at.name };
+      }
+      case "office":
+        return { id: item.order.owner_org_unit.id, label: item.order.owner_org_unit.name };
+      case "month": {
+        const month = calendarDayOf(item.dispatch.dispatched_at).slice(0, 7);
+        return { id: month, label: month };
+      }
+      case "order_type":
+        return { id: item.order.order_type, label: item.order.order_type };
+    }
+  };
+  const grouped = new Map<
+    string,
+    {
+      key: { id: string | null; label: string };
+      byUom: Record<string, number>;
+      value: number;
+      dispatches: Map<string, Set<string>>;
+    }
+  >();
+  for (const item of found) {
+    const key = keyOf(item);
+    const bucket = grouped.get(key.id ?? "") ?? {
+      key: key.id === null ? { id: null, label: NO_KEY[groupBy] } : key,
+      byUom: {},
+      value: 0,
+      dispatches: new Map<string, Set<string>>(),
+    };
+    bucket.byUom[item.line.uom] = (bucket.byUom[item.line.uom] ?? 0) + item.qty;
+    bucket.value += item.value;
+    // Counted per unit: a dispatch with two units counts in each (EC-25).
+    const seen = bucket.dispatches.get(item.line.uom) ?? new Set<string>();
+    seen.add(item.dispatch.id);
+    bucket.dispatches.set(item.line.uom, seen);
+    grouped.set(key.id ?? "", bucket);
+  }
+  const rows: DispatchGroupWire[] = [...grouped.values()]
+    .sort((a, b) => b.value - a.value)
+    .map((bucket) => {
+      const qtyByUom = Object.fromEntries(
+        Object.entries(bucket.byUom).map(([uom, qty]) => [uom, qtyText(qty)]),
+      );
+      const single = Object.entries(qtyByUom);
+      const [only] = single;
+      return {
+        key: bucket.key,
+        qty_by_uom: qtyByUom,
+        value: money(bucket.value),
+        dispatches: [...bucket.dispatches.values()].reduce((sum, set) => sum + set.size, 0),
+        qty_units: unitsText(qtyByUom),
+        ...(groupBy === "product" && single.length === 1 && only !== undefined
+          ? { uom: only[0], qty: only[1] }
+          : {}),
+      };
+    });
+  return {
+    group_by: groupBy,
+    rows,
+    truncated: false,
+    row_count: rows.length,
+    filters: filtersWire,
+    totals,
+  };
+}
+
 /** The report's data, a refusal, or a 422. */
 function run(name: ReportName, params: URLSearchParams): Response | { rows: readonly object[] } {
   const groups = GROUPS[name];
@@ -1049,6 +1267,8 @@ function run(name: ReportName, params: URLSearchParams): Response | { rows: read
       return refusal(name, "leads") ?? insights(filters);
     case "visits-km":
       return refusal(name, "tracking") ?? visitsKm(filters);
+    case "dispatches":
+      return refusal(name, "dispatch", "sales_orders") ?? dispatchReport(filters, params);
   }
 }
 

@@ -1,21 +1,31 @@
 "use client";
 
+import { Add01Icon } from "@hugeicons/core-free-icons";
+import Link from "next/link";
 import type * as React from "react";
 
 import { DownloadExcelButton } from "@/components/patterns/download-excel-button";
 import { FilterPill, SingleFilterPill } from "@/components/patterns/filter-pill";
 import { SearchField } from "@/components/patterns/search-field";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Icon } from "@/components/ui/icon";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { exportQuotations } from "@/features/quotations/api/quotations.api";
-import { QUOTATION_STATUSES, SALES_TYPES } from "@/features/quotations/api/quotations.schemas";
+import {
+  QUOTATION_BUYERS,
+  QUOTATION_STATUSES,
+  SALES_TYPES,
+  type QuotationBuyer,
+} from "@/features/quotations/api/quotations.schemas";
 import { useQuotationListParams } from "@/features/quotations/hooks/use-quotation-list-params";
 import {
   QUOTATION_STATUS_LABELS,
   SALES_TYPE_LABELS,
 } from "@/features/quotations/lib/quotation-labels";
+import { useCan } from "@/features/session/hooks/use-session";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({
@@ -28,13 +38,23 @@ const STATUS_OPTIONS = QUOTATION_STATUSES.map((status) => ({
   label: QUOTATION_STATUS_LABELS[status],
 }));
 const TYPE_OPTIONS = SALES_TYPES.map((type) => ({ value: type, label: SALES_TYPE_LABELS[type] }));
+const BUYER_LABELS: Record<QuotationBuyer, string> = {
+  farmer: "Farmers",
+  partner: "Dealers",
+};
+const BUYER_OPTIONS = QUOTATION_BUYERS.map((buyer) => ({
+  value: buyer,
+  label: BUYER_LABELS[buyer],
+}));
 
 /**
  * QUOT-001 · Search, filters and "every version". The backend filters by several statuses at
- * once and by one sales type. New quotations start from a lead, so there is no New button here.
+ * once, by one sales type and by buyer (QUOT-019). "New quotation" opens the start page, which
+ * sends a farmer's quotation to the leads and starts a dealer's own straight away.
  */
 export function QuotationsToolbar(): React.JSX.Element {
   const { params, setFilters, resetFilters, activeFilterCount } = useQuotationListParams();
+  const canCreate = useCan("quotations", "create");
 
   return (
     <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -62,6 +82,14 @@ export function QuotationsToolbar(): React.JSX.Element {
             selected={params.salesType}
             onChange={(type) => {
               setFilters({ type });
+            }}
+          />
+          <SingleFilterPill
+            label="Buyer"
+            options={BUYER_OPTIONS}
+            selected={params.buyer ?? null}
+            onChange={(buyer) => {
+              setFilters({ buyer });
             }}
           />
           <div className="flex items-center gap-2 px-1">
@@ -94,12 +122,22 @@ export function QuotationsToolbar(): React.JSX.Element {
           logger={log}
           dataId="QUOT-013"
         />
+        {canCreate ? (
+          <Link
+            href="/quotations/new"
+            transitionTypes={["nav-forward"]}
+            className={buttonVariants()}
+          >
+            <Icon icon={Add01Icon} size="sm" />
+            New quotation
+          </Link>
+        ) : null}
       </div>
     </div>
   );
 }
 
-/** Mirrors QuotationsToolbar: search field, two filter pills and the versions switch. */
+/** Mirrors QuotationsToolbar: search field, three filter pills and the versions switch. */
 export function QuotationsToolbarSkeleton(): React.JSX.Element {
   return (
     <div
@@ -109,6 +147,7 @@ export function QuotationsToolbarSkeleton(): React.JSX.Element {
       <Skeleton className="h-control-md w-full rounded-md md:w-72 pointer-coarse:h-control-lg" />
       <div className="flex flex-wrap items-center gap-2">
         <Skeleton className="h-control-sm w-20 rounded-full" />
+        <Skeleton className="h-control-sm w-16 rounded-full" />
         <Skeleton className="h-control-sm w-16 rounded-full" />
         <Skeleton className="h-5 w-40" />
       </div>

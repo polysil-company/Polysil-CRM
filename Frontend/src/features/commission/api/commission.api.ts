@@ -5,6 +5,7 @@ import {
   commissionPageSchema,
   commissionPreviewSchema,
   commissionResponseSchema,
+  myCommissionsSchema,
   rateListSchema,
   rateResponseSchema,
   type AddRateRequest,
@@ -14,6 +15,7 @@ import {
   type CommissionPreview,
   type CommissionRate,
   type DecisionRequest,
+  type MyCommission,
   type PaymentRequest,
   type RecordCommissionRequest,
 } from "./commission.schemas";
@@ -76,7 +78,22 @@ export function recordCommission(
 }
 
 function listQuery(params: CommissionListParams): Record<string, string | undefined> {
-  return { status: params.status ?? undefined };
+  return { status: params.status ?? undefined, due: params.due === true ? "true" : undefined };
+}
+
+/**
+ * SUBS-022 · A dealer's or distributor's own commissions, for its login (FS-110). Staff get
+ * 403 dealer_only.
+ */
+export function listMyCommissions(signal?: AbortSignal): Promise<MyCommission[]> {
+  return apiRequest({
+    dataId: "SUBS-022",
+    logger: log,
+    fn: "listMyCommissions",
+    path: "/dealer-commissions/mine",
+    schema: myCommissionsSchema,
+    signal,
+  });
 }
 
 /** SUBS-017 · The commission report, newest first; by status it is Accounts' queue. */

@@ -88,6 +88,11 @@ export const leadWireSchema = z.object({
   land_acres: z.string().nullish(),
   /** The land as the client measures it (FS-052); acres are derived from it. */
   land_hectares: z.string().nullish(),
+  /**
+   * LEAD-010 · FS-110 Part D: the dealer's commission on this subsidy lead, a percentage like
+   * "5.00" set by whoever handles the lead; null until set.
+   */
+  commission_pct: z.string().nullish(),
   /** MKT-006 · The campaign the lead came from; both null for a dealer (FS-040). */
   campaign_id: z.string().nullish(),
   campaign_name: z.string().nullish(),
@@ -185,6 +190,7 @@ export const leadSchema = leadWireSchema.transform((wire) => ({
   })),
   landAcres: wire.land_acres ?? null,
   landHectares: wire.land_hectares ?? null,
+  commissionPct: wire.commission_pct ?? null,
   campaign:
     wire.campaign_id == null
       ? null
@@ -237,7 +243,13 @@ export type Lead = z.output<typeof leadSchema>;
  * LEAD-010 · PATCH /leads/{id} — only what changes. email, village, estimated_value and
  * land_hectares may be sent null to clear them; the rest can't be cleared.
  */
-export type PatchLeadRequest = Partial<Omit<CreateLeadRequest, "note">>;
+export type PatchLeadRequest = Partial<Omit<CreateLeadRequest, "note">> & {
+  /**
+   * FS-110 Part D: the dealer's commission, 0 to 25; null clears it. Staff only, needs a dealer on
+   * the lead, and a won lead takes this field alone.
+   */
+  readonly commission_pct?: string | null;
+};
 
 /** LEAD-012 · One pending pair in the review queue: both leads are in the caller's scope. */
 const duplicatePairSchema = z

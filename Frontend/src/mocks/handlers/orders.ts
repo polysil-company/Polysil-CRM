@@ -46,7 +46,7 @@ import {
   toOrderSummary,
   withOrderLines,
 } from "@/mocks/data/orders";
-import { partnerInScope } from "@/mocks/data/partner-scope";
+import { mockSessionPartnerId, partnerInScope } from "@/mocks/data/partner-scope";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
 import { mockMeFor } from "@/mocks/data/sessions";
@@ -73,6 +73,8 @@ import {
   freightInSchema,
   gstChoiceRefusal,
   lineInSchema,
+  notDealerEmployee,
+  partnerClosedRefusal,
   priceLines,
   pricingRefusal,
   pricedExtras,
@@ -757,6 +759,12 @@ function createDirect(
   if (body.lines.length === 0) {
     return validation({ lines: "at least one line" });
   }
+  // FS-110 · only a dealer's named staff (or an admin) order for it
+  const notNamed = notDealerEmployee(
+    [lead?.assigned_partner?.id, body.partner_id ?? null],
+    "sales_orders",
+  );
+  if (notNamed !== null) return notNamed;
   const changed = rateChanges(body.lines);
   if (Object.keys(changed).length > 0) {
     return errorResponse(409, "rate_changed", "Prices or tax changed since the preview.", changed);
@@ -1196,6 +1204,38 @@ export const orderHandlers = [
     if (first === undefined) {
       return validation({ quotation_ids: "at least one accepted quotation" });
     }
+    // QUOT-019 · a dealer's own quotations make an order with no lead, never mixed with a farmer's
+    if (new Set(found.map((item) => item.buyer ?? "farmer")).size > 1) {
+      return errorResponse(
+        422,
+        "buyer_mixed",
+        "A dealer's own quotations can't be ordered with a farmer's.",
+        { quotation_ids: "mixed buyers" },
+      );
+    }
+    const sessionPartner = mockSessionPartnerId();
+    if (
+      first.buyer === "partner" &&
+      sessionPartner !== null &&
+      found.some((item) => item.partner?.id !== sessionPartner)
+    ) {
+      return errorResponse(422, "buyer_not_you", "That quotation is another dealer's.", {
+        quotation_ids: "another dealer's",
+      });
+    }
+    for (const item of found) {
+      const closedDealer = partnerClosedRefusal(item);
+      if (closedDealer !== null) return closedDealer;
+    }
+    // FS-110 · only a dealer's named staff (or an admin) order for it
+    const notNamed = notDealerEmployee(
+      found.flatMap((item) => [
+        mockDb.leads.find((lead) => lead.id === item.lead?.id)?.assigned_partner?.id,
+        item.partner?.id,
+      ]),
+      "sales_orders",
+    );
+    if (notNamed !== null) return notNamed;
     if (found.some((item) => (item.sales_type === "export") !== (body.order_type === "export"))) {
       return errorResponse(
         422,
@@ -1702,6 +1742,8 @@ export const orderHandlers = [
     if (isPartner || !(allowed(role, "sales_orders", "edit") || order.owner?.id === me)) {
       return errorResponse(403, "forbidden", "Not permitted to amend this order.");
     }
+    const notNamed = notDealerEmployee([order.partner?.id], "sales_orders");
+    if (notNamed !== null) return notNamed;
     if (order.order_type === "replacement") {
       return errorResponse(422, "order_type_fixed", "A replacement order follows its complaint.");
     }

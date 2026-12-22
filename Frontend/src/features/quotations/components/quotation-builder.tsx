@@ -14,17 +14,21 @@ import { ErrorReference } from "@/components/patterns/error-state";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import type { Lead } from "@/features/leads/api/leads.schemas";
+import { partnerTypeLabel } from "@/features/leads/lib/lead-labels";
+import type { Partner } from "@/features/partners/api/partners.schemas";
 import { useCreateQuotation, useUpdateDraft } from "@/features/quotations/api/quotations.mutations";
 import { quotationKeys } from "@/features/quotations/api/quotations.queries";
 import {
+  DEALER_SALES_TYPES,
   EXPORT_COUNTRY_MAX_LENGTH,
   PRICED_SALES_TYPES,
+  type DealerSalesType,
   quotationHeaderFormSchema,
   type PartyRequest,
   type Quotation,
@@ -75,10 +79,22 @@ const log = createLogger({
   dataId: "QUOT-004",
 });
 
-/** What the builder starts from: a lead for a new draft, or a draft to edit. */
+/**
+ * What the builder starts from: a lead for a new draft, a dealer or distributor buying stock
+ * with no lead (QUOT-019, FS-109), or a draft to edit.
+ */
 export type BuilderSource =
   | { readonly mode: "create"; readonly lead: Lead }
+  | { readonly mode: "create-dealer"; readonly partner: DealerBuyer }
   | { readonly mode: "edit"; readonly quotation: Quotation };
+
+/** QUOT-019 · A dealer the builder can price for: one with a territory, its place of supply. */
+export type DealerBuyer = Partner & { readonly territory: NonNullable<Partner["territory"]> };
+
+/** QUOT-019 · Whether a sale type may go on a quotation with no lead. */
+function isDealerSalesType(type: QuotationHeaderForm["salesType"]): type is DealerSalesType {
+  return DEALER_SALES_TYPES.some((allowed) => allowed === type);
+}
 
 /** The header fields a refusal can name. */
 const HEADER_FIELD_NAMES: readonly (keyof QuotationHeaderForm)[] = [
@@ -92,6 +108,14 @@ const HEADER_FIELD_NAMES: readonly (keyof QuotationHeaderForm)[] = [
 ];
 
 function contextFor(source: BuilderSource): Omit<PricingContext, "salesType"> {
+  if (source.mode === "create-dealer") {
+    // QUOT-019 · priced at the dealer's tier, delivered to its territory
+    return {
+      placeOfSupplyTerritoryId: source.partner.territory.id,
+      partnerId: source.partner.id,
+      asOf: null,
+    };
+  }
   return source.mode === "create"
     ? {
         placeOfSupplyTerritoryId: source.lead.territory.id,
@@ -120,6 +144,9 @@ function salesTypeFor(type: string | null): QuotationHeaderForm["salesType"] {
  * can't become one.
  */
 function salesTypesFor(source: BuilderSource): readonly QuotationHeaderForm["salesType"][] {
+  // QUOT-019 · with no lead, commercial or industrial only (422 sales_type_needs_lead)
+  if (source.mode === "create-dealer") return DEALER_SALES_TYPES;
+  if (source.mode === "edit" && source.quotation.buyer === "partner") return DEALER_SALES_TYPES;
   const subsidised =
     source.mode === "create"
       ? source.lead.type === "subsidised"
@@ -132,6 +159,19 @@ function salesTypesFor(source: BuilderSource): readonly QuotationHeaderForm["sal
 }
 
 function headerDefaults(source: BuilderSource): QuotationHeaderForm {
+  if (source.mode === "create-dealer") {
+    // QUOT-019 · the dealer's record fills the party; the backend would default it the same way
+    const { partner } = source;
+    return {
+      salesType: "commercial",
+      exportCountry: "",
+      partyName: partner.name,
+      partyMobile: partner.mobile ?? "",
+      partyAddress: partner.address ?? "",
+      partyGstin: partner.gstin ?? "",
+      terms: "",
+    };
+  }
   if (source.mode === "create") {
     const { lead } = source;
     return {
@@ -154,6 +194,19 @@ function headerDefaults(source: BuilderSource): QuotationHeaderForm {
     partyGstin: quotation.party.gstin ?? "",
     terms: quotation.terms ?? "",
   };
+}
+
+/** Where Back and Cancel go: the lead, the dealer, or the quotation being edited. */
+function backLinkFor(source: BuilderSource): {
+  href: `/leads/${string}` | `/partners/${string}` | `/quotations/${string}`;
+  label: string;
+} {
+  if (source.mode === "create")
+    return { href: `/leads/${source.lead.id}`, label: "Back to the lead" };
+  if (source.mode === "create-dealer") {
+    return { href: `/partners/${source.partner.id}`, label: "Back to the dealer" };
+  }
+  return { href: `/quotations/${source.quotation.id}`, label: "Back to the quotation" };
 }
 
 function partyFrom(values: QuotationHeaderForm): PartyRequest {
@@ -250,6 +303,22 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
         };
         return create.mutateAsync({ body, idempotencyKey: idempotency.keyFor(body) });
       }
+      if (source.mode === "create-dealer") {
+        // QUOT-019 · no lead: the dealer buys; only commercial or industrial are offered
+        const salesTypeForDealer = isDealerSalesType(values.salesType)
+          ? values.salesType
+          : "commercial";
+        const body = {
+          partner_id: source.partner.id,
+          sales_type: salesTypeForDealer,
+          party,
+          terms,
+          lines: saved,
+          ...(charges === undefined ? {} : chargesPresent(charges)),
+          ...(priceList === null ? {} : { chosen_price_list_id: priceList.id }),
+        };
+        return create.mutateAsync({ body, idempotencyKey: idempotency.keyFor(body) });
+      }
       const headerChanged =
         priceListChanged || JSON.stringify(values) !== JSON.stringify(initialHeader);
       // A new sale type or price list re-prices the lines, so they go too; so does a save with
@@ -287,11 +356,11 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
       });
     },
     logger: log,
-    fn: source.mode === "create" ? "handleCreateDraft" : "handleSaveDraft",
+    fn: source.mode === "edit" ? "handleSaveDraft" : "handleCreateDraft",
     dataId: "QUOT-004",
     onSuccess: (quotation) => {
       idempotency.reset();
-      toast.success(source.mode === "create" ? "Draft saved" : "Draft updated", {
+      toast.success(source.mode === "edit" ? "Draft updated" : "Draft saved", {
         description: `${quotation.party.name} · ${quotationTitle(quotation)}`,
       });
       router.push(`/quotations/${quotation.id}`);
@@ -345,6 +414,41 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
         return;
       case "sales_type_unsupported":
         setFormError({ title: "That sales type isn't priced yet", description: error.message });
+        return;
+      // QUOT-019 · a dealer's own quotation (FS-109)
+      case "lead_or_partner_required":
+      case "partner_not_readable":
+        setFormError({
+          title: "This dealer can't be quoted",
+          description:
+            "It is outside your area or was closed. Pick another dealer, or ask an admin to reopen it.",
+        });
+        return;
+      case "partner_closed":
+        setFormError({
+          title: "The dealer was closed",
+          description: "Reopen it in Channel partners to go on with its quotation.",
+        });
+        return;
+      case "sales_type_needs_lead":
+        form.setError("salesType", {
+          type: "server",
+          message: "A dealer's own quotation is commercial or industrial.",
+        });
+        setFormError(null);
+        return;
+      case "buyer_fixed":
+        setFormError({
+          title: "The dealer can't change on a draft",
+          description: "Make a new quotation for the other dealer instead.",
+        });
+        return;
+      case "no_office":
+      case "territory_without_state_code":
+        setFormError({
+          title: "The dealer's territory needs fixing",
+          description: `${error.message} Fix the dealer's territory in Channel partners, then save again.`,
+        });
         return;
       // QUOT-018 · Only staff choose a price list; the select is hidden from partners.
       case "price_list_staff_only":
@@ -407,11 +511,22 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
   const saveHint = blocker;
 
   const title =
-    source.mode === "create" ? "New quotation" : `Edit ${quotationTitle(source.quotation)}`;
-  const backHref: `/leads/${string}` | `/quotations/${string}` =
-    source.mode === "create" ? `/leads/${source.lead.id}` : `/quotations/${source.quotation.id}`;
-  const leadCode =
-    source.mode === "create" ? source.lead.code : (source.quotation.lead?.code ?? null);
+    source.mode === "edit"
+      ? `Edit ${quotationTitle(source.quotation)}`
+      : source.mode === "create-dealer"
+        ? "New quotation for a dealer"
+        : "New quotation";
+  const back = backLinkFor(source);
+  // QUOT-019 · a dealer buying stock, on a new draft or one being edited
+  const dealerBuys =
+    source.mode === "create-dealer" ||
+    (source.mode === "edit" && source.quotation.buyer === "partner");
+  const reference =
+    source.mode === "create"
+      ? source.lead.code
+      : source.mode === "create-dealer"
+        ? source.partner.code
+        : (source.quotation.lead?.code ?? null);
 
   return (
     <form
@@ -434,22 +549,25 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
     >
       <div className="flex min-w-0 flex-col gap-1.5">
         <Link
-          href={backHref}
+          href={back.href}
           transitionTypes={["nav-back"]}
           className="-ml-1 inline-flex w-fit items-center gap-1 rounded-sm px-1 text-sm text-muted-foreground focus-ring-inset transition-colors duration-fast hover:text-foreground"
         >
           <Icon icon={ArrowLeft01Icon} size="sm" />
-          {source.mode === "create" ? "Back to the lead" : "Back to the quotation"}
+          {back.label}
         </Link>
         <h2 className="text-xl font-semibold text-foreground">{title}</h2>
         <p className="text-sm text-muted-foreground">
           {initialHeader.partyName}
-          {leadCode === null ? null : (
+          {reference === null ? null : (
             <>
               {" "}
-              · <span className="font-mono">{leadCode}</span>
+              · <span className="font-mono">{reference}</span>
             </>
-          )}{" "}
+          )}
+          {source.mode === "create-dealer" ? (
+            <> · {partnerTypeLabel(source.partner.type)} buying stock, at their rates</>
+          ) : null}{" "}
           · Saved as a draft; nothing is sent yet.
         </p>
       </div>
@@ -477,9 +595,13 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
           <Card>
             <CardHeader>
               <div className="flex flex-col gap-0.5">
-                <CardTitle level={3}>Customer and terms</CardTitle>
+                <CardTitle level={3}>
+                  {dealerBuys ? "The dealer and terms" : "Customer and terms"}
+                </CardTitle>
                 <CardDescription>
-                  Printed on the quotation. The WhatsApp link goes to this mobile.
+                  {dealerBuys
+                    ? "From the dealer's record; change them for this quotation only. The WhatsApp link goes to this mobile."
+                    : "Printed on the quotation. The WhatsApp link goes to this mobile."}
                 </CardDescription>
               </div>
             </CardHeader>
@@ -512,8 +634,11 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
                           ? "Save the draft, then calculate its subsidy on the quotation."
                           : field.value === "export"
                             ? `${TAX_TREATMENT_LABELS[taxTreatment]}. The tax is fixed when the draft is saved.`
-                            : "Marketing and sample quotations wait on the client's rules."}
+                            : dealerBuys
+                              ? "A dealer's own purchase is commercial or industrial."
+                              : "Marketing and sample quotations wait on the client's rules."}
                       </FieldDescription>
+                      <FieldError>{errors.salesType?.message}</FieldError>
                     </Field>
                   )}
                 />
@@ -656,13 +781,13 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
                 errorLabel="Not saved"
                 disabled={!canSave && save.state === "idle"}
               >
-                {source.mode === "create" ? "Save draft" : "Save changes"}
+                {source.mode === "edit" ? "Save changes" : "Save draft"}
               </Button>
               {saveHint === null ? null : (
                 <p className="text-xs text-muted-foreground">{saveHint}</p>
               )}
               <Link
-                href={backHref}
+                href={back.href}
                 className={cn(buttonVariants({ variant: "ghost" }), "justify-center")}
               >
                 Cancel

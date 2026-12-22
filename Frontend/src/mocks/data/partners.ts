@@ -24,6 +24,28 @@ const PARENT_INDEX: Readonly<Record<number, number>> = {
   8: 5, // Babra Farm Supplies under Ambika Krishi Kendra
 };
 
+/**
+ * CHNL-012 · Who looks after whom in the seed, by index (FS-109). Aarav Desai (`usr-001`) is the
+ * mock's signed-in staff user, so "My dealers" lists two; Meera Iyer has left, shown greyed.
+ */
+const EMPLOYEES_INDEX: Readonly<Record<number, readonly PartnerEmployeeSeed[]>> = {
+  2: [
+    { id: "usr-001", full_name: "Aarav Desai", is_active: true },
+    { id: "usr-003", full_name: "Rohan Mehta", is_active: true },
+  ],
+  3: [{ id: "usr-001", full_name: "Aarav Desai", is_active: true }],
+  4: [
+    { id: "usr-002", full_name: "Priya Nair", is_active: true },
+    { id: "usr-010", full_name: "Meera Iyer", is_active: false },
+  ],
+};
+
+interface PartnerEmployeeSeed {
+  readonly id: string;
+  readonly full_name: string;
+  readonly is_active: boolean;
+}
+
 const PARTNER_TYPES_SEEDED: readonly PartnerType[] = ["distributor", "dealer", "sub_dealer"];
 
 function typeOf(value: string): PartnerType {
@@ -63,6 +85,7 @@ export function seedPartners(): MockPartnerRecord[] {
       payment_terms_days: distributor ? 45 : index % 2 === 0 ? 30 : null,
       // One closed sub-dealer with no users, so the Status filter and Reopen have one to show.
       is_active: index !== 7,
+      employees: [...(EMPLOYEES_INDEX[index] ?? [])],
       created_at: `2026-0${String(4 + Math.floor(index / 3))}-${String(10 + index).padStart(2, "0")}T05:30:00Z`,
     };
   });

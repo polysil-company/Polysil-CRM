@@ -4,7 +4,13 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 
 import { sessionQueryOptions } from "@/features/session/api/session.queries";
 import type { Session } from "@/features/session/api/session.schemas";
-import { can, canApprove, type ModuleCode, type PermissionAction } from "@/lib/auth/permissions";
+import {
+  can,
+  canApprove,
+  canEverywhere,
+  type ModuleCode,
+  type PermissionAction,
+} from "@/lib/auth/permissions";
 
 export function useSession(): UseQueryResult<Session> {
   return useQuery(sessionQueryOptions());
@@ -17,6 +23,15 @@ export function useSession(): UseQueryResult<Session> {
 export function useCan(module: ModuleCode, action: PermissionAction = "view"): boolean {
   const { data } = useSession();
   return data !== undefined && can(data.permissions, module, action);
+}
+
+/**
+ * FS-110 · Whether the grant reaches company-wide: the backend's administrator check (for
+ * example, changing who looks after a dealer). False while loading.
+ */
+export function useCanEverywhere(module: ModuleCode, action: PermissionAction = "view"): boolean {
+  const { data } = useSession();
+  return data !== undefined && canEverywhere(data.permissions, module, action);
 }
 
 /** Whether the current user decides approvals (orders or quotation discounts). False while loading. */

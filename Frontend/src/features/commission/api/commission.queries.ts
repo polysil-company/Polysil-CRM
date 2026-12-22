@@ -5,6 +5,7 @@ import {
   getLiveCommission,
   listCommissionRates,
   listCommissions,
+  listMyCommissions,
 } from "./commission.api";
 import type { CommissionListParams } from "./commission.schemas";
 
@@ -22,6 +23,7 @@ export const commissionKeys = {
   preview: (applicationId: string) =>
     [...commissionKeys.application(applicationId), "preview"] as const,
   rates: (scheme: string) => [...commissionKeys.all, "rates", scheme] as const,
+  mine: () => [...commissionKeys.all, "mine"] as const,
 };
 
 const FIRST_PAGE: string | null = null;
@@ -65,5 +67,14 @@ export function commissionRatesQueryOptions(scheme: string) {
     queryKey: commissionKeys.rates(scheme),
     queryFn: ({ signal }) => listCommissionRates(scheme, signal),
     meta: { dataId: "SUBS-018" },
+  });
+}
+
+/** SUBS-022 · A dealer's own commissions (FS-110). */
+export function myCommissionsQueryOptions() {
+  return queryOptions({
+    queryKey: commissionKeys.mine(),
+    queryFn: ({ signal }) => listMyCommissions(signal),
+    meta: { dataId: "SUBS-022" },
   });
 }

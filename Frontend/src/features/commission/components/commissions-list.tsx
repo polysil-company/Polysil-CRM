@@ -29,12 +29,14 @@ const log = createLogger({
   dataId: "SUBS-017",
 });
 
-const VIEWS = ["to-approve", "to-pay", "returned", "paid", "all"] as const;
+const VIEWS = ["to-approve", "to-pay", "due", "returned", "paid", "all"] as const;
 type View = (typeof VIEWS)[number];
 
 const VIEW_STATUS: Readonly<Record<View, CommissionStatus | null>> = {
   "to-approve": "calculated",
   "to-pay": "approved",
+  // FS-110 · approved and payable today (?due=true), whatever the status filter
+  due: null,
   returned: "returned",
   paid: "paid",
   all: null,
@@ -43,6 +45,7 @@ const VIEW_STATUS: Readonly<Record<View, CommissionStatus | null>> = {
 const VIEW_LABELS: Readonly<Record<View, string>> = {
   "to-approve": "To approve",
   "to-pay": "To pay",
+  due: "Payable now",
   returned: "Returned",
   paid: "Paid",
   all: "All",
@@ -56,6 +59,10 @@ const EMPTY_COPY: Readonly<Record<View, { title: string; description: string }>>
   "to-pay": {
     title: "Nothing to pay",
     description: "Approved commissions wait here until their payment is recorded.",
+  },
+  due: {
+    title: "Nothing payable today",
+    description: "An approved commission is payable a calendar month after full FP.",
   },
   returned: {
     title: "Nothing returned",
@@ -77,7 +84,7 @@ export function CommissionsList(): React.JSX.Element {
     "view",
     parseAsStringLiteral(VIEWS).withDefault("to-approve"),
   );
-  const params = { status: VIEW_STATUS[view] };
+  const params = view === "due" ? { status: null, due: true } : { status: VIEW_STATUS[view] };
   const query = useInfiniteQuery(commissionListQueryOptions(params));
   const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -173,7 +180,9 @@ function CommissionRow({ commission }: { commission: Commission }): React.JSX.El
             Recorded by {commission.recordedBy.name ?? "someone"}{" "}
             <RelativeDate value={commission.recordedAt} />
             {commission.paidOn === null
-              ? ""
+              ? commission.status === "approved" && commission.payableFrom !== null
+                ? ` · payable from ${formatBusinessDay(commission.payableFrom)}`
+                : ""
               : ` · paid ${formatBusinessDay(commission.paidOn)}${commission.paymentReference === null ? "" : `, ${commission.paymentReference}`}`}
           </span>
         </div>

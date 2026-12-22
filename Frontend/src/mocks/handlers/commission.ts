@@ -12,11 +12,19 @@ import {
 import type { ApplicationWire } from "@/features/subsidy/api/subsidy-applications.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { can, type ModuleCode } from "@/lib/auth/permissions";
+import { isPartnerRole } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { todayInIndia } from "@/lib/format";
-import { mockCommissionId, mockRateId, money, workOutCommission } from "@/mocks/data/commission";
+import {
+  mockCommissionId,
+  mockRateId,
+  money,
+  payableFromOf,
+  workOutCommission,
+} from "@/mocks/data/commission";
+import { mockSessionPartnerId } from "@/mocks/data/partner-scope";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
-import { mockMeFor } from "@/mocks/data/sessions";
+import { MOCK_DEMO_DEALER, mockMeFor } from "@/mocks/data/sessions";
 import { mockDb } from "@/mocks/db";
 
 import { applyScenario } from "./scenario";
@@ -28,6 +36,10 @@ import { mockApplications } from "./subsidy-applications";
  * Permissions as the backend's router: subsidy.view reads and cancels before approval,
  * subsidy.edit records, payments.approve approves and returns, payments.edit pays,
  * masters.edit adds rates.
+ *
+ * FS-110 Part D: the % comes from the lead (or is typed when recording), transportation leaves
+ * the base, pay waits for `payable_from` (full FP + a calendar month), staff screens refuse
+ * partner logins (`staff_only`) and a dealer reads its own at /dealer-commissions/mine.
  */
 
 function allowed(module: ModuleCode, action: "view" | "create" | "edit" | "approve"): boolean {
@@ -46,6 +58,18 @@ function me(): { id: string; name: string } {
 
 function forbidden(message = "Not permitted."): Response {
   return errorResponse(403, "forbidden", message);
+}
+
+/** FS-110 Part D: the staff list, export and detail refuse dealer logins. */
+function staffOnly(): Response | null {
+  return isPartnerRole(readMockRole())
+    ? errorResponse(403, "staff_only", "This is for Polysil staff.")
+    : null;
+}
+
+/** The lead's commission %, set by whoever handles it (FS-110); null until set. */
+function leadPctOf(application: ApplicationWire): string | null {
+  return mockDb.leads.find((lead) => lead.id === application.lead.id)?.commission_pct ?? null;
 }
 
 function remarkRequired(): Response {
@@ -88,15 +112,20 @@ function previewOf(application: ApplicationWire): CommissionPreviewWire | Respon
     return errorResponse(422, "no_partner", "This application has no dealer.");
   }
   const blocks = mockDb.subsidyCalculations.get(application.id)?.total.blocks;
-  const rate = rateFor(application, application.full_fp_received_on ?? todayInIndia());
+  const fullFpOn = application.full_fp_received_on ?? todayInIndia();
+  const rate = rateFor(application, fullFpOn);
   return {
     partner: { id: application.partner.id, name: application.partner.name },
     cost_excl_gst: blocks?.cost_excl_gst ?? "0.00",
     a_plus_b: blocks?.a_plus_b ?? null,
     installation: blocks?.installation ?? "0.00",
-    commission_pct: rate?.commission_pct ?? null,
-    tod_pct: rate?.tod_pct ?? null,
+    // The mock's drip calculations carry no transport line (GAP-687).
+    transportation: "0.00",
+    commission_pct: leadPctOf(application),
+    // TOD still comes from the rate table; 0 when none is in force.
+    tod_pct: rate?.tod_pct ?? "0.00",
     rate_id: rate?.id ?? null,
+    payable_from: payableFromOf(fullFpOn),
   };
 }
 
@@ -114,7 +143,10 @@ export function mockCommissions(): CommissionWire[] {
   );
   if (closed === undefined) return mockDb.commissions;
   const preview = previewOf(closed);
-  if (preview instanceof Response || preview.commission_pct === null) return mockDb.commissions;
+  if (preview instanceof Response) return mockDb.commissions;
+  // Recorded before FS-110 from the old rate table, so it has no payable-from date.
+  const rate = rateFor(closed, closed.full_fp_received_on ?? todayInIndia());
+  if (rate === null) return mockDb.commissions;
   const gi = 2400;
   const pvc = 1800;
   const recordedAt = `${closed.full_fp_received_on ?? todayInIndia()}T11:00:00.000Z`;
@@ -128,16 +160,18 @@ export function mockCommissions(): CommissionWire[] {
     gi_fitting: money(gi),
     pvc_hdpe_fitting: money(pvc),
     installation: preview.installation,
-    commission_pct: preview.commission_pct,
-    tod_pct: preview.tod_pct ?? "0.00",
+    transportation: "0.00",
+    commission_pct: rate.commission_pct,
+    commission_pct_source: "table",
+    tod_pct: rate.tod_pct,
     ...workOutCommission({
       costExclGst: Number(preview.cost_excl_gst),
       gi,
       pvc,
       installation: Number(preview.installation),
       todBase: null,
-      commissionPct: Number(preview.commission_pct),
-      todPct: Number(preview.tod_pct ?? "0"),
+      commissionPct: Number(rate.commission_pct),
+      todPct: Number(rate.tod_pct),
     }),
     remark: null,
     // A co-ordinator recorded it, so Admin and Accounts may both approve it.
@@ -147,9 +181,70 @@ export function mockCommissions(): CommissionWire[] {
     decided_at: null,
     decision_remark: null,
     paid_on: null,
+    payable_from: null,
     payment_reference: null,
   });
+  seedDealerHistory(closed);
   return mockDb.commissions;
+}
+
+/**
+ * FS-110 Part D: the demo dealer's older closed files, on the lead's 5%: the newer approved and
+ * payable a month after full FP, the older paid — so My commissions (SUBS-022) shows both.
+ */
+function seedDealerHistory(primary: ApplicationWire): void {
+  const history = mockApplications().filter(
+    (application) =>
+      application.id !== primary.id &&
+      application.status === "full_fp_received" &&
+      application.partner?.id === MOCK_DEMO_DEALER.id,
+  );
+  history.forEach((application, index) => {
+    const preview = previewOf(application);
+    if (preview instanceof Response || preview.commission_pct === null) return;
+    const fullFpOn = application.full_fp_received_on ?? todayInIndia();
+    const payableFrom = payableFromOf(fullFpOn);
+    const gi = 1600 + index * 400;
+    const pvc = 1200;
+    const paid = index > 0;
+    mockDb.commissions?.push({
+      id: mockCommissionId(2 + index),
+      application: {
+        id: application.id,
+        application_no: application.application_no,
+        reg_no: application.reg_no,
+      },
+      partner: preview.partner,
+      status: paid ? "paid" : "approved",
+      cost_excl_gst: preview.cost_excl_gst,
+      a_plus_b: preview.a_plus_b,
+      gi_fitting: money(gi),
+      pvc_hdpe_fitting: money(pvc),
+      installation: preview.installation,
+      transportation: preview.transportation,
+      commission_pct: preview.commission_pct,
+      commission_pct_source: "lead",
+      tod_pct: preview.tod_pct ?? "0.00",
+      ...workOutCommission({
+        costExclGst: Number(preview.cost_excl_gst),
+        gi,
+        pvc,
+        installation: Number(preview.installation),
+        todBase: null,
+        commissionPct: Number(preview.commission_pct),
+        todPct: Number(preview.tod_pct ?? "0"),
+      }),
+      remark: null,
+      recorded_by: { id: "usr-coordinator", name: "Meera Shah" },
+      recorded_at: `${fullFpOn}T11:00:00.000Z`,
+      decided_by: { id: "usr-accounts", name: "Kiran Desai" },
+      decided_at: `${fullFpOn}T15:00:00.000Z`,
+      decision_remark: null,
+      paid_on: paid ? payableFrom : null,
+      payable_from: payableFrom,
+      payment_reference: paid ? `NEFT/${application.application_no}` : null,
+    });
+  });
 }
 
 /** The application's live commission: the newest one not cancelled. */
@@ -173,6 +268,10 @@ const recordSchema = z.object({
   gi_fitting: amount.default(0),
   pvc_hdpe_fitting: amount.default(0),
   installation: amount.nullish(),
+  transportation: amount.nullish(),
+  commission_pct: amount
+    .refine((value) => value >= 0 && value <= 25, "Between 0 and 25.")
+    .nullish(),
   tod_base: amount.nullish(),
   remark: z.string().nullish(),
 });
@@ -180,6 +279,14 @@ const recordSchema = z.object({
 function fieldsOf(error: z.ZodError): Record<string, string> {
   return Object.fromEntries(
     error.issues.map((issue) => [issue.path.map(String).join("."), issue.message]),
+  );
+}
+
+/** Payable now: approved, payable from today or earlier, not yet paid (`?due=true`). */
+function isDue(commission: CommissionWire): boolean {
+  return (
+    commission.status === "approved" &&
+    (commission.payable_from ?? todayInIndia()) <= todayInIndia()
   );
 }
 
@@ -258,9 +365,6 @@ export const commissionHandlers = [
       if (application instanceof Response) return application;
       const preview = previewOf(application);
       if (preview instanceof Response) return preview;
-      if (preview.commission_pct === null) {
-        return errorResponse(422, "no_rate", "No commission rate is in force for this dealer.");
-      }
       const parsed = recordSchema.safeParse(await request.json());
       if (!parsed.success) {
         return errorResponse(422, "validation_error", "Some fields need correcting.", {
@@ -268,11 +372,26 @@ export const commissionHandlers = [
         });
       }
       const body = parsed.data;
+      // FS-110 Part D: a typed % wins over the lead's, and is kept as "recorded".
+      const typedPct = body.commission_pct == null ? null : money(body.commission_pct);
+      const pct = typedPct ?? preview.commission_pct;
+      if (pct === null) {
+        return errorResponse(
+          422,
+          "commission_pct_missing",
+          "Set the dealer's commission % on the lead, or type one here.",
+          { commission_pct: "Set it on the lead, or type it here." },
+        );
+      }
+      const pctSource: CommissionWire["commission_pct_source"] =
+        typedPct === null || typedPct === preview.commission_pct ? "lead" : "recorded";
       const installation = body.installation ?? Number(preview.installation);
+      const transportation = body.transportation ?? Number(preview.transportation);
       const negative = Object.entries({
         gi_fitting: body.gi_fitting,
         pvc_hdpe_fitting: body.pvc_hdpe_fitting,
         installation,
+        transportation,
         tod_base: body.tod_base ?? 0,
       }).filter(([, value]) => value < 0);
       if (negative.length > 0) {
@@ -284,7 +403,7 @@ export const commissionHandlers = [
         );
       }
       const cost = Number(preview.cost_excl_gst);
-      if (body.gi_fitting + body.pvc_hdpe_fitting + installation > cost) {
+      if (body.gi_fitting + body.pvc_hdpe_fitting + installation + transportation > cost) {
         return errorResponse(422, "validation_error", "Some fields need correcting.", {
           gi_fitting: "The fittings and installation come to more than the cost.",
         });
@@ -300,15 +419,18 @@ export const commissionHandlers = [
         gi_fitting: money(body.gi_fitting),
         pvc_hdpe_fitting: money(body.pvc_hdpe_fitting),
         installation: money(installation),
-        commission_pct: preview.commission_pct,
+        transportation: money(transportation),
+        commission_pct: pct,
+        commission_pct_source: pctSource,
         tod_pct: preview.tod_pct ?? "0.00",
         ...workOutCommission({
           costExclGst: cost,
           gi: body.gi_fitting,
           pvc: body.pvc_hdpe_fitting,
           installation,
+          transportation,
           todBase: body.tod_base ?? null,
-          commissionPct: Number(preview.commission_pct),
+          commissionPct: Number(pct),
           todPct: Number(preview.tod_pct ?? "0"),
         }),
         remark: body.remark?.trim() === "" ? null : (body.remark?.trim() ?? null),
@@ -319,6 +441,7 @@ export const commissionHandlers = [
         decision_remark: null,
         paid_on: null,
         payment_reference: null,
+        payable_from: preview.payable_from ?? null,
         status: "calculated" as const,
       };
       if (live !== undefined) {
@@ -344,10 +467,15 @@ export const commissionHandlers = [
   http.get(buildApiUrl("/dealer-commissions/export"), async ({ request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
+    const notStaff = staffOnly();
+    if (notStaff !== null) return notStaff;
     if (!allowed("subsidy", "view") && !allowed("payments", "view")) return forbidden();
-    const statuses = new URL(request.url).searchParams.get("status")?.split(",") ?? [];
+    const params = new URL(request.url).searchParams;
+    const statuses = params.get("status")?.split(",") ?? [];
     const rows = mockCommissions().filter(
-      (commission) => statuses.length === 0 || statuses.includes(commission.status),
+      (commission) =>
+        (statuses.length === 0 || statuses.includes(commission.status)) &&
+        (params.get("due") !== "true" || isDue(commission)),
     );
     return mockWorkbook(
       "dealer-commissions",
@@ -365,10 +493,47 @@ export const commissionHandlers = [
     );
   }),
 
+  // Before /:commissionId too. Dealer and distributor logins only; no remarks (SUBS-022).
+  http.get(buildApiUrl("/dealer-commissions/mine"), async () => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!isPartnerRole(readMockRole())) {
+      return errorResponse(403, "dealer_only", "This is for dealer and distributor logins.");
+    }
+    const partnerId = mockSessionPartnerId();
+    const rows = mockCommissions()
+      .filter(
+        (commission) => commission.partner.id === partnerId && commission.status !== "cancelled",
+      )
+      .map((commission) => {
+        const application = mockApplications().find(
+          (item) => item.id === commission.application.id,
+        );
+        return {
+          id: commission.id,
+          application_no: commission.application.application_no,
+          farmer_name: application?.farmer_name ?? null,
+          status: commission.status,
+          commission_base: commission.commission_base,
+          commission_pct: commission.commission_pct,
+          commission_amount: commission.commission_amount,
+          tod_amount: commission.tod_amount,
+          total: commission.total,
+          payable_from: commission.payable_from ?? null,
+          paid_on: commission.paid_on,
+          recorded_at: commission.recorded_at,
+        };
+      });
+    return HttpResponse.json({ data: rows });
+  }),
+
   http.get(buildApiUrl("/dealer-commissions"), async ({ request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
+    const notStaff = staffOnly();
+    if (notStaff !== null) return notStaff;
     if (!allowed("subsidy", "view") && !allowed("payments", "view")) return forbidden();
+    const due = new URL(request.url).searchParams.get("due") === "true";
     const raw = new URL(request.url).searchParams.get("status");
     const statuses = raw === null ? [] : raw.split(",");
     if (statuses.some((status) => !COMMISSION_STATUSES.some((known) => known === status))) {
@@ -377,7 +542,9 @@ export const commissionHandlers = [
       });
     }
     const rows = mockCommissions().filter(
-      (commission) => statuses.length === 0 || statuses.includes(commission.status),
+      (commission) =>
+        (statuses.length === 0 || statuses.includes(commission.status)) &&
+        (!due || isDue(commission)),
     );
     return HttpResponse.json({ data: rows, meta: { limit: 50, next_cursor: null } });
   }),
@@ -385,6 +552,8 @@ export const commissionHandlers = [
   http.get(buildApiUrl("/dealer-commissions/:commissionId"), async ({ params }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
+    const notStaff = staffOnly();
+    if (notStaff !== null) return notStaff;
     if (!allowed("subsidy", "view") && !allowed("payments", "view")) return forbidden();
     const commission = decisionTarget(params.commissionId);
     return commission instanceof Response ? commission : HttpResponse.json({ data: commission });
@@ -399,6 +568,18 @@ export const commissionHandlers = [
     if (commission.status !== "calculated") return moved(commission);
     if (commission.recorded_by.id === me().id) {
       return errorResponse(403, "own_decision", "Someone else approves what you recorded.");
+    }
+    // FS-110 Part D: the lead's % moved after recording, so the figures are stale.
+    if (commission.commission_pct_source === "lead") {
+      const application = mockApplications().find((item) => item.id === commission.application.id);
+      const now = application === undefined ? null : leadPctOf(application);
+      if (now !== commission.commission_pct) {
+        return errorResponse(
+          409,
+          "commission_pct_changed",
+          "The lead's commission % changed after this was recorded. Record it again.",
+        );
+      }
     }
     return decide(commission, "approved", null);
   }),
@@ -465,6 +646,12 @@ export const commissionHandlers = [
       });
     }
     if (commission.status !== "approved") return moved(commission);
+    const payableFrom = commission.payable_from ?? null;
+    if (payableFrom !== null && parsed.data.paid_on < payableFrom) {
+      return errorResponse(422, "not_yet_payable", "It is payable a month after full FP.", {
+        payable_from: payableFrom,
+      });
+    }
     commission.status = "paid";
     commission.paid_on = parsed.data.paid_on;
     commission.payment_reference = parsed.data.payment_reference;

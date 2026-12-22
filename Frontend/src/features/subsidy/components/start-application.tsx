@@ -19,6 +19,10 @@ import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { leadDetailQueryOptions } from "@/features/leads/api/leads.queries";
 import type { Lead } from "@/features/leads/api/leads.schemas";
+import {
+  quotationDetailQueryOptions,
+  quotationListQueryOptions,
+} from "@/features/quotations/api/quotations.queries";
 import { useCan } from "@/features/session/hooks/use-session";
 import { useCreateApplication } from "@/features/subsidy/api/subsidy-applications.mutations";
 import {
@@ -38,7 +42,15 @@ import {
   applicableEverywhere,
   emptyDraft,
   type CalculatorDraft,
+  type DraftProblems,
 } from "@/features/subsidy/lib/calculator-draft";
+import {
+  calculationProblemsOf,
+  isRateLocked,
+  priceSourceOfQuotation,
+  saveRefusalLines,
+  type PriceSource,
+} from "@/features/subsidy/lib/rate-lock";
 import { SYSTEM_LABELS } from "@/features/subsidy/lib/subsidy-labels";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
@@ -186,6 +198,10 @@ function StartForLead({
   const [draft, setDraft] = useState<CalculatorDraft>(() =>
     emptyDraft(system?.systemType ?? "drip"),
   );
+  // FS-110 · The save's refusals on the inputs, until the designer changes something.
+  const [saved, setSaved] = useState<DraftProblems>({});
+  const locked = scheme !== null && isRateLocked(scheme.code);
+  const priceSource = useApplicationPriceSource(lead, locked);
   const reason = cannotStartReason(lead);
 
   const header = (
@@ -246,6 +262,8 @@ function StartForLead({
       {header}
       <SystemCalculator
         scheme={scheme?.code ?? null}
+        priceSource={priceSource}
+        savedProblems={saved}
         system={system}
         parameters={parameters}
         catalogue={crops.data ?? []}
@@ -254,8 +272,13 @@ function StartForLead({
           void crops.refetch();
         }}
         draft={draft}
-        onDraftChange={setDraft}
-        after={(calculation) => <CategoryPick lead={lead} calculation={calculation} />}
+        onDraftChange={(next) => {
+          setDraft(next);
+          setSaved({});
+        }}
+        after={(calculation) => (
+          <CategoryPick lead={lead} calculation={calculation} onRefused={setSaved} />
+        )}
         template={{
           quotationId: null,
           placeOfSupplyTerritoryId: lead.territory.id,
@@ -266,12 +289,48 @@ function StartForLead({
   );
 }
 
+/**
+ * FS-110 EC-8 · A GGRC application is priced as the lead's accepted subsidised quotation was —
+ * its place, dealer, chosen list and price date — or, with none, in the lead's area today.
+ * Undefined when the lines aren't locked.
+ */
+function useApplicationPriceSource(lead: Lead, locked: boolean): PriceSource | undefined {
+  const accepted = useQuery({
+    ...quotationListQueryOptions({
+      cursor: null,
+      pageSize: 1,
+      q: "",
+      status: ["accepted"],
+      salesType: "subsidised",
+      currentOnly: true,
+      leadId: lead.id,
+    }),
+    enabled: locked,
+  });
+  const acceptedId = accepted.data?.items[0]?.id ?? null;
+  const quotation = useQuery({
+    ...quotationDetailQueryOptions(acceptedId ?? ""),
+    enabled: locked && acceptedId !== null,
+  });
+  if (!locked) return undefined;
+  if (quotation.data !== undefined) return priceSourceOfQuotation(quotation.data);
+  return {
+    placeOfSupplyTerritoryId: lead.territory.id,
+    partnerId: null,
+    chosenPriceListId: null,
+    asOf: null,
+  };
+}
+
 function CategoryPick({
   lead,
   calculation,
+  onRefused,
 }: {
   lead: Lead;
   calculation: SubsidyCalculationState;
+  /** FS-110 · The calculation's field refusals, to show on its inputs. */
+  onRefused: (problems: DraftProblems) => void;
 }): React.JSX.Element {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -323,11 +382,9 @@ function CategoryPick({
       }
       const fields = readFieldErrors(error);
       if (fields !== null) {
-        setRefusal(
-          Object.entries(fields).map(([path, message]) =>
-            path === "category_code" ? `Category: ${message}` : `${path}: ${message}`,
-          ),
-        );
+        const { placed, other } = calculationProblemsOf(fields);
+        onRefused(placed);
+        setRefusal(saveRefusalLines(placed, other));
         return;
       }
       const view = toUserFacingError(error);

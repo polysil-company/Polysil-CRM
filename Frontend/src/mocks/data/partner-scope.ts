@@ -4,6 +4,7 @@ import { isPartnerRole, PARTNER_ROLES } from "@/lib/auth/roles";
 import { readMockRole } from "@/lib/dev/mock-settings";
 
 import type { MockPartnerRecord } from "./partners";
+import { mockPermissionsFor } from "./permissions";
 import { MOCK_STAFF } from "./reference";
 import { mockMeFor } from "./sessions";
 
@@ -132,4 +133,39 @@ export function partnerRecordInScope(
     current = parentId === null ? undefined : partners.find((item) => item.id === parentId);
   }
   return false;
+}
+
+/** The signed-in staff user's id, or null for a partner user. */
+export function mockStaffUserId(): string | null {
+  const role = readMockRole();
+  return isPartnerRole(role) ? null : mockMeFor(role).data.id;
+}
+
+/** FS-110 · Whether the signed-in staff user is one of the partner's active employees. */
+export function mockLooksAfter(partner: Pick<MockPartnerRecord, "employees">): boolean {
+  const me = mockStaffUserId();
+  return (
+    me !== null &&
+    (partner.employees ?? []).some((employee) => employee.id === me && employee.is_active)
+  );
+}
+
+/**
+ * FS-110 · `partner_employee_can_act`: once a dealer has active named staff, only they quote
+ * or order for it. A partner login acts as itself, and a company-wide grant is an admin's.
+ */
+export function mockMayActForDealer(
+  partnerId: string | null | undefined,
+  partners: readonly MockPartnerRecord[],
+  module: "quotations" | "sales_orders",
+): boolean {
+  if (partnerId == null || mockStaffUserId() === null) return true;
+  const global = mockPermissionsFor(readMockRole()).some(
+    (permission) => permission.module === module && permission.scope === "global",
+  );
+  if (global) return true;
+  const partner = partners.find((item) => item.id === partnerId);
+  if (partner === undefined) return true;
+  const named = (partner.employees ?? []).some((employee) => employee.is_active);
+  return !named || mockLooksAfter(partner);
 }

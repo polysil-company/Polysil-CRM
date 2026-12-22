@@ -10,38 +10,39 @@ import { QueryView } from "@/components/patterns/query-view";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Skeleton } from "@/components/ui/skeleton";
 import { leadDetailQueryOptions } from "@/features/leads/api/leads.queries";
+import { partnerTypeLabel } from "@/features/leads/lib/lead-labels";
+import { partnerDetailQueryOptions } from "@/features/partners/api/partners.queries";
 import { quotationDetailQueryOptions } from "@/features/quotations/api/quotations.queries";
 import { quotationBlockedReason, quotationTitle } from "@/features/quotations/lib/quotation-labels";
 import { useCan, useSession } from "@/features/session/hooks/use-session";
 import { isApiError } from "@/lib/api/errors";
 
 import { QuotationBuilder } from "./quotation-builder";
+import { QuotationStart } from "./quotation-start";
 
 const FRAME = "rounded-xl border border-dashed border-border";
 
-/** QUOT-004 · A new draft for `leadId`, once the lead may be quoted and the user may create. */
-export function NewQuotation({ leadId }: { leadId: string | null }): React.JSX.Element {
+/**
+ * QUOT-004 · A new draft for `leadId`, once the lead may be quoted and the user may create.
+ * QUOT-019 · Or for the dealer `partnerId` buying stock, with no lead (FS-109). With neither,
+ * it asks who the quotation is for.
+ */
+export function NewQuotation({
+  leadId,
+  partnerId = null,
+}: {
+  leadId: string | null;
+  partnerId?: string | null;
+}): React.JSX.Element {
   const canCreate = useCan("quotations", "create");
   const session = useSession();
   const lead = useQuery({ ...leadDetailQueryOptions(leadId ?? ""), enabled: leadId !== null });
 
-  if (leadId === null) {
-    return (
-      <EmptyState
-        icon={Invoice03Icon}
-        title="Start from a lead"
-        description="A quotation belongs to a lead. Open a qualified lead and choose New quotation."
-        action={
-          <Link href="/leads" className={buttonVariants({ variant: "outline" })}>
-            Go to leads
-          </Link>
-        }
-        className={FRAME}
-      />
-    );
-  }
   if (session.isSuccess && !canCreate) {
     return <NoAccess what="make quotations" />;
+  }
+  if (leadId === null) {
+    return partnerId === null ? <QuotationStart /> : <NewDealerQuotation partnerId={partnerId} />;
   }
   if (lead.status === "error" && isApiError(lead.error) && lead.error.status === 404) {
     return (
@@ -76,6 +77,73 @@ export function NewQuotation({ leadId }: { leadId: string | null }): React.JSX.E
             }
             className={FRAME}
           />
+        );
+      }}
+    </QueryView>
+  );
+}
+
+/** QUOT-019 · A new draft for a dealer buying stock: its record fills the party and the place. */
+function NewDealerQuotation({ partnerId }: { partnerId: string }): React.JSX.Element {
+  const partner = useQuery(partnerDetailQueryOptions(partnerId));
+
+  if (partner.status === "error" && isApiError(partner.error) && partner.error.status === 404) {
+    return (
+      <EmptyState
+        icon={Invoice03Icon}
+        title="Dealer not found"
+        description="It may be outside your area, or the link is wrong. Pick the dealer again."
+        action={
+          <Link href="/quotations/new" className={buttonVariants({ variant: "outline" })}>
+            Choose the dealer
+          </Link>
+        }
+        className={FRAME}
+      />
+    );
+  }
+  return (
+    <QueryView query={partner} pending={<BuilderSkeleton />} isEmpty={() => false} empty={null}>
+      {(loaded) => {
+        if (!loaded.active) {
+          return (
+            <EmptyState
+              icon={LockIcon}
+              title={`${loaded.name} is closed`}
+              description="A closed dealer can't be quoted. Reopen it in Channel partners first."
+              action={
+                <Link
+                  href={`/partners/${loaded.id}`}
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Open the dealer
+                </Link>
+              }
+              className={FRAME}
+            />
+          );
+        }
+        const { territory } = loaded;
+        if (territory === null) {
+          return (
+            <EmptyState
+              icon={Invoice03Icon}
+              title={`${loaded.name} has no territory`}
+              description={`A ${partnerTypeLabel(loaded.type).toLowerCase()}'s territory is where the goods go and which office quotes. Add it to the dealer first.`}
+              action={
+                <Link
+                  href={`/partners/${loaded.id}`}
+                  className={buttonVariants({ variant: "outline" })}
+                >
+                  Open the dealer
+                </Link>
+              }
+              className={FRAME}
+            />
+          );
+        }
+        return (
+          <QuotationBuilder source={{ mode: "create-dealer", partner: { ...loaded, territory } }} />
         );
       }}
     </QueryView>

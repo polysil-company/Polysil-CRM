@@ -39,7 +39,11 @@ function NumberCell({ quotation }: { quotation: QuotationSummary }): React.JSX.E
         {quotationTitle(quotation)}
       </span>
       <span className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
-        {quotation.lead === null ? (
+        {quotation.buyer === "partner" ? (
+          <Badge variant="outline" size="sm">
+            Dealer
+          </Badge>
+        ) : quotation.lead === null ? (
           "Lead not visible"
         ) : (
           <span className="font-mono">{quotation.lead.code}</span>
