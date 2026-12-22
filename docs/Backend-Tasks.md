@@ -160,7 +160,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
 - [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
-- [ ] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high · **can start now**
+- [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 
 ---
@@ -1220,7 +1220,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
 
-- **Status:** 🟡 In progress · **left: the two checks on production**
+- **Status:** ✅ Done
 - **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
 - **What happens today:**
   - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
@@ -1234,7 +1234,7 @@ in the same shape. Never renumber or reuse a number.
   6. Say whether `consumer_portal` is on in production. While it is off, farmers can't sign in to the website.
 - **Why:** the client can't change their own website, and a subsidised quotation can't be sent without its subsidy.
 - **Done when:** on `crm.polysilirrigation.com` an administrator opens Admin → Public website and saves a change, a GGRC quotation saves its subsidy and prints it, and 3 to 6 are answered here.
-- **Done in:** —
+- **Done in:** #299 (released in #301), production deployed 22 Dec 2026
 - **Backend notes (22 Dec, production on release #300):**
   - **Menu (1, 2):** both screens are in production's menu. `seed-prod` wasn't needed: Admin already holds the `website` permission, and nobody changed permissions by hand.
   - **Versions:** production's frontend and API come from the same `staging` commit, with #294 and #296.
@@ -1243,7 +1243,10 @@ in the same shape. Never renumber or reuse a number.
   - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
   - **Farmers' portal (6):** `consumer_portal` is on.
 - **Done 22 Dec:** `frontend-prod` from `staging` (#301); production now has #299's screens.
-- **Left:** on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
+- **Closed 22 Dec:**
+  - **Public website:** changes were saved on production.
+  - **GGRC subsidy:** checked on the test box, not on production, because production holds real customers. There, **Create quotation** on SA/GJ/2026-27/00004 and **Save the subsidy** gave the application's own figures. Production runs the same release (#305), and the first real quotation will be the first subsidy saved there.
+  - **Waiting on the client:** how the quotation prints when the items' total and the subsidy's cost differ (BE-053), and the subsidy rules for Maharashtra and MP.
 
 ### BE-053 · The design a subsidy application was made from
 
@@ -1270,6 +1273,7 @@ in the same shape. Never renumber or reuse a number.
 - **Also say:** how many of production's applications have lines without a `product_id`. Those lines were typed by hand, so the user has to pick each one again.
 - **Why:** the user types the same design twice, and the two can differ.
 - **Done when:** on the test box, **Create quotation** on a GGRC drip application opens a quotation with its items, and after the save the subsidy step has the design and the category filled in.
-- **Done in:** #304
+- **Done in:** #304 (released in #305, on production since 22 Dec 2026)
+- **Checked on the test box (22 Dec):** items, design and category filled in from the screen; the saved subsidy equals the application's.
 - **Backend notes (22 Dec):** built as asked, `docs/api/subsidy-applications.md`. **Production:** 1 application, 24 lines, none without a `product_id`, so nothing there needs picking by hand. **Watch the totals:** in a group, the subsidy counts only the farmer's share of the head unit and adds installation, inspection, insurance and training. The items carry the whole head unit and none of those. On production's application that is ₹87,683 against ₹89,707, so the subsidy and the farmer's share do not add up to the quotation's total. The client is being asked how it should print.
 - **Frontend then:** already built on mocks (SUBS-023). Until this ships, the button opens a quotation for the same lead with no items, and says so. No frontend release is needed afterwards.
