@@ -1808,6 +1808,16 @@ export const DATA_IDS = {
     notes:
       "FS-110 Part D (#294). Dealer logins only (staff get 403 dealer_only); no remarks; not its sub-dealers'. The staff list, export and detail refuse dealer logins (403 staff_only).",
   },
+  "SUBS-023": {
+    domain: "SUBS",
+    title:
+      "Create a quotation from a subsidy application: its items, design and category filled in",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: ["GET /subsidy-applications/{id}/calculation-request"],
+    notes:
+      "BE-053, not built yet: a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date; typed lines are named for the user to pick.",
+  },
 
   "REPO-001": {
     domain: "REPO",

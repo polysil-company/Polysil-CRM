@@ -11,6 +11,7 @@ import { Controller, useForm, useFormState, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 
 import { ErrorReference } from "@/components/patterns/error-state";
+import { Notice } from "@/components/patterns/notice";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,6 +46,7 @@ import {
   chargesToSave,
   draftChargesFrom,
   draftLinesFrom,
+  draftLinesFromDesign,
   linesToSave,
   readAnyFields,
   routeSaveErrors,
@@ -57,6 +59,8 @@ import {
   quotationTitle,
 } from "@/features/quotations/lib/quotation-labels";
 import { useExportSampleSettings } from "@/features/settings/hooks/use-export-sample-settings";
+import type { ApplicationDesign } from "@/features/subsidy/api/subsidy-applications.schemas";
+import { itemsOfDesign, type DesignItems } from "@/features/subsidy/lib/application-design";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { toUserFacingError } from "@/lib/api/error-messages";
@@ -84,9 +88,20 @@ const log = createLogger({
  * with no lead (QUOT-019, FS-109), or a draft to edit.
  */
 export type BuilderSource =
-  | { readonly mode: "create"; readonly lead: Lead }
+  | {
+      readonly mode: "create";
+      readonly lead: Lead;
+      /** SUBS-023 · The subsidy application it is made from, if any. */
+      readonly application?: ApplicationStart | undefined;
+    }
   | { readonly mode: "create-dealer"; readonly partner: DealerBuyer }
   | { readonly mode: "edit"; readonly quotation: Quotation };
+
+/** SUBS-023 · Where the items come from; `design` is null when the backend couldn't give it. */
+export interface ApplicationStart {
+  readonly id: string;
+  readonly design: ApplicationDesign | null;
+}
 
 /** QUOT-019 · A dealer the builder can price for: one with a territory, its place of supply. */
 export type DealerBuyer = Partner & { readonly territory: NonNullable<Partner["territory"]> };
@@ -220,6 +235,48 @@ function partyFrom(values: QuotationHeaderForm): PartyRequest {
   };
 }
 
+/** SUBS-023 · What came from the application, what didn't, and what happens after the save. */
+function FromApplication({
+  design,
+  items,
+}: {
+  design: ApplicationDesign | null;
+  items: DesignItems | null;
+}): React.JSX.Element {
+  if (design === null || items === null) {
+    return (
+      <Notice tone="warning">
+        <p>The application&apos;s items couldn&apos;t be copied. Add them here.</p>
+      </Notice>
+    );
+  }
+  const number = <span className="font-mono">{design.applicationNumber}</span>;
+  return (
+    <Notice tone={items.typed.length === 0 ? "info" : "warning"}>
+      <p>
+        {items.items.length === 0 ? (
+          <>Application {number} has no price-list items to copy. Add the items here.</>
+        ) : (
+          <>The items and quantities are from application {number}, at today&apos;s prices.</>
+        )}{" "}
+        Its design and the farmer&apos;s category are filled in on the next step, once you save.
+      </p>
+      {items.typed.length === 0 ? null : (
+        <>
+          <p>These were typed by hand in the application, so pick them from the products:</p>
+          <ul className="list-disc pl-5">
+            {items.typed.map((line, index) => (
+              <li key={`${String(index)}-${line.description}`}>
+                {line.description} · {line.qty} {line.uom}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Notice>
+  );
+}
+
 /**
  * QUOT-004, QUOT-005 · Build a draft quotation: who it is for, its items, and — as the lines
  * change — every figure priced by the backend (`POST /pricing/quote-lines`), which the screen
@@ -258,12 +315,19 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
     () => ({ ...baseContext, salesType, taxTreatment, chosenPriceListId: priceList?.id ?? null }),
     [baseContext, salesType, taxTreatment, priceList],
   );
+  // SUBS-023 · The application's items start the rows; its design follows on the subsidy step.
+  const application = source.mode === "create" ? source.application : undefined;
+  const design = application?.design ?? null;
+  const [copied] = useState(() => (design === null ? null : itemsOfDesign(design)));
   const priced = usePricedLines(
     context,
-    () =>
-      source.mode === "edit" && source.quotation.lines.length > 0
-        ? draftLinesFrom(source.quotation.lines, createRequestId)
-        : [emptyLine()],
+    () => {
+      if (source.mode === "edit" && source.quotation.lines.length > 0) {
+        return draftLinesFrom(source.quotation.lines, createRequestId);
+      }
+      const rows = copied === null ? [] : draftLinesFromDesign(copied.items, createRequestId);
+      return rows.length === 0 ? [emptyLine()] : rows;
+    },
     source.mode === "edit" ? draftChargesFrom(source.quotation) : undefined,
   );
   // APP-009 (I-05) · The lines as the draft opened, so a terms-only edit doesn't re-save them and
@@ -363,7 +427,11 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
       toast.success(source.mode === "edit" ? "Draft updated" : "Draft saved", {
         description: `${quotation.party.name} · ${quotationTitle(quotation)}`,
       });
-      router.push(`/quotations/${quotation.id}`);
+      router.push(
+        application !== undefined && design !== null && quotation.salesType === "subsidised"
+          ? `/quotations/${quotation.id}/subsidy?application=${encodeURIComponent(application.id)}`
+          : `/quotations/${quotation.id}`,
+      );
     },
     onError: (error) => {
       handleSaveError(error);
@@ -571,6 +639,8 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
           · Saved as a draft; nothing is sent yet.
         </p>
       </div>
+
+      {application === undefined ? null : <FromApplication design={design} items={copied} />}
 
       {formError === null ? null : (
         <div

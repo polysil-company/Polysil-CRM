@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { calculateResponseSchema, type CalculateRequest } from "./subsidy.schemas";
+import { calculateResponseSchema, NOZZLES, type CalculateRequest } from "./subsidy.schemas";
 
 /**
  * SUBS-004 … SUBS-008 · Subsidy applications, as the backend serves them
@@ -169,6 +169,98 @@ export type LeadScheme = z.output<typeof leadSchemeSchema>;
 
 /** GET /subsidy-applications/{id}/calculation — the calculator's shape, as stored. */
 export const storedCalculationSchema = calculateResponseSchema;
+
+// ── the stored design ────────────────────────────────────────────────────────────
+
+const designLineSchema = z
+  .object({
+    description: z.string(),
+    uom: z.string(),
+    rate: decimal,
+    qty: decimal,
+    product_id: z.string().nullish(),
+  })
+  .transform(({ product_id: productId, ...line }) => ({ ...line, productId: productId ?? null }));
+
+export type DesignLine = z.output<typeof designLineSchema>;
+
+/** The design as POST /subsidy/calculate took it: what a system doesn't use comes as null. */
+const designSchema = z
+  .object({
+    scheme: z.string().min(1),
+    system_type: z.string(),
+    crops: z.array(
+      z.object({
+        crop: z.string().nullish(),
+        inter_crop: z.string().nullish(),
+        area: decimal,
+        crop_spacing: z.string().nullish(),
+        lateral_spacing: decimal,
+        lines: z.array(designLineSchema).nullish(),
+      }),
+    ),
+    head_lines: z.array(designLineSchema).nullish(),
+    sump: z.object({ rate_per_ha: decimal }).nullish(),
+    group_total_area: decimal.nullish(),
+    installation_rate_per_ha: decimal.nullish(),
+    nozzle: z.enum(NOZZLES).nullish(),
+    pipe_size_mm: z.number().nullish(),
+    spacing_label: z.string().nullish(),
+    hydrocyclone_m3: z.union([decimal, z.number()]).nullish(),
+    gravel_filter_m3: z.union([decimal, z.number()]).nullish(),
+    head_unit_existing: z.boolean().nullish(),
+    pvc_existing: z.boolean().nullish(),
+    guided_cost: decimal.nullish(),
+    fittings_amount: decimal.nullish(),
+  })
+  .transform((wire) => ({
+    scheme: wire.scheme,
+    systemType: wire.system_type,
+    crops: wire.crops.map((crop) => ({
+      crop: crop.crop ?? null,
+      interCrop: crop.inter_crop ?? null,
+      area: crop.area,
+      cropSpacing: crop.crop_spacing ?? "",
+      lateralSpacing: crop.lateral_spacing,
+      lines: crop.lines ?? [],
+    })),
+    headLines: wire.head_lines ?? [],
+    sumpRate: wire.sump?.rate_per_ha ?? null,
+    groupTotalArea: wire.group_total_area ?? null,
+    installationRate: wire.installation_rate_per_ha ?? null,
+    nozzle: wire.nozzle ?? null,
+    pipeSizeMm: wire.pipe_size_mm ?? null,
+    spacingLabel: wire.spacing_label ?? null,
+    hydrocycloneM3: wire.hydrocyclone_m3 ?? null,
+    gravelFilterM3: wire.gravel_filter_m3 ?? null,
+    headUnitExisting: wire.head_unit_existing ?? false,
+    pvcExisting: wire.pvc_existing ?? false,
+    guidedCost: wire.guided_cost ?? null,
+    fittingsAmount: wire.fittings_amount ?? null,
+  }));
+
+/**
+ * SUBS-023 · GET /subsidy-applications/{id}/calculation-request — the design the application was
+ * made from, as it was sent, with the lead and the farmer's category (BE-053).
+ */
+export const applicationDesignSchema = z
+  .object({
+    data: z.object({
+      application_no: z.string().min(1),
+      lead_id: id,
+      category_code: z.string().min(1),
+      calculation: designSchema,
+    }),
+  })
+  .transform(({ data }) => ({
+    applicationNumber: data.application_no,
+    leadId: data.lead_id,
+    categoryCode: data.category_code,
+    design: data.calculation,
+  }));
+
+export type ApplicationDesignWire = z.input<typeof applicationDesignSchema>;
+export type ApplicationDesign = z.output<typeof applicationDesignSchema>;
 
 // ── stages ───────────────────────────────────────────────────────────────────────
 

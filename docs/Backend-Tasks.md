@@ -161,6 +161,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
 - [ ] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high · **can start now**
+- [ ] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high · **can start now**
 
 ---
 
@@ -1242,3 +1243,32 @@ in the same shape. Never renumber or reuse a number.
   - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
   - **Farmers' portal (6):** `consumer_portal` is on.
 - **Left:** `frontend-prod` from `staging` (#301), so the customer's link shows the subsidy; then, on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
+
+### BE-053 · The design a subsidy application was made from
+
+- **Status:** ⬜ Open
+- **Asked:** 22 Dec 2026 · SUBS-023 · the client calculates a subsidy in an application and expects it in the quotation
+- **What happens today:** `subsidy_application.calculation_request` keeps the whole design (crops, areas, items, quantities), but no endpoint returns it. `GET /subsidy-applications/{id}/calculation` returns only the results. So a quotation for the same lead is typed again from nothing.
+- **What is asked:** one read-only endpoint, no migration: `GET /subsidy-applications/{id}/calculation-request` → `200`
+
+  ```json
+  {
+    "data": {
+      "application_no": "SA/GJ/2026-27/00001",
+      "lead_id": "…",
+      "category_code": "small_farmer",
+      "calculation": { "scheme": "GGRC", "system_type": "drip", "crops": [], "head_lines": [] }
+    }
+  }
+  ```
+
+  1. `calculation` is the stored `calculation_request` as it is: the `CalculateRequest` shape, decimals as strings, `product_id` on the lines that have one, `scheme` always present.
+  2. Permission `subsidy.view`, with the same visibility and the same `404` as `GET /subsidy-applications/{id}`.
+  3. Any status may be read, cancelled too.
+  4. Nothing is recalculated or priced. The frontend prices the items afresh with `POST /pricing/quote-lines`, because GGRC takes only the price list's rates on the quotation's price date (FS-110).
+- **Also say:** how many of production's applications have lines without a `product_id`. Those lines were typed by hand, so the user has to pick each one again.
+- **Why:** the user types the same design twice, and the two can differ.
+- **Done when:** on the test box, **Create quotation** on a GGRC drip application opens a quotation with its items, and after the save the subsidy step has the design and the category filled in.
+- **Done in:** —
+- **Backend notes:** —
+- **Frontend then:** already built on mocks (SUBS-023). Until this ships, the button opens a quotation for the same lead with no items, and says so. No frontend release is needed afterwards.
