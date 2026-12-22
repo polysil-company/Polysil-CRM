@@ -205,19 +205,27 @@ describe("[APP-007] the release's menu", () => {
     expect(canOpenPath("/qr-codes", admin, "staff", null)).toBe(true);
   });
 
-  it("knows every id the deploy script releases", () => {
-    // The deploy script builds the client's frontend with NEXT_PUBLIC_NAV_ONLY=<RELEASED_NAV>;
-    // an id that matches no item would silently hide that screen.
-    const script = readFileSync(
-      resolve(__dirname, "../../../../backend/scripts/deploy_staging.py"),
-      "utf8",
-    );
-    const list = /RELEASED_NAV = \(([^)]*)\)/.exec(script)?.[1] ?? "";
-    const ids = [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
-    const known = new Set(NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.id)));
+  // The deploy script builds the client's frontend with NEXT_PUBLIC_NAV_ONLY=<RELEASED_NAV>.
+  const script = readFileSync(
+    resolve(__dirname, "../../../../backend/scripts/deploy_staging.py"),
+    "utf8",
+  );
+  // Comments go first: a ")" in one would end the list early.
+  const list = /RELEASED_NAV = \(([^)]*)\)/.exec(script.replace(/#.*$/gm, ""))?.[1] ?? "";
+  const listed = new Set([...list.matchAll(/"([^"]+)"/g)].flatMap((match) => match[1] ?? []));
+  const known = new Set(NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.id)));
 
-    expect(ids.length).toBeGreaterThan(0);
-    expect(ids.filter((id) => id === undefined || !known.has(id))).toEqual([]);
+  it("knows every id the deploy script releases", () => {
+    // An id that matches no item would silently hide that screen.
+    expect(listed.size).toBeGreaterThan(0);
+    expect([...listed].filter((id) => !known.has(id))).toEqual([]);
+  });
+
+  it("leaves no screen out of the client's menu by accident", () => {
+    // A new screen goes in RELEASED_NAV (backend/scripts/deploy_staging.py), or here while it is
+    // held back on purpose. Public website was in neither, so the client never saw it.
+    const heldBack: readonly string[] = [];
+    expect([...known].filter((id) => !listed.has(id))).toEqual(heldBack);
   });
 });
 

@@ -378,6 +378,17 @@ describe("[QUOT-015] A GST slab per item, and freight", () => {
     expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
   });
 
+  it("[QUOT-014] says how to get a subsidy when the lead isn't subsidised", async () => {
+    signInAsAdmin();
+    const lead = mockDb.leads.find((item) => item.stage === "qualified");
+    if (lead === undefined) throw new Error("No qualified lead");
+    lead.inquiry_type = "commercial";
+    showNew(lead.id);
+
+    expect(await screen.findByText(/set its inquiry type to Subsidised/)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Subsidised" })).not.toBeInTheDocument();
+  });
+
   it("offers neither a slab nor freight on a subsidised quotation", async () => {
     signInAsAdmin();
     const lead = mockDb.leads.find((item) => item.stage === "qualified");
