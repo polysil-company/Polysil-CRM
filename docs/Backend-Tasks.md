@@ -1220,7 +1220,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
 
-- **Status:** 🟡 In progress · **left: `frontend-prod` with #299, and the two checks on production**
+- **Status:** 🟡 In progress · **left: the two checks on production**
 - **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
 - **What happens today:**
   - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
@@ -1242,7 +1242,8 @@ in the same shape. Never renumber or reuse a number.
   - **Schemes (4):** GGRC, AP, CG, RJ and UP are loaded.
   - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
   - **Farmers' portal (6):** `consumer_portal` is on.
-- **Left:** `frontend-prod` from `staging` (#301), so the customer's link shows the subsidy; then, on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
+- **Done 22 Dec:** `frontend-prod` from `staging` (#301); production now has #299's screens.
+- **Left:** on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
 
 ### BE-053 · The design a subsidy application was made from
 
