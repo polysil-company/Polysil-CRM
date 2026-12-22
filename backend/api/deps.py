@@ -207,7 +207,9 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
         # service runs from here is policy-filtered. Forgetting it makes every policy
         # decorative; tests/db/test_role_switch.py asserts current_user inside the
         # request. Both statements live in act_as (api/db/session.py).
-        await act_as(session, claims.sub, settings.db_app_role)
+        await act_as(session, claims.sub, settings.db_app_role,
+                     statement_timeout=settings.db_read_timeout if request.method == "GET" else 0,
+                     idle_timeout=settings.db_idle_timeout)
         request.state.claims = claims
         yield session
 
