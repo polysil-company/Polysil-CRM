@@ -10,6 +10,7 @@ import {
   type QuotePreview,
   type TaxTreatment,
 } from "@/features/quotations/api/quotations.schemas";
+import type { DesignItem } from "@/features/subsidy/lib/application-design";
 import { formatInr } from "@/lib/format";
 
 /**
@@ -331,6 +332,34 @@ export function draftLinesFrom(lines: readonly QuotationLine[], newKey: () => st
   }));
 }
 
+/** A product known only by id and name: the preview gives its unit, the save checks the rest. */
+function productNamed(id: string, description: string): ProductPick {
+  return {
+    id,
+    code: null,
+    description,
+    uom: "",
+    uomDecimals: 3,
+    hsnCode: null,
+    gstSlab: null,
+    packMultiple: null,
+  };
+}
+
+/** SUBS-023 · The builder's rows for a subsidy application's items, with no discount. */
+export function draftLinesFromDesign(
+  items: readonly DesignItem[],
+  newKey: () => string,
+): DraftLine[] {
+  return items.map((item) => ({
+    key: newKey(),
+    product: productNamed(item.productId, item.description),
+    qty: item.qty,
+    discounts: ["", "", ""],
+    gstSlab: null,
+  }));
+}
+
 /**
  * MSTR-007 · The builder's rows for the good rows of an Excel import. The import names each
  * product by id and description only; the unit shows from the price preview, and the backend
@@ -342,16 +371,7 @@ export function draftLinesFromImport(
 ): DraftLine[] {
   return lines.map((line) => ({
     key: newKey(),
-    product: {
-      id: line.productId,
-      code: null,
-      description: line.product,
-      uom: "",
-      uomDecimals: 3,
-      hsnCode: null,
-      gstSlab: null,
-      packMultiple: null,
-    },
+    product: productNamed(line.productId, line.product),
     qty: trimZeros(line.qty),
     discounts: [
       trimZeros(line.discounts[0]),

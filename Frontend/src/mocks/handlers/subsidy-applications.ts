@@ -7,6 +7,7 @@ import {
   APPLICATION_DOCUMENT_TYPES,
   APPLICATION_DOCUMENTS_MAX,
   APPLICATION_STATUSES,
+  type ApplicationDesignWire,
   type ApplicationDocumentWire,
   type ApplicationWire,
   type DocumentTypeWire,
@@ -17,6 +18,7 @@ import { can } from "@/lib/auth/permissions";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { calendarDayOf, todayInIndia } from "@/lib/format";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
+import { MOCK_PRODUCTS } from "@/mocks/data/quotations";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
 import { MOCK_DEMO_DEALER, mockMeFor } from "@/mocks/data/sessions";
 import { MOCK_SUBSIDY_CROPS } from "@/mocks/data/subsidy";
@@ -127,6 +129,12 @@ function stageByCode(code: string): MockStageDef | undefined {
 
 // ── the store ─────────────────────────────────────────────────────────────────────
 
+/** SUBS-023 · The catalogue item a seeded line was picked from; a line without one was typed. */
+function picked(index: number): { product_id?: string } {
+  const product = MOCK_PRODUCTS[index];
+  return product === undefined ? {} : { product_id: product.id };
+}
+
 /** A plausible request for a lead's system, so a seeded application has figures. */
 function seedCalculation(system: (typeof SYSTEMS)[number], index: number): CalculateBody {
   const crop = MOCK_SUBSIDY_CROPS[index % MOCK_SUBSIDY_CROPS.length]?.crop ?? null;
@@ -156,12 +164,26 @@ function seedCalculation(system: (typeof SYSTEMS)[number], index: number): Calcu
         crop_spacing: "",
         lateral_spacing: "1.50",
         lines: [
-          { description: "16 mm lateral, inline 4 lph", uom: "Mtr.", rate: "12.50", qty: "6500" },
+          {
+            description: "16 mm lateral, inline 4 lph",
+            uom: "Mtr.",
+            rate: "12.50",
+            qty: "6500",
+            ...picked(1),
+          },
           { description: "63 mm PVC sub-main", uom: "Mtr.", rate: "142.00", qty: "120" },
         ],
       },
     ],
-    head_lines: [{ description: "Screen filter 25 m³/h", uom: "No.", rate: "6500.00", qty: "1" }],
+    head_lines: [
+      {
+        description: "Screen filter 25 m³/h",
+        uom: "No.",
+        rate: "6500.00",
+        qty: "1",
+        ...picked(3),
+      },
+    ],
     installation_rate_per_ha: "4000",
   };
 }
@@ -236,6 +258,8 @@ function newApplication(
     cancellation: null,
   };
   mockDb.subsidyCalculations.set(application.id, result);
+  // Stored as the backend dumps it: the scheme always named.
+  mockDb.subsidyDesigns.set(application.id, { ...body, scheme: body.scheme ?? "GGRC" });
   return application;
 }
 
@@ -758,6 +782,24 @@ export const subsidyApplicationHandlers = [
     const stored = mockDb.subsidyCalculations.get(application.id);
     if (stored === undefined) return errorResponse(404, "not_found", "No stored calculation.");
     return HttpResponse.json({ data: stored });
+  }),
+
+  // SUBS-023 · Asked for in BE-053; the backend doesn't serve it yet.
+  http.get(base("/:applicationId/calculation-request"), async ({ params }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!caller().view) return forbidden();
+    const application = findApplication(params.applicationId);
+    if (application instanceof Response) return application;
+    const calculation = mockDb.subsidyDesigns.get(application.id);
+    if (calculation === undefined) return errorResponse(404, "not_found", "No stored design.");
+    const data: ApplicationDesignWire["data"] = {
+      application_no: application.application_no,
+      lead_id: application.lead.id,
+      category_code: application.category.code,
+      calculation,
+    };
+    return HttpResponse.json({ data });
   }),
 
   http.get(base("/:applicationId/stages"), async ({ params }) => {

@@ -6,15 +6,20 @@ import { QuotationSubsidyStep } from "@/features/quotations/components/quotation
 
 export const metadata: Metadata = { title: "Quotation subsidy" };
 
+/** `?application=<id>` fills the calculator from the lead's subsidy application (SUBS-023). */
 export default async function QuotationSubsidyPage({
   params,
+  searchParams,
 }: PageProps<"/quotations/[quotationId]/subsidy">): Promise<React.JSX.Element> {
-  const { quotationId } = await params;
+  const [{ quotationId }, { application }] = await Promise.all([params, searchParams]);
 
   return (
     <PageTransition>
       <section aria-label="Quotation subsidy" className="flex flex-col">
-        <QuotationSubsidyStep quotationId={quotationId} />
+        <QuotationSubsidyStep
+          quotationId={quotationId}
+          applicationId={typeof application === "string" && application !== "" ? application : null}
+        />
       </section>
     </PageTransition>
   );

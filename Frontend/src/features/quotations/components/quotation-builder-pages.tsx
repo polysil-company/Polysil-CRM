@@ -6,16 +6,20 @@ import Link from "next/link";
 import type * as React from "react";
 
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ErrorState } from "@/components/patterns/error-state";
 import { QueryView } from "@/components/patterns/query-view";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Skeleton } from "@/components/ui/skeleton";
 import { leadDetailQueryOptions } from "@/features/leads/api/leads.queries";
+import type { Lead } from "@/features/leads/api/leads.schemas";
 import { partnerTypeLabel } from "@/features/leads/lib/lead-labels";
 import { partnerDetailQueryOptions } from "@/features/partners/api/partners.queries";
 import { quotationDetailQueryOptions } from "@/features/quotations/api/quotations.queries";
 import { quotationBlockedReason, quotationTitle } from "@/features/quotations/lib/quotation-labels";
 import { useCan, useSession } from "@/features/session/hooks/use-session";
+import { applicationDesignQueryOptions } from "@/features/subsidy/api/subsidy-applications.queries";
 import { isApiError } from "@/lib/api/errors";
+import { cn } from "@/lib/utils";
 
 import { QuotationBuilder } from "./quotation-builder";
 import { QuotationStart } from "./quotation-start";
@@ -25,14 +29,18 @@ const FRAME = "rounded-xl border border-dashed border-border";
 /**
  * QUOT-004 · A new draft for `leadId`, once the lead may be quoted and the user may create.
  * QUOT-019 · Or for the dealer `partnerId` buying stock, with no lead (FS-109). With neither,
- * it asks who the quotation is for.
+ * it asks who the quotation is for. SUBS-023 · `applicationId` fills the lead's items from its
+ * subsidy application.
  */
 export function NewQuotation({
   leadId,
   partnerId = null,
+  applicationId = null,
 }: {
   leadId: string | null;
   partnerId?: string | null;
+  /** SUBS-023 · The lead's subsidy application to take the items from. */
+  applicationId?: string | null;
 }): React.JSX.Element {
   const canCreate = useCan("quotations", "create");
   const session = useSession();
@@ -63,6 +71,9 @@ export function NewQuotation({
     <QueryView query={lead} pending={<BuilderSkeleton />} isEmpty={() => false} empty={null}>
       {(loaded) => {
         const blocked = quotationBlockedReason(loaded.stage);
+        if (blocked === null && applicationId !== null) {
+          return <BuilderFromApplication lead={loaded} applicationId={applicationId} />;
+        }
         return blocked === null ? (
           <QuotationBuilder source={{ mode: "create", lead: loaded }} />
         ) : (
@@ -80,6 +91,43 @@ export function NewQuotation({
         );
       }}
     </QueryView>
+  );
+}
+
+/** SUBS-023 · The builder with a subsidy application's items; without them if they can't be read. */
+function BuilderFromApplication({
+  lead,
+  applicationId,
+}: {
+  lead: Lead;
+  applicationId: string;
+}): React.JSX.Element {
+  const design = useQuery(applicationDesignQueryOptions(applicationId));
+  if (design.status === "pending") return <BuilderSkeleton />;
+  if (design.status === "error") {
+    return (
+      <div className="flex flex-col items-center gap-3">
+        <ErrorState
+          error={design.error}
+          onRetry={() => {
+            void design.refetch();
+          }}
+        />
+        <Link
+          href={`/quotations/new?lead=${encodeURIComponent(lead.id)}`}
+          className={cn(buttonVariants({ variant: "outline" }))}
+        >
+          Start without the application&apos;s items
+        </Link>
+      </div>
+    );
+  }
+  // An application of another lead has nothing to do with this quotation.
+  const usable = design.data?.leadId === lead.id ? design.data : null;
+  return (
+    <QuotationBuilder
+      source={{ mode: "create", lead, application: { id: applicationId, design: usable } }}
+    />
   );
 }
 
