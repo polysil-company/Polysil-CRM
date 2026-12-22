@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-153 changes, newest first. Each title opens its entry.
+154 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-22 | [Create a quotation from a subsidy application, with its items, design and category filled in](changelog/entries/2026-12-22--feature--SUBS-023--create-a-quotation-from-a-subsidy-application.md) | `feature` | `SUBS-023` `QUOT-004` `QUOT-014` |
 | 2026-12-22 | [The subsidy on the customer's link, how to get one in the builder, and every screen in the client's menu](changelog/entries/2026-12-22--fix--QUOT-014--the-subsidy-on-the-customer-s-link-and-every-screen-released.md) | `fix` | `QUOT-014` `QUOT-012` `APP-007` `SITE-008` `SUBS-022` |
 | 2026-12-20 | [A dealer's own quotation, and who looks after a partner](changelog/entries/2026-12-20--feature--QUOT-019--a-dealer-s-own-quotation-and-who-looks-after-a-partner.md) | `feature` | `QUOT-019` `CHNL-012` `SUBS-020` |
 | 2026-12-20 | [The client's 19 Dec answers: GGRC price-list lines, named staff, handover, commission per lead, dispatch report](changelog/entries/2026-12-20--feature--SUBS-016--the-client-s-19-dec-answers-ggrc-price-list-lines-named.md) | `feature` | `SUBS-016` `QUOT-014` `CHNL-012` `ADMN-006` `SUBS-017` `SUBS-022` `LEAD-010` `RPT-008` |
@@ -166,6 +167,47 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
 ## 22 December 2026
+
+### Create a quotation from a subsidy application, with its items, design and category filled in
+
+`feature` · `SUBS-023` `QUOT-004` `QUOT-014` · Claude · [entry](changelog/entries/2026-12-22--feature--SUBS-023--create-a-quotation-from-a-subsidy-application.md)
+
+#### Before
+
+The client calculates the subsidy in an application and expects it in the quotation. The two had no link: a quotation for the same lead started empty, and its items, quantities, design and category were typed again.
+
+#### Now
+
+- **Create quotation** on a subsidy application, for whoever may make quotations. A cancelled application doesn't have it.
+- **The builder** opens for the same lead with the application's items. An item used in the head unit and in several crop blocks is one row with its quantities added up. Items typed by hand in the application have no product, so they are listed by name to pick.
+- **The subsidy step** opens after the save, with the design and the farmer's category filled in. The user checks them and saves.
+- **The same step opened on its own** offers the lead's application: **Use the application's design**.
+
+#### Discussion
+
+- The backend doesn't return an application's design yet. BE-053 asks for one read-only endpoint; the data is already stored. Until it ships the API answers 404, and the builder opens for the same lead with no items and says so.
+- Under GGRC the rates are read again from the price list on the quotation's price date (FS-110). The application's own rates would be refused if the list changed since.
+- The price request is refused as a whole when one item has no price, so those items are left out and the rest asked for again. They show with no rate, and the calculator says to pick another.
+- The design isn't used when it belongs to another lead, or when the lead's scheme or irrigation system has changed. The step says which.
+- A sprinkler design has no items, because the backend works them out. The builder says so, and the design still fills the subsidy step.
+- A changed quantity on the quotation doesn't change the design. The existing warning, "The calculation's total differs from the quotation's lines", covers that.
+
+#### Files changed
+
+- `src/features/subsidy/lib/application-design.ts`: the items and the calculator's draft from a stored design.
+- `src/features/subsidy/api/subsidy-applications.*`, `lib/rate-lock.ts`: the endpoint, and pricing its items in one request.
+- `src/features/subsidy/components/application-actions.tsx`: the button.
+- `src/features/quotations/components/quotation-builder.tsx`, `quotation-builder-pages.tsx`, `lib/builder-lines.ts`, `src/app/(app)/(sales)/quotations/new/page.tsx`: the filled builder.
+- `src/features/quotations/components/quotation-subsidy.tsx`, `src/app/(app)/(sales)/quotations/[quotationId]/subsidy/page.tsx`: the filled subsidy step, and the offer.
+- `src/mocks/handlers/subsidy-applications.ts`, `src/mocks/db.ts`: the endpoint; two seeded items are now catalogue items.
+- `../docs/Backend-Tasks.md`: BE-053, and the backend's answers to BE-052.
+
+#### Tests
+
+- `application-design.test.ts`: quantities added up exactly, typed lines, GGRC rates with the design's own quantity, and the reasons a design isn't used.
+- `quotation-from-application.test.tsx`: the button, the filled builder through to the saved subsidy, no design to give, a failed read, another lead's application, the offer, and an item with no price.
+- Checked in the browser on mocks, on a phone and a desktop, in light and dark.
+- Not checked on the real backend: the endpoint doesn't exist yet.
 
 ### The subsidy on the customer's link, how to get one in the builder, and every screen in the client's menu
 

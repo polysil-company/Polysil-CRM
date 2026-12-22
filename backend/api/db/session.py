@@ -88,14 +88,26 @@ async def enter_role(session: AsyncSession, role: str | None) -> None:
         await session.execute(text("SELECT set_config('role', :r, true)"), {"r": role})
 
 
-async def act_as(session: AsyncSession, user_id: str, role: str | None) -> None:
+async def act_as(session: AsyncSession, user_id: str, role: str | None, *,
+                 statement_timeout: float = 0, idle_timeout: float = 0) -> None:
     """Set the one claim, then switch into the app role: the two statements that
     make every policy evaluate as `user_id`. Both transaction-local (`true`); a plain
     SET leaks the identity onto the next borrower of a pooled connection.
 
     `api/deps.py` `get_db` calls this for every request. A script that must act as
     a named person through the services (FS-085 `load_district_offices.py`) calls it
-    too, so the claim is set in exactly one way (FS-085 rule 23)."""
-    await session.execute(text("SELECT set_config('app.current_user_id', :uid, true)"),
-                          {"uid": user_id})
+    too, so the claim is set in exactly one way (FS-085 rule 23).
+
+    The rest goes in the same statement, to cost no extra round trip:
+
+    * `jit` off (ISS-256). The policies make the planner's estimates high, so Postgres
+      compiled queries that then ran in milliseconds: 1.15 s of the payments list's 1.22 s.
+    * the two time limits (ISS-258), in seconds. 0 means no limit."""
+    await session.execute(
+        text("SELECT set_config('app.current_user_id', :uid, true), "
+             "set_config('jit', 'off', true), "
+             "set_config('statement_timeout', :st, true), "
+             "set_config('idle_in_transaction_session_timeout', :it, true)"),
+        {"uid": user_id, "st": str(int(statement_timeout * 1000)),
+         "it": str(int(idle_timeout * 1000))})
     await enter_role(session, role)

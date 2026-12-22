@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft01Icon, Calculator01Icon } from "@hugeicons/core-free-icons";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -26,7 +26,11 @@ import {
 import type { Quotation } from "@/features/quotations/api/quotations.schemas";
 import { parseWarnings, quotationTitle } from "@/features/quotations/lib/quotation-labels";
 import { useCan } from "@/features/session/hooks/use-session";
-import { leadSchemeQueryOptions } from "@/features/subsidy/api/subsidy-applications.queries";
+import {
+  applicationListQueryOptions,
+  leadSchemeQueryOptions,
+  pricedDesignQueryOptions,
+} from "@/features/subsidy/api/subsidy-applications.queries";
 import {
   subsidyConfigQueryOptions,
   subsidyCropsQueryOptions,
@@ -38,6 +42,7 @@ import {
   SystemCalculator,
 } from "@/features/subsidy/components/subsidy-calculator";
 import type { SubsidyCalculationState } from "@/features/subsidy/hooks/use-subsidy-calculation";
+import { designMismatch, draftOfDesign } from "@/features/subsidy/lib/application-design";
 import { subsidySystemOf } from "@/features/subsidy/lib/application-labels";
 import {
   applicableEverywhere,
@@ -264,9 +269,17 @@ const SAVE_REFUSALS: Readonly<Record<string, string>> = {
 /**
  * QUOT-014 · The subsidy step of a subsidised draft: the calculator for the lead's scheme and
  * system, then the farmer's category (only one that applies on every crop block). Saving runs
- * the calculation again on the backend and stores it with the quotation.
+ * the calculation again on the backend and stores it with the quotation. SUBS-023 · A lead with a
+ * subsidy application can take its design and category instead of typing them again.
  */
-export function QuotationSubsidyStep({ quotationId }: { quotationId: string }): React.JSX.Element {
+export function QuotationSubsidyStep({
+  quotationId,
+  applicationId = null,
+}: {
+  quotationId: string;
+  /** SUBS-023 · The subsidy application to fill the calculator from. */
+  applicationId?: string | null;
+}): React.JSX.Element {
   const quotation = useQuery(quotationDetailQueryOptions(quotationId));
   const leadId = quotation.data?.lead?.id ?? null;
   const lead = useQuery({ ...leadDetailQueryOptions(leadId ?? ""), enabled: leadId !== null });
@@ -342,12 +355,14 @@ export function QuotationSubsidyStep({ quotationId }: { quotationId: string }): 
     );
   }
   return (
-    <StepCalculator
+    <StepDesign
       header={header}
       quotation={quotation.data}
+      leadId={lead.data.id}
       scheme={scheme.data.code}
       system={system}
       parameters={config.data.parameters}
+      applicationId={applicationId}
     />
   );
 }
@@ -398,26 +413,167 @@ function Blocked({
   );
 }
 
+interface StepCalculatorProps {
+  header: React.ReactNode;
+  quotation: Quotation;
+  scheme: string;
+  system: SystemConfig;
+  parameters: Readonly<Record<string, string>>;
+}
+
+/**
+ * SUBS-023 · The calculator, filled from the lead's subsidy application when one was asked for;
+ * otherwise blank, offering the application the lead has.
+ */
+function StepDesign({
+  leadId,
+  applicationId,
+  ...step
+}: StepCalculatorProps & {
+  leadId: string;
+  applicationId: string | null;
+}): React.JSX.Element {
+  const { header, quotation, scheme, system } = step;
+  const canSeeApplications = useCan("subsidy", "view");
+  const [chosen, setChosen] = useState(applicationId);
+  const filled = useQuery({
+    ...pricedDesignQueryOptions(
+      chosen ?? "",
+      isRateLocked(scheme) ? priceSourceOfQuotation(quotation) : null,
+    ),
+    enabled: chosen !== null,
+  });
+  const applications = useInfiniteQuery({
+    ...applicationListQueryOptions({ status: null, stage: null, q: "", leadId }),
+    enabled: chosen === null && canSeeApplications,
+  });
+
+  if (chosen === null) {
+    const live = applications.data?.pages
+      .flatMap((page) => page.items)
+      .find((item) => item.status !== "cancelled");
+    return (
+      <StepCalculator
+        key="blank"
+        {...step}
+        notice={
+          live === undefined ? null : (
+            <Notice tone="info">
+              <p>
+                This lead has subsidy application <span className="font-mono">{live.number}</span>.
+                Use its design and category here; they replace anything typed below.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => {
+                  setChosen(live.id);
+                }}
+              >
+                Use the application&apos;s design
+              </Button>
+            </Notice>
+          )
+        }
+      />
+    );
+  }
+  if (filled.status === "pending") {
+    return (
+      <div className="flex flex-col gap-4">
+        {header}
+        <SubsidyCalculatorSkeleton />
+      </div>
+    );
+  }
+  if (filled.status === "error") {
+    return (
+      <div className="flex flex-col gap-4">
+        {header}
+        <ErrorState
+          error={filled.error}
+          onRetry={() => {
+            void filled.refetch();
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          className="self-center"
+          onClick={() => {
+            setChosen(null);
+          }}
+        >
+          Enter the design by hand
+        </Button>
+      </div>
+    );
+  }
+  const { data } = filled;
+  const problem =
+    data === null
+      ? "it couldn't be read"
+      : designMismatch(data.application, { leadId, scheme, systemType: system.systemType });
+  if (data === null || problem !== null) {
+    return (
+      <StepCalculator
+        key="unusable"
+        {...step}
+        notice={
+          <Notice tone="warning">
+            <p>The application&apos;s design wasn&apos;t copied: {problem}. Enter it here.</p>
+          </Notice>
+        }
+      />
+    );
+  }
+  return (
+    <StepCalculator
+      key={chosen}
+      {...step}
+      initial={{
+        draft: draftOfDesign(data.application, system.systemType, data.prices),
+        category: data.application.categoryCode,
+      }}
+      notice={
+        <Notice tone="info">
+          <p>
+            Filled from application{" "}
+            <span className="font-mono">{data.application.applicationNumber}</span>, with its
+            category. Check the design, then save.
+          </p>
+        </Notice>
+      }
+    />
+  );
+}
+
 function StepCalculator({
   header,
   quotation,
   scheme,
   system,
   parameters,
-}: {
-  header: React.ReactNode;
-  quotation: Quotation;
-  scheme: string;
-  system: SystemConfig;
-  parameters: Readonly<Record<string, string>>;
+  notice,
+  initial,
+}: StepCalculatorProps & {
+  /** Where the design comes from, above the calculator. */
+  notice: React.ReactNode;
+  /** SUBS-023 · What the calculator and the category start from; blank without it. */
+  initial?: { readonly draft: CalculatorDraft; readonly category: string };
 }): React.JSX.Element {
   const crops = useQuery(subsidyCropsQueryOptions(scheme));
-  const [draft, setDraft] = useState<CalculatorDraft>(() => emptyDraft(system.systemType));
+  const [draft, setDraft] = useState<CalculatorDraft>(
+    () => initial?.draft ?? emptyDraft(system.systemType),
+  );
   // FS-110 · The save's refusals on the inputs, until the designer changes something.
   const [saved, setSaved] = useState<DraftProblems>({});
   return (
     <div className="flex flex-col gap-4">
       {header}
+      {notice}
       <SystemCalculator
         scheme={scheme}
         priceSource={isRateLocked(scheme) ? priceSourceOfQuotation(quotation) : undefined}
@@ -435,7 +591,12 @@ function StepCalculator({
           setSaved({});
         }}
         after={(calculation) => (
-          <SaveSubsidy quotation={quotation} calculation={calculation} onRefused={setSaved} />
+          <SaveSubsidy
+            quotation={quotation}
+            calculation={calculation}
+            initialCategory={initial?.category ?? quotation.subsidy?.category.code ?? null}
+            onRefused={setSaved}
+          />
         )}
         template={{
           quotationId: quotation.id,
@@ -449,17 +610,19 @@ function StepCalculator({
 function SaveSubsidy({
   quotation,
   calculation,
+  initialCategory,
   onRefused,
 }: {
   quotation: Quotation;
   calculation: SubsidyCalculationState;
+  initialCategory: string | null;
   /** FS-110 · The calculation's field refusals, to show on its inputs. */
   onRefused: (problems: DraftProblems) => void;
 }): React.JSX.Element {
   const router = useRouter();
   const save = useSetQuotationSubsidy();
   const idempotency = useIdempotencyKey();
-  const [category, setCategory] = useState<string | null>(quotation.subsidy?.category.code ?? null);
+  const [category, setCategory] = useState(initialCategory);
   const [shown, setShown] = useState(false);
   const [refusal, setRefusal] = useState<string[] | null>(null);
   const result = calculation.upToDate ? calculation.result : null;

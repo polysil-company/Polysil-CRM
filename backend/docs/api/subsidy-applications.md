@@ -186,6 +186,33 @@ POST /subsidy/calculate answers. Never recomputed.
 
 ---
 
+## `GET /api/v1/subsidy-applications/{app_id}/calculation-request`
+
+**Get Calculation Request**
+
+The design the application was made from, to start a quotation for the same
+lead. Any status answers, cancelled too. The items' rates are the application's:
+get today's from POST /pricing/quote-lines.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `app_id` | path | string | yes |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_ApplicationDesign_` | Successful Response |
+| `400` | `ErrorResponse` | `idempotency_key_required`: a write sent without an Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | No subsidy permission: every dealer, and staff without the module. |
+| `404` | `ErrorResponse` | Not an application (or a lead) in your scope. |
+| `422` | `ErrorResponse` | A field needs correcting; see `fields`. |
+
+---
+
 ## `POST /api/v1/subsidy-applications/{app_id}/cancel`
 
 **Cancel**
@@ -544,6 +571,15 @@ Build "Record stage" from this; the stages are data, not code.
 | `calculation` | CalculateRequest | yes | The FS-008 request, as for POST /subsidy/calculate. Run again here and stored. |
 | `survey_no` | string \| null |  |  |
 
+**`ApplicationDesign`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `application_no` | string | yes |  |
+| `lead_id` | string | yes |  |
+| `category_code` | string | yes | The farmer's category chosen on the application. |
+| `calculation` | object | yes | The POST /subsidy/calculate request as it was stored: crops, areas, items and quantities, decimals as strings, `scheme` always present. A line typed by hand has a null `product_id`. The rates are the application's own, from its price date: price the items again before quoting them. |
+
 **`ApplicationLeadRef`**
 
 | Field | Type | Required | Notes |
@@ -663,6 +699,12 @@ Build "Record stage" from this; the stages are data, not code.
 | `remark` | string \| null | yes |  |
 | `entered_by` | UserRef \| null | yes |  |
 | `entered_at` | string | yes |  |
+
+**`Envelope_ApplicationDesign_`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | ApplicationDesign | yes |  |
 
 **`Envelope_Application_`**
 

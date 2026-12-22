@@ -78,6 +78,14 @@ class Settings(BaseSettings):
     # worth an error. None disables it.
     db_command_timeout: float | None = 120.0
 
+    # ISS-258. PostgreSQL's own limits, in seconds, set on each API request's
+    # transaction. The browser stops waiting after 20 s, but the query kept running
+    # and held one of PgBouncer's 20 connections until the 120 s above. Reads only:
+    # an import writes thousands of rows in one statement. The idle limit is for a
+    # request that stops between statements; storage uploads run inside one.
+    db_read_timeout: float = 30.0
+    db_idle_timeout: float = 120.0
+
     # FS-002 5.6. The worker's principal: a staff row at HQ holding the system
     # role, seeded by migration 005 under this stable id. The worker sets it as
     # its claim and re-validates the row on every job. Nothing looks it up by name.

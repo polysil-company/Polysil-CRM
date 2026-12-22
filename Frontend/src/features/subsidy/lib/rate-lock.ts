@@ -37,19 +37,20 @@ export function priceSourceOfQuotation(quotation: Quotation): PriceSource {
   };
 }
 
-/** One unit of an item, priced on the subsidised list, to read its rate and unit. */
-export function priceRequestOf(source: PriceSource, productId: string): QuoteLinesRequest {
+/** One unit of each item, priced on the subsidised list, to read their rates and units. */
+export function priceRequestOf(
+  source: PriceSource,
+  ...productIds: readonly string[]
+): QuoteLinesRequest {
   return {
     place_of_supply_territory_id: source.placeOfSupplyTerritoryId,
-    lines: [
-      {
-        product_id: productId,
-        qty: "1",
-        discount_pct: "0",
-        discount2_pct: "0",
-        discount3_pct: "0",
-      },
-    ],
+    lines: productIds.map((productId) => ({
+      product_id: productId,
+      qty: "1",
+      discount_pct: "0",
+      discount2_pct: "0",
+      discount3_pct: "0",
+    })),
     sales_type: "subsidised",
     ...(source.asOf === null ? {} : { as_of: source.asOf }),
     ...(source.partnerId === null ? {} : { partner_id: source.partnerId }),

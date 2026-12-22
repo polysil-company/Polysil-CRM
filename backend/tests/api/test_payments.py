@@ -256,3 +256,40 @@ async def test_a_dealer_reads_its_receipts_without_remarks(client: httpx.AsyncCl
         assert led.status_code == 200, "a dealer reads its own ledger"
     finally:
         await complaints_t._forget(sessions, mobile)
+
+
+async def test_the_list_costs_the_same_however_many_receipts(client: httpx.AsyncClient, shop: Shop) -> None:
+    """ISS-256: the list read each receipt's allocations and balances on its own, 60
+    statements for 13 receipts. Every receipt still shows its order's balance."""
+    from sqlalchemy import event
+
+    from api.db.session import engine
+
+    order = await _approved(client, shop)
+    accounts = await endpoints._as(client, shop, "account_manager")
+    owed = Decimal(order["totals"]["total"])
+    seen: list[str] = []
+
+    def count(_c: Any, _cur: Any, sql: str, *_: Any) -> None:
+        seen.append(sql)
+
+    async def listed() -> tuple[int, list[dict[str, Any]]]:
+        seen.clear()
+        event.listen(engine.sync_engine, "before_cursor_execute", count)
+        try:
+            r = await client.get(f"{V1}/payments", params={"sales_order_id": order["id"]}, headers=accounts)
+        finally:
+            event.remove(engine.sync_engine, "before_cursor_execute", count)
+        assert r.status_code == 200, r.text
+        return len(seen), r.json()["data"]
+
+    for amount in ("10.00", "20.00", "30.00"):
+        body = {"amount": amount, "allocations": [{"sales_order_id": order["id"], "amount": amount}]}
+        assert (await _pay(client, accounts, body)).status_code == 201
+        if amount == "10.00":
+            one, rows = await listed()
+            assert len(rows) == 1
+    three, rows = await listed()
+    assert three == one, seen
+    assert [r["allocations"][0]["amount"] for r in rows] == ["30.00", "20.00", "10.00"]
+    assert {r["allocations"][0]["order_balance"] for r in rows} == {f"{owed - 60:.2f}"}

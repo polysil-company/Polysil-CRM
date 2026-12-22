@@ -336,6 +336,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SUBS-020 | BOQ templates: head office's product lists per system (`/subsidy/boq-templates*`: list, get, create, `PUT`, retire, restore) | shared | in-progress |
 | SUBS-021 | Start from template: fill a BOQ template into the calculator (`POST /subsidy/boq-templates/{id}/fill`) | shared | in-progress |
 | SUBS-022 | My commissions: a dealer's own commissions, for its login (`GET /dealer-commissions/mine`, FS-110) | shared | in-progress |
+| SUBS-023 | Create a quotation from a subsidy application: items, design and category filled in (`GET /subsidy-applications/{id}/calculation-request`, BE-053) | shared | in-progress |
 | DISP-001 | Dispatch work queue — orders to ship, and the dispatch log (`GET /orders?status=approved,partially_dispatched`, `GET /dispatches`) | shared | in-progress |
 | DISP-002 | Record a dispatch on an order, void it, close the rest short (`POST /orders/{orderId}/dispatches`, `POST /dispatches/{dispatchId}/void`, `POST /orders/{orderId}/close-short`) | shared | in-progress |
 | DISP-003 | Stock on orders: Order to, availability per line, the order's warehouse and the dispatch's (`GET /stock/availability`, `warehouse_id`) | shared | in-progress |

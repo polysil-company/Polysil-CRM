@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import json
 import uuid
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
@@ -317,6 +318,48 @@ async def test_forwarding_a_lead_wins_it_and_stores_the_category_figures(
     assert [a["id"] for a in page["data"]] == [app["id"]]
     entries = (await client.get(f"{APPS}/{app['id']}/stages", headers=fo)).json()["data"]
     assert [e["stage"]["code"] for e in entries] == ["application_in_process"]
+
+
+async def test_the_design_is_read_back_as_it_was_stored(
+        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest],
+        sessions: Sessions) -> None:
+    """BE-053: a quotation is filled in from this, so it is the stored request itself."""
+    fo = await _as(client, office, "field_officer")
+    lead = await _lead(client, office, fo)
+    sent = _calc(office)
+    r = await client.post(APPS, headers={**fo, **_key()}, json={
+        "lead_id": lead["id"], "category_code": "small_farmer", "calculation": sent})
+    assert r.status_code == 201, r.text
+    app = r.json()["data"]
+    path = f"{APPS}/{app['id']}/calculation-request"
+    runs = len(fake_engine)
+
+    r = await client.get(path, headers=fo)
+    assert r.status_code == 200, r.text
+    got = r.json()["data"]
+    assert set(got) == {"application_no", "lead_id", "category_code", "calculation"}
+    assert (got["application_no"], got["lead_id"], got["category_code"]) == (
+        app["application_no"], lead["id"], "small_farmer")
+    async with sessions() as s:
+        stored = (await s.execute(text(
+            "SELECT calculation_request::text FROM subsidy_application WHERE id = CAST(:a AS uuid)"),
+            {"a": app["id"]})).scalar_one()
+    design = got["calculation"]
+    assert design == json.loads(stored)
+    # the request named no scheme; the stored one always does
+    assert "scheme" not in sent and design["scheme"] == "GGRC" and design["system_type"] == "drip"
+    line = design["crops"][0]["lines"][0]
+    assert (line["qty"], line["rate"], line["product_id"].lower()) == ("100", "12.50", office.lateral.lower())
+    assert [x["product_id"] for x in design["head_lines"]] == [office.filter]
+    assert len(fake_engine) == runs, "reading the design ran the calculator"
+
+    # a cancelled application answers the same
+    r = await client.post(f"{APPS}/{app['id']}/cancel", headers={**fo, **_key()}, json={"reason": "Wrong crop"})
+    assert r.status_code == 200, r.text
+    r = await client.get(path, headers=fo)
+    assert r.status_code == 200 and r.json()["data"] == got, r.text
+    r = await client.get(f"{APPS}/{uuid.uuid4()}/calculation-request", headers=fo)
+    assert r.status_code == 404, r.text
 
 
 async def test_a_lead_forwards_once_until_its_application_is_cancelled(
@@ -666,6 +709,7 @@ async def test_scope_follows_the_role(
     stranger = await _as(client, office, "stranger")
     # the negative first: territory scope with no territory sees nothing
     assert (await client.get(path, headers=stranger)).status_code == 404
+    assert (await client.get(f"{path}/calculation-request", headers=stranger)).status_code == 404
     assert app["id"] not in [a["id"] for a in (await client.get(APPS, headers=stranger)).json()["data"]]
     r = await _record(client, stranger, app["id"], "technical_in_process")
     assert r.status_code == 404, r.text
@@ -752,6 +796,7 @@ async def test_a_dealer_is_refused_on_every_subsidy_route(
     try:
         for method, path in (("GET", APPS), ("GET", f"{APPS}/{app['id']}"),
                              ("GET", f"{APPS}/{app['id']}/stages"), ("GET", f"{APPS}/{app['id']}/pims.xlsx"),
+                             ("GET", f"{APPS}/{app['id']}/calculation-request"),
                              ("GET", f"{APPS}/{app['id']}/documents"), ("GET", f"{V1}/subsidy-stages"),
                              ("GET", f"{V1}/subsidy-document-types")):
             r = await client.request(method, path, headers=dealer)

@@ -4,14 +4,17 @@ import {
   Cancel01Icon,
   Download04Icon,
   Flag03Icon,
+  Invoice03Icon,
   RotateLeft01Icon,
 } from "@hugeicons/core-free-icons";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Dialog,
   DialogBody,
@@ -34,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useCan } from "@/features/session/hooks/use-session";
 import { downloadPims } from "@/features/subsidy/api/subsidy-applications.api";
 import {
   useCancelApplication,
@@ -65,6 +69,7 @@ import { isApiError, readFieldErrors } from "@/lib/api/errors";
 import { saveFile } from "@/lib/api/save-file";
 import { todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
+import { cn } from "@/lib/utils";
 
 const log = createLogger({
   file: "features/subsidy/components/application-actions.tsx",
@@ -107,7 +112,8 @@ function RefusalNote({ refusal }: { refusal: Refusal }): React.JSX.Element | nul
 /**
  * SUBS-006, SUBS-008, SUBS-015 · What can be done to an application: record a stage and cancel
  * (for whoever may change applications, while it is open), reopen a closed one (for those who
- * approve subsidy files), and download the PIMS sheet (anyone who can see it).
+ * approve subsidy files), and download the PIMS sheet (anyone who can see it). SUBS-023 · Whoever
+ * may make quotations starts one with the application's items, unless it is cancelled.
  */
 export function ApplicationActions({
   application,
@@ -120,6 +126,7 @@ export function ApplicationActions({
   canApprove: boolean;
 }): React.JSX.Element {
   const [dialog, setDialog] = useState<"stage" | "cancel" | "reopen" | null>(null);
+  const canQuote = useCan("quotations", "create");
   const open = application.status === "open";
   // The PIMS sheet is GGRC's portal format; other schemes have none yet (backend GAP-363).
   const hasPims = application.scheme === PIMS_SCHEME;
@@ -159,6 +166,15 @@ export function ApplicationActions({
           <Icon icon={Download04Icon} />
           PIMS sheet
         </Button>
+      ) : null}
+      {canQuote && application.status !== "cancelled" ? (
+        <Link
+          href={`/quotations/new?lead=${encodeURIComponent(application.lead.id)}&application=${encodeURIComponent(application.id)}`}
+          className={cn(buttonVariants({ variant: "outline" }))}
+        >
+          <Icon icon={Invoice03Icon} />
+          Create quotation
+        </Link>
       ) : null}
       {canApprove && application.status === "full_fp_received" ? (
         <Button

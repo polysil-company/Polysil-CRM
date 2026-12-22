@@ -104,6 +104,14 @@ def _statements() -> dict[str, str]:
         name = "channel_partner_user_counts"
         assert out[name].count(m107.OLD_GUARD["partners"]) == 1, "107's anchor moved"
         out[name] = out[name].replace(m107.OLD_GUARD["partners"], m107.NEW_GUARD["partners"])
+    # 111 counts the open leads per owner, then checks each owner once (ISS-256). It
+    # anchors on pg_get_functiondef's text, so the swap here is whitespace aside
+    m111 = _load("111_slow_lookups")
+    if m111 is not None:
+        old, new = next((o, n) for sig, o, n in m111.SWAPS if sig == m111.OPEN_LEADS)
+        body = _norm(out["user_open_leads_bulk"])
+        assert body.count(_norm(old)) == 1, "111's anchor moved"
+        out["user_open_leads_bulk"] = body.replace(_norm(old), _norm(new))
     return out
 
 

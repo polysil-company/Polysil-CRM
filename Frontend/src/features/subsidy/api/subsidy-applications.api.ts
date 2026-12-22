@@ -4,6 +4,7 @@ import { createLogger } from "@/lib/logger";
 
 import {
   APPLICATION_PAGE_SIZE,
+  applicationDesignSchema,
   applicationPageSchema,
   applicationResponseSchema,
   checklistSchema,
@@ -15,6 +16,7 @@ import {
   storedCalculationSchema,
   uploadedDocumentSchema,
   type Application,
+  type ApplicationDesign,
   type ApplicationListParams,
   type ApplicationPage,
   type CancelApplicationRequest,
@@ -141,6 +143,21 @@ export function getStoredCalculation(
     fn: "getStoredCalculation",
     path: applicationPath(applicationId, "/calculation"),
     schema: storedCalculationSchema,
+    signal,
+  });
+}
+
+/** SUBS-023 · GET /subsidy-applications/{id}/calculation-request — the design it was made from. */
+export function getApplicationDesign(
+  applicationId: string,
+  signal?: AbortSignal,
+): Promise<ApplicationDesign> {
+  return apiRequest({
+    dataId: "SUBS-023",
+    logger: log,
+    fn: "getApplicationDesign",
+    path: applicationPath(applicationId, "/calculation-request"),
+    schema: applicationDesignSchema,
     signal,
   });
 }

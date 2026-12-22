@@ -25,6 +25,7 @@ import type { EntitlementWire, SchemeWire } from "@/features/schemes/api/schemes
 import type { SettingWire } from "@/features/settings/api/settings.schemas";
 import type { MovementWire, WarehouseWire } from "@/features/stock/api/stock.schemas";
 import type {
+  ApplicationDesignWire,
   ApplicationDocumentWire,
   ApplicationWire,
   StageEntryWire,
@@ -226,6 +227,8 @@ export interface MockDb {
   subsidyEntries: Map<string, StageEntryWire[]>;
   /** Each application's calculation as stored at create (SUBS-006). */
   subsidyCalculations: Map<string, CalculateResponseWire["data"]>;
+  /** SUBS-023 · The request each application's calculation was made from. */
+  subsidyDesigns: Map<string, ApplicationDesignWire["data"]["calculation"]>;
   /** Each application's files, by checklist code (SUBS-007). */
   subsidyDocuments: Map<string, Map<string, ApplicationDocumentWire[]>>;
   /** Uploaded application files, by document id, served back as object URLs. */
@@ -394,6 +397,7 @@ function createMockDb(): MockDb {
     website: null,
     subsidyEntries: new Map(),
     subsidyCalculations: new Map(),
+    subsidyDesigns: new Map(),
     subsidyDocuments: new Map(),
     subsidyFiles: new Map(),
     subsidyWrites: new Map(),
