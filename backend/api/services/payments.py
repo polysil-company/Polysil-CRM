@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -101,14 +102,21 @@ async def position(db: AsyncSession, order_id: str) -> sch.OrderPayments | None:
 
 
 async def statuses(db: AsyncSession, order_ids: list[str]) -> dict[str, str | None]:
-    """The inbox's `payment_status`, one call per order; the inbox pages are short."""
-    out: dict[str, str | None] = {}
-    today = today_ist()
-    for oid in order_ids:
-        row = (await db.execute(text("SELECT * FROM order_payment_position(CAST(:o AS uuid), :d)"),
-                                {"o": oid, "d": today})).one_or_none()
-        out[oid] = None if row is None else domain.status(Decimal(row.payable), Decimal(row.received))
-    return out
+    """The inbox's `payment_status`. Null where the definer does not answer."""
+    found = await _figures(db, order_ids)
+    return {oid: domain.status(*found[oid]) if oid in found else None for oid in order_ids}
+
+
+async def _figures(db: AsyncSession, order_ids: list[str]) -> dict[str, tuple[Decimal, Decimal]]:
+    """Payable and received per order, in one statement (ISS-256). An order the
+    definer does not answer for is missing."""
+    if not order_ids:
+        return {}
+    rows = (await db.execute(text(
+        "SELECT o.id::text AS id, f.payable, f.received FROM unnest(CAST(:o AS uuid[])) AS o(id) "
+        "CROSS JOIN LATERAL order_payment_position(o.id, :d) AS f"),
+        {"o": sorted(set(order_ids)), "d": today_ist()})).all()
+    return {r.id: (Decimal(r.payable), Decimal(r.received)) for r in rows}
 
 
 # ── receipts ────────────────────────────────────────────────────────────────
@@ -128,21 +136,31 @@ async def _payment(db: AsyncSession, caller: Caller, payment_id: str) -> sch.Pay
     r = (await db.execute(text(_P_SELECT + " WHERE p.id = CAST(:p AS uuid)"), {"p": payment_id})).one_or_none()
     if r is None:
         raise NotFoundError("No such payment.")
-    return await _payment_out(db, caller, r)
+    return (await _payments_out(db, caller, [r]))[0]
 
 
-async def _payment_out(db: AsyncSession, caller: Caller, r: Any) -> sch.Payment:
-    portal = _portal(caller)
+async def _payments_out(db: AsyncSession, caller: Caller, rows: Sequence[Any]) -> list[sch.Payment]:
+    """Two statements whatever the number of receipts: their allocations, then what
+    those orders still owe."""
+    if not rows:
+        return []
     allocs = (await db.execute(text(
-        "SELECT a.sales_order_id, a.amount, o.order_no::text AS order_no FROM payment_allocation a "
+        "SELECT a.payment_id, a.sales_order_id, a.amount, o.order_no::text AS order_no FROM payment_allocation a "
         "LEFT JOIN sales_order o ON o.id = a.sales_order_id "
-        "WHERE a.payment_id = CAST(:p AS uuid) AND NOT a.voided ORDER BY a.created_at, a.id"),
-        {"p": str(r.id)})).all()
-    out = []
+        "WHERE a.payment_id = ANY(CAST(:p AS uuid[])) AND NOT a.voided ORDER BY a.created_at, a.id"),
+        {"p": [str(r.id) for r in rows]})).all()
+    figures = await _figures(db, [str(a.sales_order_id) for a in allocs if a.order_no is not None])
+    by_payment: dict[Any, list[sch.AllocationOut]] = {}
     for a in allocs:
-        pos = None if a.order_no is None else await position(db, str(a.sales_order_id))
-        out.append(sch.AllocationOut(sales_order=sch.OrderNo(id=str(a.sales_order_id), order_no=a.order_no),
-                                     amount=_money(a.amount), order_balance=None if pos is None else pos.balance))
+        oid = str(a.sales_order_id)
+        by_payment.setdefault(a.payment_id, []).append(sch.AllocationOut(
+            sales_order=sch.OrderNo(id=oid, order_no=a.order_no), amount=_money(a.amount),
+            order_balance=_money(domain.balance(*figures[oid])) if oid in figures else None))
+    return [_payment_out(caller, r, by_payment.get(r.id, [])) for r in rows]
+
+
+def _payment_out(caller: Caller, r: Any, out: list[sch.AllocationOut]) -> sch.Payment:
+    portal = _portal(caller)
     voided = None
     if r.voided_at is not None:
         voided = sch.Voided(at=r.voided_at.isoformat(),
@@ -219,7 +237,7 @@ async def list_payments(db: AsyncSession, caller: Caller, *, partner_id: str | N
         _P_SELECT + " WHERE " + " AND ".join(where) + " ORDER BY p.created_at DESC, p.id DESC LIMIT :lim"), params)).all()
     page = rows[:limit]
     next_cursor = _encode_cursor(page[-1].created_at, str(page[-1].id)) if len(rows) > limit else None
-    return sch.PaymentPage(data=[await _payment_out(db, caller, r) for r in page],
+    return sch.PaymentPage(data=await _payments_out(db, caller, page),
                            meta=PageMeta(limit=limit, next_cursor=next_cursor))
 
 

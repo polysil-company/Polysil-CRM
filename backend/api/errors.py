@@ -236,12 +236,19 @@ async def validation_error_handler(_: Request, exc: Exception) -> JSONResponse:
 async def db_error_handler(request: Request, exc: Exception) -> JSONResponse:
     """A database refusal some service did not map. FS-110: the only-the-dealer's-
     employees trigger raises DLEMP from any insert or re-point of a dealer document,
-    whatever path reached it, so it is mapped here once. Anything else is a 500."""
+    whatever path reached it, so it is mapped here once. ISS-258: a read stopped by
+    `statement_timeout` (57014) is a 503 the caller may retry. Anything else is a 500."""
     orig = getattr(exc, "orig", None)
     code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
     if code == "DLEMP":
         return await api_error_handler(request, ForbiddenError(
             "Only the dealer's named employees can do this.", code="not_dealer_employee"))
+    if code == "57014":
+        import structlog
+
+        structlog.get_logger().error("query timed out", path=redact_path(request.url.path))
+        return await api_error_handler(request, ServiceUnavailableError(
+            "This took too long. Try again, or ask for a shorter period.", code="query_timeout"))
     return await internal_error_handler(request, exc)
 
 
