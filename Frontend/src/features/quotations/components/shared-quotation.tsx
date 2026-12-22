@@ -29,8 +29,9 @@ export interface SharedQuotationProps {
 
 /**
  * QUOT-012 · What a customer sees when they open the link they were sent: the number, who it
- * is from, the total, how long it is valid, and a button to the PDF. Nothing personal is on
- * the page — a forwarded link shows a number and a total, no more.
+ * is from, the total, a subsidised one's subsidy and the farmer's share (QUOT-014), how long it
+ * is valid, and a button to the PDF. Nothing personal is on the page: a forwarded link shows a
+ * number and amounts, no more.
  *
  * The PDF opens only from the button, never on load: messengers fetch a link to draw its
  * preview, and that must not count as the customer opening it. Expired and replaced
@@ -96,6 +97,24 @@ function SharedQuotationView({ quotation }: { quotation: PublicQuotation }): Rea
           {formatInr(quotation.totals.total, { paise: true })}
         </p>
       </div>
+
+      {quotation.subsidy === null ? null : (
+        <dl
+          aria-label="Subsidy"
+          className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border border-border p-4 text-sm"
+        >
+          <Fact label={`Subsidy (${quotation.subsidy.scheme})`}>
+            <span className="tabular-nums">
+              {formatInr(quotation.subsidy.subsidy, { paise: true })}
+            </span>
+          </Fact>
+          <Fact label="The farmer pays">
+            <span className="tabular-nums">
+              {formatInr(quotation.subsidy.farmerShare, { paise: true })}
+            </span>
+          </Fact>
+        </dl>
+      )}
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         <Fact label="Items">{formatNumber(quotation.lineCount)}</Fact>

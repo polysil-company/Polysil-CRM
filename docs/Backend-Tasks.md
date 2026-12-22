@@ -160,6 +160,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
 - [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
+- [ ] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high · **can start now**
 
 ---
 
@@ -1215,3 +1216,22 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** #280 (merged into `integration` 8 Dec 2026)
 - **Backend notes:** shipped as FS-096. Complaints and feedback need at least one character; three of each a day per farmer, then `429 too_many`; a fourth request that day answers `200` with the latest one and `created: false`; refusals `profile_required`, `no_territory`, `no_checker`, `order_not_yours`. A website complaint has no owner, so the checker names one on **return** too. Feedback is a `general` rating with `customer` (name, mobile). **Frontend (8 Dec, this PR):** every refusal in words, the repeat request says it already has one, the complaint check's owner picker shows on return for an ownerless complaint (CMPL-004), and Ratings lists website feedback under **Website** with the farmer's name and mobile (RATE-002).
 - **Frontend then:** check the three forms on staging.
+
+### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
+
+- **Status:** ⬜ Open · **can start now**
+- **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
+- **What happens today:**
+  - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
+  - On 22 Dec production answered `/api/v1/reports/dispatches` and `/api/v1/subsidy/boq-templates` with a 401 (an unknown path answers 404), so its API seems to run #294 already. #294 refuses a GGRC line the price list doesn't price (`product_not_priced`), and BE-045 says production's GGRC list waits on the client. Nobody has checked yet whether this is what the client met.
+- **What is asked:**
+  1. Release the code that holds this change, then rebuild production's menu with `frontend-prod`. `RELEASED_NAV` now has every screen.
+  2. If `seed-prod` hasn't run on production since #280, run it: it grants the `website` module. It also puts the built-in roles' permissions back to the matrix, so check first that nobody changed them by hand.
+  3. Say whether production has a **subsidised price list in force with the GGRC items**. If not, load it once the client confirms the rates.
+  4. Say which schemes production has loaded. `load-states` covers AP, CG, RJ and UP, and `seed-prod` covers GGRC. A lead in a state with no scheme is refused (`no_scheme_for_state`).
+  5. Look up the client's failing quotation in the log: the `422` code on `PUT /quotations/{id}/subsidy`, and the lead's `inquiry_type`.
+  6. Say whether `consumer_portal` is on in production. While it is off, farmers can't sign in to the website.
+- **Why:** the client can't change their own website, and a subsidised quotation can't be sent without its subsidy.
+- **Done when:** on `crm.polysilirrigation.com` an administrator opens Admin → Public website and saves a change, a GGRC quotation saves its subsidy and prints it, and 3 to 6 are answered here.
+- **Done in:** —
+- **Backend notes:** —

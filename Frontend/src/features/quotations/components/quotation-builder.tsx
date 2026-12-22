@@ -636,7 +636,9 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
                             ? `${TAX_TREATMENT_LABELS[taxTreatment]}. The tax is fixed when the draft is saved.`
                             : dealerBuys
                               ? "A dealer's own purchase is commercial or industrial."
-                              : "Marketing and sample quotations wait on the client's rules."}
+                              : source.mode === "create" && source.lead.type !== "subsidised"
+                                ? "For a subsidy, first edit the lead and set its inquiry type to Subsidised."
+                                : "Marketing and sample quotations wait on the client's rules."}
                       </FieldDescription>
                       <FieldError>{errors.salesType?.message}</FieldError>
                     </Field>

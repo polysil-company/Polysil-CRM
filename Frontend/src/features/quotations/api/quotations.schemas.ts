@@ -986,6 +986,11 @@ export const publicQuotationResponseSchema = z
        * the view and redirects. Used as given, never built (`asApiPath`).
        */
       pdf_url: z.string().startsWith("/"),
+      /**
+       * QUOT-014 · A subsidised quotation's subsidy (FS-057 rule 7). The backend also sends the
+       * farmer's category, left out here: it can name a caste, and a link gets forwarded.
+       */
+      subsidy: z.object({ scheme: displayText, subsidy: decimal, farmer_share: decimal }).nullish(),
     }),
   })
   .transform(({ data }) => ({
@@ -1002,6 +1007,13 @@ export const publicQuotationResponseSchema = z
     lineCount: data.line_count,
     pdfReady: data.pdf_ready,
     pdfPath: data.pdf_url,
+    subsidy: data.subsidy
+      ? {
+          scheme: data.subsidy.scheme,
+          subsidy: data.subsidy.subsidy,
+          farmerShare: data.subsidy.farmer_share,
+        }
+      : null,
   }));
 
 export type PublicQuotation = z.output<typeof publicQuotationResponseSchema>;
