@@ -46,7 +46,9 @@ import {
   type CalculatorDraft,
   type DraftProblems,
 } from "@/features/subsidy/lib/calculator-draft";
+import type { PriceSource } from "@/features/subsidy/lib/rate-lock";
 import { SYSTEM_LABELS } from "@/features/subsidy/lib/subsidy-labels";
+import { formatFullDate } from "@/lib/format";
 
 import {
   CropBlockCard,
@@ -61,7 +63,7 @@ type Drafts = Readonly<Record<SystemType, CalculatorDraft>>;
 
 /** The paths an input on screen shows; anything else is listed above the figures. */
 const PLACED_PATH =
-  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(description|uom|rate|qty))|head_lines\[\d+\]\.(description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|guided_cost|fittings_amount)$/;
+  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(product_id|description|uom|rate|qty))|head_lines\[\d+\]\.(product_id|description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|guided_cost|fittings_amount)$/;
 
 const UNPLACED_NAMES: Readonly<Record<string, string>> = {
   crops: "Crop blocks",
@@ -247,6 +249,13 @@ export interface SystemCalculatorProps {
   scheme?: string | null;
   /** SUBS-021 · Where the farmer is, to offer "Start from template"; absent hides it. */
   template?: TemplateSource | undefined;
+  /**
+   * FS-110 · Present when the calculation will be saved under a GGRC scheme: every line is a
+   * price-list item at this source's rate and unit.
+   */
+  priceSource?: PriceSource | undefined;
+  /** The save's refusals by field path, shown on the inputs as the preview's are. */
+  savedProblems?: DraftProblems | undefined;
 }
 
 /** SUBS-002 · One system's inputs beside its figures. */
@@ -261,10 +270,13 @@ export function SystemCalculator({
   after,
   scheme = null,
   template,
+  priceSource,
+  savedProblems,
 }: SystemCalculatorProps): React.JSX.Element {
-  const calculation = useSubsidyCalculation(draft, system, scheme);
+  const calculation = useSubsidyCalculation(draft, system, scheme, priceSource !== undefined);
   const categories = useQuery(subsidyCategoriesQueryOptions(system.systemType, scheme));
-  const { problems, plan } = calculation;
+  const { plan } = calculation;
+  const problems = { ...savedProblems, ...calculation.problems };
   const blocks = draft.crops.slice(0, system.cropCountMax);
   const label = SYSTEM_LABELS[system.systemType];
 
@@ -315,8 +327,22 @@ export function SystemCalculator({
         )}
         {/* SUBS-002 · The head unit (A) comes before the field unit (B), as the figures list
             them (the client's ask, 3 Dec). */}
+        {priceSource === undefined ? null : (
+          <Notice tone="info">
+            <p>
+              Under GGRC every item comes from the price list, at its rate and unit
+              {priceSource.asOf === null ? " today" : ` on ${formatFullDate(priceSource.asOf)}`}.
+              Pick each item, then type its quantity.
+            </p>
+          </Notice>
+        )}
         {system.hasHeadUnit ? (
-          <HeadUnitCard draft={draft} problems={problems} onChange={onDraftChange} />
+          <HeadUnitCard
+            draft={draft}
+            problems={problems}
+            onChange={onDraftChange}
+            priceSource={priceSource}
+          />
         ) : null}
         {blocks.map((crop, index) => (
           <CropBlockCard
@@ -326,6 +352,7 @@ export function SystemCalculator({
             system={system}
             catalogue={catalogue}
             problems={problems}
+            priceSource={priceSource}
             onChange={(next) => {
               onDraftChange({
                 ...draft,

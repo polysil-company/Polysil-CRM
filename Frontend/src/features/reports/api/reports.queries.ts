@@ -1,6 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 
-import { getLead360, getReport } from "./reports.api";
+import { getLead360, getReport, reportDataId } from "./reports.api";
 import type { ReportName, ReportParams } from "./reports.schemas";
 
 export const reportKeys = {
@@ -14,7 +14,7 @@ export function reportQueryOptions<N extends ReportName>(name: N, params: Report
   return queryOptions({
     queryKey: reportKeys.report(name, params),
     queryFn: ({ signal }) => getReport(name, params, signal),
-    meta: { dataId: "RPT-002" },
+    meta: { dataId: reportDataId(name) },
   });
 }
 

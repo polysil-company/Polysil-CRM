@@ -81,7 +81,8 @@ SALE_TYPES = ("commercial", "industrial", "export", "subsidised")
 # the statuses an order is paid in (031 _PAYABLE)
 PAYABLE = ("submitted", "approved", "partially_dispatched", "dispatched", "closed_short")
 STAFF_ONLY = frozenset({"salesperson-performance", "follow-ups", "territory-performance",
-                        "campaign-performance", "sales-forecast", "insights", "visits-km"})
+                        "campaign-performance", "sales-forecast", "insights", "visits-km",
+                        "dispatches"})
 
 
 def _has(caller: Caller, module: str) -> bool:
@@ -668,6 +669,163 @@ async def complaints(db: AsyncSession, caller: Caller, f: Filters, group_by: str
     return {"group_by": group_by, "rows": out, "truncated": False, "row_count": len(out), "filters": f.out(),
             "totals": {"count": sum(r["count"] for r in out), "resolved": sum(r["resolved"] for r in out),
                        "refunds": {"count": refunds.n, "amount": _money(refunds.v)}}}
+
+
+# ── the dispatch report (FS-110 Part E, 60.21, 60.22) ───────────────────────
+
+DSP = sa.table("dispatch", sa.column("id", _UUID), sa.column("sales_order_id", _UUID),
+               sa.column("dispatch_no"), sa.column("dispatched_at", _TS), sa.column("voided_at", _TS))
+DSL = sa.table("dispatch_line", sa.column("dispatch_id", _UUID), sa.column("order_line_id", _UUID),
+               sa.column("qty", sa.Numeric))
+OLN = sa.table("order_line", sa.column("id", _UUID), sa.column("sales_order_id", _UUID),
+               sa.column("product_id", _UUID), sa.column("description"), sa.column("uom"),
+               sa.column("qty", sa.Numeric), sa.column("taxable", sa.Numeric))
+DISPATCH_GROUPS = ("product", "category", "dealer", "district", "office", "state", "month", "order_type")
+DISPATCH_LINE_CAP = 1000
+
+
+def _ancestor(level: str) -> Any:
+    """The order territory's ancestor at a level, or null (an export order, EC-26).
+    `level` is one of two literals from the grouping table, never caller input."""
+    assert level in ("district", "state")
+    return sa.literal_column(
+        f"(SELECT tc.ancestor_id FROM territory_closure tc JOIN territory t "
+        f"ON t.id = tc.ancestor_id WHERE tc.descendant_id = sales_order.territory_id "
+        f"AND t.level = '{level}' LIMIT 1)")
+
+
+async def dispatches(db: AsyncSession, caller: Caller, f: Filters, group_by: str | None, *,
+                     product_id: str | None = None, category_id: str | None = None,
+                     partner_id: str | None = None, org_unit_id: str | None = None,
+                     order_type: str | None = None) -> dict[str, Any]:
+    """Live dispatch lines in the window, by dispatch date in IST, in the caller's
+    order scope. Value = the line's taxable amount times the share dispatched, half-up
+    to the paisa per line (EC-25); order charges are left out. Voided dispatches are
+    left out."""
+    _need(caller, "dispatches", "dispatch", "sales_orders")
+    if group_by is not None and group_by not in DISPATCH_GROUPS:
+        raise ValidationFailed(fields={"group_by": ", ".join(DISPATCH_GROUPS)})
+    value = sa.func.round(OLN.c.taxable * DSL.c.qty / sa.func.nullif(OLN.c.qty, 0), 2)
+    ist = sa.func.timezone("Asia/Kolkata", DSP.c.dispatched_at)
+    base = (DSL.join(DSP, DSP.c.id == DSL.c.dispatch_id)
+            .join(ORD, ORD.c.id == DSP.c.sales_order_id)
+            .join(OLN, OLN.c.id == DSL.c.order_line_id))
+    where = [scope_predicate(SPECS["sales_orders"], caller, ORD), ORD.c.deleted_at.is_(None),
+             DSP.c.voided_at.is_(None), *f.window(DSP.c.dispatched_at), *f.area(ORD.c.territory_id)]
+    if product_id:
+        where.append(OLN.c.product_id == product_id)
+    if category_id:
+        where.append(sa.text("order_line.product_id IN (SELECT id FROM product "
+                             "WHERE product_category_id = CAST(:cat AS uuid))").bindparams(cat=category_id))
+    if partner_id:
+        where.append(ORD.c.partner_id == partner_id)
+    if org_unit_id:
+        where.append(ORD.c.owner_org_unit_id == org_unit_id)
+    if order_type:
+        types = [t.strip() for t in order_type.split(",") if t.strip()]
+        where.append(sa.cast(ORD.c.order_type, sa.Text).in_(types))
+
+    if group_by is None:
+        rows = (await db.execute(
+            sa.select(DSP.c.dispatch_no, ist.label("at"), ORD.c.partner_id, OLN.c.product_id,
+                      OLN.c.description, OLN.c.uom, DSL.c.qty, value.label("value"),
+                      sa.cast(ORD.c.order_type, sa.Text).label("order_type"))
+            .select_from(base).where(*where)
+            .order_by(DSP.c.dispatched_at, DSP.c.dispatch_no).limit(DISPATCH_LINE_CAP + 1))).all()
+        truncated = len(rows) > DISPATCH_LINE_CAP
+        rows = rows[:DISPATCH_LINE_CAP]
+        names = await _partner_names(db, sorted({str(r.partner_id) for r in rows if r.partner_id}))
+        out = [{"dispatch_no": r.dispatch_no, "dispatched_on": r.at.date().isoformat(),
+                "dealer": {"id": str(r.partner_id), "name": names.get(str(r.partner_id))}
+                if r.partner_id else None,
+                "product": {"id": str(r.product_id) if r.product_id else None, "name": r.description},
+                "uom": r.uom, "qty": _qty(r.qty), "value": _money(r.value), "order_type": r.order_type}
+               for r in rows]
+        if truncated:
+            # code review F-6: the totals cover every line in the window, not the first 1,000
+            whole = (await db.execute(
+                sa.select(OLN.c.uom, sa.func.sum(DSL.c.qty), sa.func.sum(value))
+                .select_from(base).where(*where).group_by(OLN.c.uom))).all()
+            totals = _dispatch_totals([(u, q, v) for u, q, v in whole])
+        else:
+            totals = _dispatch_totals([(r.uom, r.qty, r.value) for r in rows])
+        return {"group_by": None, "rows": out, "truncated": truncated, "row_count": len(out),
+                "filters": f.out(), "totals": totals}
+
+    key, label = {
+        "product": (OLN.c.product_id, sa.func.min(OLN.c.description)),
+        # literal_column, not text(): the key is labelled (a TextClause cannot be)
+        "category": (sa.literal_column(
+            "(SELECT product_category_id FROM product WHERE id = order_line.product_id)"), None),
+        "dealer": (ORD.c.partner_id, None),
+        "district": (_ancestor("district"), None),
+        "state": (_ancestor("state"), None),
+        "office": (ORD.c.owner_org_unit_id, None),
+        "month": (sa.func.to_char(ist, "YYYY-MM"), None),
+        "order_type": (sa.cast(ORD.c.order_type, sa.Text), None),
+    }[group_by]
+    cols = [key.label("k"), OLN.c.uom, sa.func.sum(DSL.c.qty).label("qty"),
+            sa.func.sum(value).label("value"), sa.func.count(sa.distinct(DSP.c.id)).label("n")]
+    if label is not None:
+        cols.append(label.label("label"))
+    rows = (await db.execute(sa.select(*cols).select_from(base).where(*where)
+                             .group_by(key, OLN.c.uom))).all()
+    labels = await _dispatch_labels(db, group_by, {str(r.k) for r in rows if r.k is not None})
+    grouped: dict[str | None, dict[str, Any]] = {}
+    for r in rows:
+        k = None if r.k is None else str(r.k)
+        g = grouped.setdefault(k, {"key": {"id": k, "label": (getattr(r, "label", None)
+                                                              or labels.get(k or "", k))
+                                           if k is not None else _NO_KEY[group_by]},
+                                   "qty_by_uom": {}, "value": Decimal(0), "dispatches": 0})
+        g["qty_by_uom"][r.uom] = _qty(r.qty)
+        g["value"] += Decimal(r.value or 0)
+        g["dispatches"] += r.n   # per unit: a dispatch with two units counts in each (EC-25)
+    out = []
+    for g in sorted(grouped.values(), key=lambda x: -x["value"]):
+        g["value"] = _money(g["value"])
+        if group_by == "product" and len(g["qty_by_uom"]) == 1:
+            (g["uom"], g["qty"]), = g["qty_by_uom"].items()
+        g["qty_units"] = _units(g["qty_by_uom"])   # one cell for the export
+        out.append(g)
+    totals = _dispatch_totals([(r.uom, r.qty, r.value) for r in rows])
+    return {"group_by": group_by, "rows": out, "truncated": False, "row_count": len(out),
+            "filters": f.out(), "totals": totals}
+
+
+_NO_KEY = {"product": "No product", "category": "No category", "dealer": "No dealer",
+           "district": "No district", "state": "No state", "office": "No office",
+           "month": "No date", "order_type": "No type"}
+
+
+def _qty(v: Any) -> str:
+    return format(Decimal(v or 0).normalize(), "f")
+
+
+def _dispatch_totals(rows: list[tuple[Any, Any, Any]]) -> dict[str, Any]:
+    by_uom: dict[str, Decimal] = {}
+    total = Decimal(0)
+    for uom, qty, value in rows:
+        by_uom[uom] = by_uom.get(uom, Decimal(0)) + Decimal(qty or 0)
+        total += Decimal(value or 0)
+    units = {u: _qty(q) for u, q in sorted(by_uom.items())}
+    return {"qty_by_uom": units, "qty_units": _units(units), "value": _money(total)}
+
+
+def _units(by_uom: dict[str, str]) -> str:
+    return ", ".join(f"{q} {u}" for u, q in by_uom.items())
+
+
+async def _dispatch_labels(db: AsyncSession, group_by: str, ids: set[str]) -> dict[str, str]:
+    if group_by in ("month", "order_type", "product"):
+        return {i: i for i in ids}
+    if group_by == "dealer":
+        return await _partner_names(db, sorted(ids))
+    table = {"category": "product_category", "district": "territory", "state": "territory",
+             "office": "org_unit"}[group_by]
+    rows = (await db.execute(text(f"SELECT id::text AS id, name::text AS name FROM {table} "
+                                  "WHERE id = ANY(CAST(:i AS uuid[]))"), {"i": sorted(ids)})).all()
+    return {r.id: r.name for r in rows}
 
 
 # ── the 360° lead view ──────────────────────────────────────────────────────

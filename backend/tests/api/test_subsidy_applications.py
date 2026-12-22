@@ -57,6 +57,9 @@ class Office:
     stranger: str           # email of a State Co-ordinator with no territory
     stranger_id: str
     item_code: str
+    # FS-110 Part A: GGRC lines are price-list items; the office's own, priced now
+    lateral: str = ""
+    filter: str = ""
 
 
 @pytest_asyncio.fixture
@@ -75,19 +78,42 @@ async def office(shop: Shop, sessions: Sessions) -> AsyncIterator[Office]:
     await s.execute(text("INSERT INTO user_territory (user_id, territory_id) VALUES (CAST(:u AS uuid), CAST(:t AS uuid))"),
                     {"u": ids["sc"], "t": shop.state})
     item_code = f"IT{tag}".upper()
-    await s.execute(text("UPDATE product SET item_code = :c WHERE id = CAST(:p AS uuid)"),
-                    {"c": item_code, "p": shop.product})
     # FS-039: an application takes the scheme of the lead's state. GGRC moves to the
     # shop's state for the test and back after, whether it was on Gujarat or nowhere
     ggrc_state, ggrc_by = (await s.execute(text(
         "SELECT state_territory_id, updated_by FROM subsidy_scheme WHERE code = 'GGRC'"))).one()
     await s.execute(text("UPDATE subsidy_scheme SET state_territory_id = CAST(:s AS uuid) WHERE code = 'GGRC'"),
                     {"s": shop.state})
+    # FS-110 Part A: a lateral (per metre) and a filter (each) on a farmer list in force now
+    made: dict[str, str] = {}
+    for key, name, uom, block in (("lateral", "16 mm lateral", "MTR", "field"),
+                                  ("filter", "Screen filter", "NOS.", "head")):
+        made[key] = str((await s.execute(text(
+            "INSERT INTO product (description, product_category_id, quotation_category, uom_id) "
+            "SELECT CAST(:d AS citext), (SELECT id FROM product_category ORDER BY sort_order LIMIT 1), "
+            "CAST(:b AS quotation_category), (SELECT id FROM uom WHERE code = :u) RETURNING id"),
+            {"d": f"{name} {tag}", "u": uom, "b": block})).scalar_one())
+    # the PIMS sheet reads the lateral's item code
+    await s.execute(text("UPDATE product SET item_code = :c WHERE id = CAST(:p AS uuid)"),
+                    {"c": item_code, "p": made["lateral"]})
+    sub_list = str((await s.execute(text(
+        "INSERT INTO price_list (name, state_territory_id, channel_tier, status, published_at, "
+        "effective_from) VALUES (:n, CAST(:s AS uuid), 'farmer', 'published', now(), DATE '2026-01-01') "
+        "RETURNING id"), {"n": f"subsidy list {tag}", "s": shop.state})).scalar_one())
+    # and on the shop's 2020 list, for quotations priced on the shop's date (AS_OF)
+    shop_list = str((await s.execute(text(
+        "SELECT id FROM price_list WHERE state_territory_id = CAST(:s AS uuid) "
+        "AND channel_tier = 'farmer' AND name LIKE 'order list %'"), {"s": shop.state})).scalar_one())
+    for lst in (sub_list, shop_list):
+        for key, rate in (("lateral", "12.50"), ("filter", "3500")):
+            await s.execute(text("INSERT INTO price_list_item (price_list_id, product_id, rate) "
+                                 "VALUES (CAST(:l AS uuid), CAST(:p AS uuid), CAST(:r AS numeric))"),
+                            {"l": lst, "p": made[key], "r": rate})
     await s.commit()
     await s.close()
     try:
         yield Office(shop, f"sa_sc_{tag}@polysil.in", ids["sc"], f"sa_stranger_{tag}@polysil.in",
-                     ids["stranger"], item_code)
+                     ids["stranger"], item_code, made["lateral"], made["filter"])
     finally:
         c = sessions()
         # updated_by too: a test that links GGRC through the API stamps its own admin
@@ -109,9 +135,14 @@ async def office(shop: Shop, sessions: Sessions) -> AsyncIterator[Office]:
             "DELETE FROM user_territory WHERE user_id = ANY(CAST(:people AS uuid[]))",
             "DELETE FROM app_user WHERE id = ANY(CAST(:people AS uuid[]))",
             "UPDATE product SET item_code = NULL WHERE id = CAST(:p AS uuid)",
+            "DELETE FROM price_list_item WHERE price_list_id IN (SELECT id FROM price_list WHERE name = :ln) "
+            "OR product_id = ANY(CAST(:made AS uuid[]))",
+            "DELETE FROM price_list WHERE name = :ln",
+            "DELETE FROM product WHERE id = ANY(CAST(:made AS uuid[]))",
         ):
             await c.execute(text(stmt), {"d": shop.district, "c": shop.code, "people": people,
-                                         "p": shop.product,
+                                         "p": shop.product, "ln": f"subsidy list {tag}",
+                                         "made": list(made.values()),
                                          "emails": [f"sa_sc_{tag}@polysil.in", f"sa_stranger_{tag}@polysil.in"]})
         await c.commit()
         await c.close()
@@ -177,10 +208,11 @@ def fake_engine(monkeypatch: pytest.MonkeyPatch) -> list[CalculateRequest]:
 def _calc(o: Office, system: str = "drip") -> dict[str, Any]:
     return {"system_type": system, "installation_rate_per_ha": "2000",
             "crops": [{"crop": "Cotton", "area": "1.5", "lateral_spacing": "1.2",
-                       "lines": [{"description": "16 mm lateral", "uom": "m", "rate": "12.50",
-                                  "qty": "100", "product_id": o.shop.product.upper()}]},
+                       "lines": [{"description": "16 mm lateral", "uom": "MTR", "rate": "12.50",
+                                  "qty": "100", "product_id": o.lateral.upper()}]},
                       {"crop": "Castor", "area": "0.75", "lateral_spacing": "1.2", "lines": []}],
-            "head_lines": [{"description": "Screen filter", "uom": "No", "rate": "3500", "qty": "1"}]}
+            "head_lines": [{"description": "Screen filter", "uom": "NOS.", "rate": "3500", "qty": "1",
+                            "product_id": o.filter}]}
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -682,9 +714,12 @@ async def test_a_role_without_the_module_is_refused(client: httpx.AsyncClient, o
 @needs_samples
 async def test_the_drip_sample_forwards_with_the_engines_own_figures(
         client: httpx.AsyncClient, office: Office) -> None:
-    from tests.api.test_subsidy_endpoints import _body
-
-    body = _body("drip")
+    """The application stores the engine's own figures. FS-110: a GGRC application
+    takes price-list items only, so the office's priced lines stand in for the
+    workbook sample, which reproduces through the calculator in test_subsidy_endpoints."""
+    body = _calc(office)
+    body["scheme"] = "GGRC"
+    body["crops"][0]["lines"][0]["product_id"] = office.lateral
     fo = await _as(client, office, "field_officer")
     calc = await client.post(f"{V1}/subsidy/calculate", headers=fo, json=body)
     assert calc.status_code == 200, calc.text
@@ -911,3 +946,44 @@ async def test_the_list_and_its_export_filter_by_lead(
     from openpyxl import load_workbook
     rows = list(load_workbook(io.BytesIO(r.content)).active.iter_rows(values_only=True))
     assert len(rows) == 2 and app["application_no"] in rows[1], "the export holds that lead's row only"
+
+
+# ── FS-110 Part A: GGRC lines come from the price list ──────────────────────
+
+async def test_a_ggrc_application_takes_only_price_list_items_at_their_rate_and_unit(
+        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest]) -> None:
+    """60.2, 60.3: no typed item, no typed rate, the item's own unit (EC-9). Refused
+    before the calculation runs."""
+    fo = await _as(client, office, "field_officer")
+    lead = await _lead(client, office, fo)
+
+    async def send(calc: dict[str, Any]) -> httpx.Response:
+        return await client.post(APPS, headers={**fo, **_key()}, json={
+            "lead_id": lead["id"], "category_code": "small_farmer", "calculation": calc,
+            "survey_no": "112/2"})
+
+    typed = _calc(office)
+    typed["head_lines"][0].pop("product_id")
+    r = await send(typed)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "product_required", r.text
+    assert "calculation.head_lines[0].product_id" in r.json()["error"]["fields"]
+
+    dear = _calc(office)
+    dear["crops"][0]["lines"][0]["rate"] = "15.00"
+    r = await send(dear)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "rate_locked", r.text
+    assert "12.50" in r.json()["error"]["fields"]["calculation.crops[0].lines[0].rate"]
+
+    roll = _calc(office)
+    roll["crops"][0]["lines"][0]["uom"] = "NOS."
+    r = await send(roll)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "uom_mismatch", r.text
+
+    old = _calc(office)
+    old["as_of"] = "2025-06-01"   # before the list began
+    r = await send(old)
+    assert r.status_code == 422 and r.json()["error"]["code"] == "product_not_priced", r.text
+    assert not fake_engine, "refused before the calculation"
+
+    r = await send(_calc(office))
+    assert r.status_code == 201, r.text

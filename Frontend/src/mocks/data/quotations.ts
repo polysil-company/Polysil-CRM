@@ -408,6 +408,7 @@ export function toQuotationSummary(quotation: QuotationWire): QuotationSummaryWi
     status: quotation.status,
     sales_type: quotation.sales_type,
     lead: quotation.lead,
+    buyer: quotation.buyer ?? "farmer",
     party_name: quotation.party.name,
     party_mobile: quotation.party.mobile,
     partner: quotation.partner,
@@ -441,9 +442,25 @@ export function discountInfo(lines: readonly QuotationLineWire[]): QuotationWire
   };
 }
 
-export interface MockDraftInput {
+/**
+ * QUOT-019 · Who a draft is for: a lead, or a dealer buying stock with no lead (FS-109), whose
+ * owner is whoever made it.
+ */
+export interface MockDealerBuyer {
+  readonly partner: NonNullable<QuotationWire["partner"]>;
+  readonly territory: QuotationWire["territory"];
+  readonly owner: NonNullable<QuotationWire["owner"]>;
+  readonly ownerOrgUnit: QuotationWire["owner_org_unit"];
+}
+
+export type MockDraftInput = MockDraftBase &
+  (
+    | { readonly lead: LeadWire; readonly dealer?: undefined }
+    | { readonly lead: null; readonly dealer: MockDealerBuyer }
+  );
+
+interface MockDraftBase {
   readonly id: string;
-  readonly lead: LeadWire;
   readonly salesType: QuotationWire["sales_type"];
   readonly party: QuotationWire["party"];
   readonly terms: string | null;
@@ -497,8 +514,25 @@ export function withLines(
 
 /** QUOT-004 · A draft as the backend saves it: no number, no link, priced lines and totals. */
 export function mockDraft(input: MockDraftInput): QuotationWire {
-  const { lead } = input;
   const lines = [...input.lines];
+  const who =
+    input.lead === null
+      ? {
+          buyer: "partner" as const,
+          lead: null,
+          partner: input.dealer.partner,
+          owner: input.dealer.owner,
+          owner_org_unit: input.dealer.ownerOrgUnit,
+          territory: input.dealer.territory,
+        }
+      : {
+          buyer: "farmer" as const,
+          lead: { id: input.lead.id, inquiry_no: input.lead.inquiry_no, stage: input.lead.stage },
+          partner: input.lead.assigned_partner,
+          owner: input.lead.owner,
+          owner_org_unit: input.lead.owner_org_unit,
+          territory: input.lead.territory,
+        };
   const provisional = lines.some((line) => line.provisional_fields.length > 0);
   return {
     id: input.id,
@@ -507,14 +541,15 @@ export function mockDraft(input: MockDraftInput): QuotationWire {
     status: "draft",
     sales_type: input.salesType,
     source: "internal",
-    lead: { id: lead.id, inquiry_no: lead.inquiry_no, stage: lead.stage },
+    lead: who.lead,
+    buyer: who.buyer,
     party: input.party,
-    partner: lead.assigned_partner,
-    owner: lead.owner,
-    owner_org_unit: lead.owner_org_unit,
-    territory: lead.territory,
+    partner: who.partner,
+    owner: who.owner,
+    owner_org_unit: who.owner_org_unit,
+    territory: who.territory,
     seller_gstin: MOCK_SELLER,
-    place_of_supply: { territory: lead.territory, state: "GJ" },
+    place_of_supply: { territory: who.territory, state: "GJ" },
     intra_state: true,
     price_effective_date: input.createdAt.slice(0, 10),
     price_list: PRICE_LIST,
@@ -544,7 +579,7 @@ export function mockDraft(input: MockDraftInput): QuotationWire {
     discount: discountInfo(lines),
     approval: null,
     created_at: input.createdAt,
-    created_by: lead.owner,
+    created_by: who.owner,
     updated_at: new Date().toISOString(),
   };
 }

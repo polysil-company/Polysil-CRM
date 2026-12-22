@@ -17,7 +17,7 @@ from api.services.exports import Column
 NAMES: Final = ("sales-forecast", "insights",
                  "lead-conversion", "salesperson-performance", "lost-leads", "follow-ups",
                 "dealer-performance", "territory-performance", "complaints",
-                "campaign-performance", "visits-km")
+                "campaign-performance", "visits-km", "dispatches")
 
 _GROUP: Final = {"source": "Source", "owner": "Owner", "territory": "Territory",
                  "reason": "Lost reason", "type": "Complaint type", "status": "Status",
@@ -84,6 +84,15 @@ def columns(report: str, data: dict[str, Any]) -> tuple[Column, ...]:
         return (Column("Territory", "territory.name"), Column("Leads", "leads", "int"),
                 Column("Won", "won", "int"), Column("Conversion %", "conversion_pct", "decimal"),
                 Column("Orders", "orders", "int"), Column("Order value", "order_value", "money"))
+    if report == "dispatches":
+        if data.get("group_by") is None:
+            return (Column("Dispatch", "dispatch_no"), Column("Date", "dispatched_on", "date"),
+                    Column("Dealer", "dealer.name"), Column("Product", "product.name"),
+                    Column("Unit", "uom"), Column("Quantity", "qty", "decimal"),
+                    Column("Value", "value", "money"), Column("Order type", "order_type"))
+        return (Column(str(data["group_by"]).replace("_", " ").capitalize(), "key.label"),
+                Column("Quantity by unit", "qty_units"), Column("Value", "value", "money"),
+                Column("Dispatches", "dispatches", "int"))
     if report == "complaints":
         return (Column(group, "key.label"), Column("Complaints", "count", "int"),
                 Column("Resolved", "resolved", "int"),

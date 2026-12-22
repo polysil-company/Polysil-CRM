@@ -186,6 +186,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | RPT-005 | Insights — plain sentences about the period against the one before (`GET /reports/insights`) | shared | in-progress |
 | RPT-006 | Team and role filters on the reports, and every team member on salesperson performance (`team_of`, `roles` on `GET /reports/{name}`, FS-082) | shared | in-progress |
 | RPT-007 | Visits and km — per field person: days on duty, duty hours, visits and GPS km | shared | in-progress |
+| RPT-008 | Dispatch report — what left, by product, category, dealer, place, month or order type (`GET /reports/dispatches`, FS-110) | shared | in-progress |
 | TGT-001 | Targets — the month's achievement, yours and your team's (`GET /targets/achievement`) | shared | in-progress |
 | TGT-002 | Set a person's monthly targets, with their history (`GET /targets`, `PUT /targets`) | shared | in-progress |
 | TGT-003 | Team targets — achievement narrowed to a team or roles, and grouped by team | shared | in-progress |
@@ -216,6 +217,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | QUOT-016 | Installation and fittings material charges, each with its GST, on a commercial or industrial quotation or order (`installation` and `fittings` beside `freight`, FS-088) | shared | in-progress |
 | QUOT-017 | An item or a document over the backend's money ceiling, said in rupees, with no figures left from before (`line_total_too_large`, `document_total_too_large`) | frontend | in-progress |
 | QUOT-018 | A price list chosen on a quotation or an order: every line prices from it (`GET /pricing/price-list-choices`, `chosen_price_list_id`, FS-098) | shared | in-progress |
+| QUOT-019 | A quotation for a dealer or distributor as the buyer, with no farmer's lead (`POST /quotations` with `partner_id`, `buyer`, FS-109 / BE-039) | shared | in-progress |
 | SO-001 | Sales orders list (`GET /orders`) | shared | in-progress |
 | SO-002 | A sales order — the document, its approval chain, PDF and history (`GET /orders/{orderId}`, `GET /orders/{orderId}/pdf`, `GET /orders/{orderId}/timeline`) | shared | in-progress |
 | SO-003 | New order from accepted quotations, and a draft's header (`POST /orders`, `PATCH /orders/{orderId}`, `DELETE /orders/{orderId}`) | shared | in-progress |
@@ -266,6 +268,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | CHNL-009 | A partner's own stock — on hand by product, and its movements: in from our dispatches, sales and corrections (`/partner-stock`, `/partner-stock/movements`, BE-046) | shared | in-progress |
 | CHNL-010 | Record a partner's stock going out — a sale or use, or a correction (`POST /partner-stock/movements`, BE-046) | shared | in-progress |
 | CHNL-011 | A partner's own invoices — number, date, amount, buyer and the file; add, find, void (`/partner-invoices`, BE-046) | shared | in-progress |
+| CHNL-012 | The employees who look after a dealer or distributor, and My dealers (`employees`, `employee_ids`, `?employee_id=`, `mine=true`, FS-109 / BE-040) | shared | in-progress |
 | MKT-001 | Marketing offers — set by Admin, visible to channel partners only | shared | planned |
 | MKT-002 | Marketing material catalogue: today's price and company share; Admin adds, changes and switches off items (`/marketing-materials`) | shared | in-progress |
 | MKT-003 | Marketing material orders: order with company and dealer shares, the lists and their Excel (`/marketing-orders`) | shared | in-progress |
@@ -332,6 +335,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SUBS-019 | The subsidy shows no figures left from other inputs: a mistake or a missing field clears them | frontend | in-progress |
 | SUBS-020 | BOQ templates: head office's product lists per system (`/subsidy/boq-templates*`: list, get, create, `PUT`, retire, restore) | shared | in-progress |
 | SUBS-021 | Start from template: fill a BOQ template into the calculator (`POST /subsidy/boq-templates/{id}/fill`) | shared | in-progress |
+| SUBS-022 | My commissions: a dealer's own commissions, for its login (`GET /dealer-commissions/mine`, FS-110) | shared | in-progress |
 | DISP-001 | Dispatch work queue — orders to ship, and the dispatch log (`GET /orders?status=approved,partially_dispatched`, `GET /dispatches`) | shared | in-progress |
 | DISP-002 | Record a dispatch on an order, void it, close the rest short (`POST /orders/{orderId}/dispatches`, `POST /dispatches/{dispatchId}/void`, `POST /orders/{orderId}/close-short`) | shared | in-progress |
 | DISP-003 | Stock on orders: Order to, availability per line, the order's warehouse and the dispatch's (`GET /stock/availability`, `warehouse_id`) | shared | in-progress |

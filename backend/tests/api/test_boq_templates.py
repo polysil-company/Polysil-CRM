@@ -59,7 +59,8 @@ async def kit(shop: Shop, sessions: Callable[[], AsyncSession]) -> AsyncIterator
             "CAST(:c AS quotation_category), CAST(:u AS uuid), :e RETURNING id"),
             {"d": f"BOQ {key.upper()} {tag}", "c": category, "u": await _unit(s, unit), "e": eligible})).scalar_one())
     farmer_list = str((await s.execute(text(
-        "SELECT id FROM price_list WHERE state_territory_id = CAST(:s AS uuid) AND channel_tier = 'farmer'"),
+        "SELECT id FROM price_list WHERE state_territory_id = CAST(:s AS uuid) AND channel_tier = 'farmer' "
+        "AND name LIKE 'order list %'"),
         {"s": shop.state})).scalar_one())
     for key, rate in (("head", "18500"), ("fittings", "1521.24")):
         await s.execute(text("INSERT INTO price_list_item (price_list_id, product_id, rate) "
@@ -548,7 +549,8 @@ async def test_fill_from_a_subsidised_quotation(client: httpx.AsyncClient, offic
 
     s = sessions()
     farmer_list = str((await s.execute(text(
-        "SELECT id FROM price_list WHERE state_territory_id = CAST(:s AS uuid) AND channel_tier = 'farmer'"),
+        "SELECT id FROM price_list WHERE state_territory_id = CAST(:s AS uuid) AND channel_tier = 'farmer' "
+        "AND name LIKE 'order list %'"),
         {"s": shop_.state})).scalar_one())
     await s.execute(text("UPDATE quotation SET chosen_price_list_id = CAST(:l AS uuid) WHERE id = CAST(:q AS uuid)"),
                     {"l": farmer_list, "q": q["id"]})

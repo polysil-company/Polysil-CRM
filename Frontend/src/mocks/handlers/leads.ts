@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { z } from "zod";
 
 import {
   addLeadNoteRequestSchema,
@@ -437,7 +438,63 @@ function replayStageChange(
   };
 }
 
-const patchLeadRequestSchema = createLeadRequestSchema.omit({ note: true }).partial();
+const patchLeadRequestSchema = createLeadRequestSchema
+  .omit({ note: true })
+  .partial()
+  .extend({
+    /** FS-110 Part D: 0 to 25, at most two decimals; null clears it. */
+    commission_pct: z
+      .union([z.number(), z.string()])
+      .transform((value, ctx) => {
+        const number = Number(value);
+        if (String(value).trim() === "" || !Number.isFinite(number)) {
+          ctx.addIssue({ code: "custom", message: "A percentage." });
+          return z.NEVER;
+        }
+        if (number < 0 || number > 25) {
+          ctx.addIssue({ code: "custom", message: "Between 0 and 25." });
+          return z.NEVER;
+        }
+        return number.toFixed(2);
+      })
+      .nullish(),
+  });
+
+/**
+ * FS-110 Part D · Why the lead's commission % can't change, or null. Reads the mock's raw tables:
+ * a commission or application not yet seeded has nothing settled and no other dealer.
+ */
+function commissionPctRefusal(lead: LeadWire): Response | null {
+  if (isPartnerRole(readMockRole())) {
+    return errorResponse(
+      403,
+      "commission_pct_staff_only",
+      "Only Polysil staff set the dealer's commission.",
+    );
+  }
+  if (lead.assigned_partner === null) {
+    return validationError({ commission_pct: "Assign a dealer to the lead first." });
+  }
+  const application = (mockDb.subsidyApplications ?? []).find(
+    (item) => item.lead.id === lead.id && item.status !== "cancelled",
+  );
+  if (application?.partner != null && application.partner.id !== lead.assigned_partner.id) {
+    return errorResponse(
+      422,
+      "commission_dealer_mismatch",
+      "The lead's dealer is not its subsidy application's dealer.",
+    );
+  }
+  const settled = (mockDb.commissions ?? []).find(
+    (item) =>
+      item.application.id === application?.id &&
+      (item.status === "approved" || item.status === "paid"),
+  );
+  if (settled !== undefined) {
+    return errorResponse(409, "commission_settled", `The commission is already ${settled.status}.`);
+  }
+  return null;
+}
 
 function validationError(fields: Record<string, string>): Response {
   return errorResponse(422, "validation_error", "Some fields need correcting.", fields);
@@ -1040,12 +1097,16 @@ export const leadHandlers = [
     }
     const lead = mockDb.leads.find((item) => item.id === leadId);
     if (!lead) return errorResponse(404, "not_found", "No such lead.");
-    if (TERMINAL_STAGES.includes(lead.stage)) {
+    const body = parsed.data;
+    const { commission_pct: commissionPct, ...others } = body;
+    const onlyCommission =
+      commissionPct !== undefined && Object.values(others).every((value) => value === undefined);
+    // FS-110 Part D: a won lead takes its commission % alone; other edits stay refused.
+    if (TERMINAL_STAGES.includes(lead.stage) && !(onlyCommission && lead.stage === "won")) {
       return errorResponse(422, "stage_terminal", "This lead is closed and cannot be edited.", {
         stage: lead.stage,
       });
     }
-    const body = parsed.data;
     // LEAD-021 · It can't become a dealership inquiry while a win waits for the partner.
     if (
       body.inquiry_type === "dealership" &&
@@ -1055,6 +1116,14 @@ export const leadHandlers = [
       return waitingConflict();
     }
     const changed: Record<string, unknown> = {};
+    if (commissionPct !== undefined) {
+      const refusal = commissionPctRefusal(lead);
+      if (refusal !== null) return refusal;
+      if (commissionPct !== (lead.commission_pct ?? null)) {
+        lead.commission_pct = commissionPct;
+        changed.commission_pct = commissionPct;
+      }
+    }
     if (body.territory_id !== undefined && body.territory_id !== lead.territory.id) {
       const territory = findMockTerritory(body.territory_id);
       if (territory === undefined || territory.level === "state") {

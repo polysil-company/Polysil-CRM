@@ -37,6 +37,8 @@ SPECS: dict[str, ScopeSpec] = {
         org_subtree_via="territory_id",
         territory="territory_id",
         partner_subtree="id",
+        looked_after="id",   # FS-110 D-11: read only; contact edits by definer
+        looked_after_writes=False,
         parents={"parent_id": "channel_partner", "territory_id": "territory"},
         self_column="id",
         self_ref="partner",
@@ -54,6 +56,7 @@ SPECS: dict[str, ScopeSpec] = {
         org_subtree="owner_org_unit_id",
         territory="territory_id",
         partner_subtree="assigned_partner_id",
+        looked_after="assigned_partner_id",   # FS-110 D-11
         parents={"territory_id": "territory", "owner_org_unit_id": "org_unit",
                  "assigned_partner_id": "channel_partner"},
     ),
@@ -71,6 +74,7 @@ SPECS: dict[str, ScopeSpec] = {
         org_subtree="owner_org_unit_id",
         territory="territory_id",
         partner_subtree="partner_id",
+        looked_after="partner_id",   # FS-110 D-11
         parents={"lead_id": "lead", "territory_id": "territory",
                  "owner_org_unit_id": "org_unit", "partner_id": "channel_partner"},
         # FS-020: the dealer on a lead or quotation the writer can see, though the
@@ -89,6 +93,7 @@ SPECS: dict[str, ScopeSpec] = {
         org_subtree="owner_org_unit_id",
         territory="territory_id",
         partner_subtree="partner_id",
+        looked_after="partner_id",   # FS-110 D-11
         parents={"lead_id": "lead", "territory_id": "territory",
                  "owner_org_unit_id": "org_unit", "partner_id": "channel_partner"},
         # FS-020: the dealer on a lead or quotation the writer can see, though the

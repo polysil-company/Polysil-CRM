@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
@@ -20,7 +19,13 @@ import {
   liveCommissionQueryOptions,
 } from "@/features/commission/api/commission.queries";
 import type { Commission, CommissionPreview } from "@/features/commission/api/commission.schemas";
-import { rupees, workOutCommission } from "@/features/commission/lib/commission-labels";
+import {
+  COMMISSION_PCT_SOURCE_LABELS,
+  commissionPctProblem,
+  formatPct,
+  rupees,
+  workOutCommission,
+} from "@/features/commission/lib/commission-labels";
 import { useCan } from "@/features/session/hooks/use-session";
 import type { Application } from "@/features/subsidy/api/subsidy-applications.schemas";
 import { formatBusinessDay } from "@/features/subsidy/lib/application-labels";
@@ -37,6 +42,7 @@ import {
   CommissionStatusBadge,
   MoneyField,
   moneyProblem,
+  PctField,
 } from "./commission-parts";
 
 const log = createLogger({
@@ -124,7 +130,6 @@ function CommissionSkeleton(): React.JSX.Element {
 /** Nothing recorded yet: the starting figures, the rate in force, and the form. */
 function NotYetRecorded({ application }: { application: Application }): React.JSX.Element | null {
   const canRecord = useCan("subsidy", "edit");
-  const canAddRate = useCan("masters", "edit");
   const preview = useQuery(commissionPreviewQueryOptions(application.id));
   const code = isApiError(preview.error) ? preview.error.code : null;
 
@@ -154,34 +159,13 @@ function NotYetRecorded({ application }: { application: Application }): React.JS
   }
   const data = preview.data;
   const dealer = data.partner.name ?? "The dealer";
-  if (data.commissionPct === null) {
-    return (
-      <CommissionCard description={`${dealer}'s commission and TOD for this application.`}>
-        <Notice tone="warning">
-          <p className="font-medium">No commission rate is in force for {dealer}</p>
-          <p>
-            {canAddRate ? (
-              <>
-                Add one for the {application.scheme} scheme in{" "}
-                <Link
-                  href="/subsidy-masters?table=commission"
-                  className="font-medium text-primary-text underline-offset-4 hover:underline"
-                >
-                  Subsidy masters → Commission rates
-                </Link>
-                , from a date on or before the full-FP date.
-              </>
-            ) : (
-              "Ask an administrator to add one; then it can be recorded."
-            )}
-          </p>
-        </Notice>
-      </CommissionCard>
-    );
-  }
   return (
     <CommissionCard
-      description={`${dealer}'s commission and TOD for this application, at the rate in force on the full-FP date.`}
+      description={
+        data.commissionPct === null
+          ? `${dealer}'s commission and TOD for this application. The lead has no commission % yet.`
+          : `${dealer}'s commission at the lead's ${formatPct(data.commissionPct)}, and TOD at the rate in force on the full-FP date.`
+      }
     >
       {canRecord ? (
         <RecordForm application={application} preview={data} existing={null} onDone={null} />
@@ -263,6 +247,19 @@ function RecordedFacts({ commission }: { commission: Commission }): React.JSX.El
   return (
     <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
       <div className="flex flex-col gap-0.5">
+        <dt className="text-xs text-muted-foreground">Commission %</dt>
+        <dd className="text-foreground">
+          {formatPct(commission.commissionPct)} ·{" "}
+          {COMMISSION_PCT_SOURCE_LABELS[commission.commissionPctSource]}
+        </dd>
+      </div>
+      {commission.payableFrom === null || commission.status === "paid" ? null : (
+        <div className="flex flex-col gap-0.5">
+          <dt className="text-xs text-muted-foreground">Payable from</dt>
+          <dd className="text-foreground">{formatBusinessDay(commission.payableFrom)}</dd>
+        </div>
+      )}
+      <div className="flex flex-col gap-0.5">
         <dt className="text-xs text-muted-foreground">Recorded</dt>
         <dd className="text-foreground">
           {commission.recordedBy.name ?? "Someone"} · <RelativeDate value={commission.recordedAt} />
@@ -340,7 +337,14 @@ function EditAgain({
   );
 }
 
-type FormField = "gi_fitting" | "pvc_hdpe_fitting" | "installation" | "tod_base" | "remark";
+type FormField =
+  | "gi_fitting"
+  | "pvc_hdpe_fitting"
+  | "installation"
+  | "transportation"
+  | "commission_pct"
+  | "tod_base"
+  | "remark";
 
 function RecordForm({
   application,
@@ -363,6 +367,15 @@ function RecordForm({
       ? ""
       : existing.installation,
   );
+  const [transportation, setTransportation] = useState(
+    existing === null || existing.transportation === preview.transportation
+      ? ""
+      : existing.transportation,
+  );
+  // FS-110 · Empty takes the lead's %; one typed before is kept as typed.
+  const [pct, setPct] = useState(
+    existing?.commissionPctSource === "recorded" ? existing.commissionPct : "",
+  );
   const [todBase, setTodBase] = useState(
     existing === null || existing.todBase === existing.commissionBase ? "" : existing.todBase,
   );
@@ -378,16 +391,25 @@ function RecordForm({
   };
   const installationUsed =
     installation.trim() === "" ? Number(preview.installation) : number(installation);
-  const deductions = number(gi) + number(pvc) + installationUsed;
+  const transportationUsed =
+    transportation.trim() === "" ? Number(preview.transportation) : number(transportation);
+  const deductions = number(gi) + number(pvc) + installationUsed + transportationUsed;
+  const pctUsed = pct.trim() === "" ? (preview.commissionPct ?? "0") : pct.trim();
   const cost = Number(preview.costExclGst);
   const problems: Record<FormField, string | null> = {
     gi_fitting:
       moneyProblem(gi, true) ??
       (deductions > cost
-        ? `The fittings and installation come to more than the cost before GST, ${formatInr(preview.costExclGst, { paise: true })}.`
+        ? `The fittings, installation and transportation come to more than the cost before GST, ${formatInr(preview.costExclGst, { paise: true })}.`
         : null),
     pvc_hdpe_fitting: moneyProblem(pvc, true),
     installation: moneyProblem(installation, false),
+    transportation: moneyProblem(transportation, false),
+    commission_pct:
+      commissionPctProblem(pct) ??
+      (preview.commissionPct === null && pct.trim() === ""
+        ? "The lead has no commission % yet. Type one, or set it on the lead."
+        : null),
     tod_base: moneyProblem(todBase, false),
     remark: null,
   };
@@ -399,8 +421,9 @@ function RecordForm({
     giFitting: number(gi),
     pvcHdpeFitting: number(pvc),
     installation: installationUsed,
+    transportation: transportationUsed,
     todBase: todBase.trim() === "" ? null : number(todBase),
-    commissionPct: preview.commissionPct ?? "0",
+    commissionPct: pctUsed,
     todPct: preview.todPct ?? "0",
   });
 
@@ -410,6 +433,8 @@ function RecordForm({
         gi_fitting: gi.trim(),
         pvc_hdpe_fitting: pvc.trim(),
         installation: installation.trim() === "" ? null : installation.trim(),
+        transportation: transportation.trim() === "" ? null : transportation.trim(),
+        commission_pct: pct.trim() === "" ? null : pct.trim(),
         tod_base: todBase.trim() === "" ? null : todBase.trim(),
         remark: remark.trim() === "" ? null : remark.trim(),
       };
@@ -430,6 +455,12 @@ function RecordForm({
       onDone?.();
     },
     onError: (error) => {
+      if (isApiError(error) && error.code === "commission_pct_missing") {
+        setServerFields({
+          commission_pct: "The lead has no commission % yet. Type one, or set it on the lead.",
+        });
+        return;
+      }
       const fields = readFieldErrors(error);
       if (fields !== null && Object.keys(fields).length > 0) {
         setServerFields(fields);
@@ -502,6 +533,36 @@ function RecordForm({
             }}
           />
           <MoneyField
+            id="commission-transportation"
+            label="Transportation"
+            optional
+            placeholder={preview.transportation}
+            description={`Empty: ${formatInr(preview.transportation, { paise: true })}, from the calculation.`}
+            value={transportation}
+            error={problemOf("transportation")}
+            onChange={(next) => {
+              setTransportation(next);
+              clearField("transportation");
+            }}
+          />
+          <PctField
+            id="commission-pct"
+            label="Commission %"
+            optional={preview.commissionPct !== null}
+            placeholder={preview.commissionPct ?? undefined}
+            description={
+              preview.commissionPct === null
+                ? undefined
+                : `Empty: the lead's ${formatPct(preview.commissionPct)}.`
+            }
+            value={pct}
+            error={problemOf("commission_pct")}
+            onChange={(next) => {
+              setPct(next);
+              clearField("commission_pct");
+            }}
+          />
+          <MoneyField
             id="commission-tod-base"
             label="TOD base"
             optional
@@ -552,7 +613,10 @@ function RecordForm({
       </div>
       <div className="flex flex-col gap-2 rounded-lg bg-muted p-4">
         <p className="text-xs font-medium text-muted-foreground">
-          Worked out as you type · {preview.partner.name ?? "the dealer"}&apos;s rate
+          Worked out as you type · {preview.partner.name ?? "the dealer"}
+          {preview.payableFrom === null
+            ? null
+            : ` · payable from ${formatBusinessDay(preview.payableFrom)}`}
         </p>
         <CommissionFigures
           label="The commission as typed"
@@ -561,8 +625,9 @@ function RecordForm({
             giFitting: rupees(Math.round(number(gi) * 100)),
             pvcHdpeFitting: rupees(Math.round(number(pvc) * 100)),
             installation: rupees(Math.round(installationUsed * 100)),
+            transportation: rupees(Math.round(transportationUsed * 100)),
             commissionBase: rupees(figures.base),
-            commissionPct: preview.commissionPct ?? "0",
+            commissionPct: pctUsed,
             commissionAmount: rupees(figures.commission),
             todBase: rupees(figures.todBase),
             todPct: preview.todPct ?? "0",

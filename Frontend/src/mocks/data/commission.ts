@@ -59,6 +59,8 @@ export function workOutCommission(input: {
   gi: number;
   pvc: number;
   installation: number;
+  /** FS-110 Part D: leaves the commission base too. */
+  transportation?: number;
   todBase: number | null;
   commissionPct: number;
   todPct: number;
@@ -66,7 +68,8 @@ export function workOutCommission(input: {
   CommissionWire,
   "commission_base" | "commission_amount" | "tod_base" | "tod_amount" | "total"
 > {
-  const base = input.costExclGst - input.gi - input.pvc - input.installation;
+  const base =
+    input.costExclGst - input.gi - input.pvc - input.installation - (input.transportation ?? 0);
   const todBase = input.todBase ?? base;
   const commission = Number(money((base * input.commissionPct) / 100));
   const tod = Number(money((todBase * input.todPct) / 100));
@@ -77,4 +80,17 @@ export function workOutCommission(input: {
     tod_amount: money(tod),
     total: money(commission + tod),
   };
+}
+
+/**
+ * FS-110 Part D (60.18): a commission is payable a calendar month after full FP — the same day
+ * of the next month, or that month's last day when it is shorter (31 Jan → 28 Feb).
+ */
+export function payableFromOf(fullFpOn: string): string {
+  const [year = 0, month = 1, day = 1] = fullFpOn.split("-").map(Number);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const lastDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${String(nextYear)}-${pad(nextMonth)}-${pad(Math.min(day, lastDay))}`;
 }

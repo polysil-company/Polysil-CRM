@@ -7,7 +7,7 @@ purpose. Money comes back as decimal strings; the screen never computes a total.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Response, status
 from fastapi.responses import JSONResponse
@@ -120,6 +120,9 @@ async def list_quotations(
                     "no live order. Combine with `partner_id` or `lead_id`. It narrows, it "
                     "does not promise: an order you cannot see may hold one, and "
                     "`POST /orders` then answers 409 `quotation_on_order`.")] = False,
+    buyer: Annotated[Literal["farmer", "partner"] | None, Query(
+        description="FS-109: farmer, quotations on a lead; partner, a dealer or distributor "
+                    "buying stock (no lead).")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     cursor: Annotated[str | None, Query(description="From a previous page's next_cursor.")] = None,
     include_total: Annotated[bool, Query(
@@ -132,8 +135,8 @@ async def list_quotations(
     return await service.list_quotations(
         db, caller, lead_id=lead_id, status=status_, sales_type=sales_type, owner=owner,
         partner_id=partner_id, q=q, created_from=created_from, created_to=created_to,
-        current_only=current_only, orderable=orderable, limit=limit, cursor=cursor,
-        include_total=include_total)
+        current_only=current_only, orderable=orderable, buyer=buyer, limit=limit,
+        cursor=cursor, include_total=include_total)
 
 
 @router.get("/export", response_class=Response, responses={**_ERRORS, **EXPORT_RESPONSE},

@@ -18,7 +18,7 @@ import { readMockRole } from "@/lib/dev/mock-settings";
 import { calendarDayOf, todayInIndia } from "@/lib/format";
 import { mockPermissionsFor } from "@/mocks/data/permissions";
 import { MOCK_ID_SPACE, mockUuid } from "@/mocks/data/reference";
-import { mockMeFor } from "@/mocks/data/sessions";
+import { MOCK_DEMO_DEALER, mockMeFor } from "@/mocks/data/sessions";
 import { MOCK_SUBSIDY_CROPS } from "@/mocks/data/subsidy";
 import {
   MOCK_DOCUMENT_TYPES,
@@ -30,6 +30,7 @@ import { mockTerritoryLineage } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
 import { askPartnerToConfirmWin, recordLeadEvent } from "./lead-events";
+import { rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
 import { calculate, checkCalculation, type CalculateBody } from "./subsidy";
@@ -380,6 +381,8 @@ function seedClosed(lead: LeadWire, today: string): void {
     newEntry(application, stage, day, values, null, lead.owner);
   });
   refresh(application, true);
+  // FS-110 Part D: whoever handled the lead set the dealer's 5% before it closed.
+  if (lead.assigned_partner !== null) lead.commission_pct ??= "5.00";
   // closed on the day the last payment came in, not today
   application.full_fp_received_on = shiftDay(started, last * 6);
 }
@@ -438,6 +441,11 @@ export function mockApplications(): ApplicationWire[] {
   });
   const closedLead = leads[SEED_COUNT];
   if (closedLead !== undefined) seedClosed(closedLead, today);
+  // FS-110 Part D: two older closed files of the demo dealer's, so My commissions has history.
+  leads.slice(SEED_COUNT + 1, SEED_COUNT + 3).forEach((lead, index) => {
+    lead.assigned_partner = { ...MOCK_DEMO_DEALER, partner_type: "dealer" };
+    seedClosed(lead, shiftDay(today, -(45 + index * 60)));
+  });
   return mockDb.subsidyApplications;
 }
 
@@ -690,6 +698,11 @@ export const subsidyApplicationHandlers = [
     }
     if (checked.body.system_type !== system) {
       return invalid({ "calculation.system_type": "must be the lead's system" });
+    }
+    // FS-110 Part A · a GGRC application's lines are the price list's
+    if (scheme.code.toUpperCase() === "GGRC") {
+      const locked = rateLockRefusal(parsed.data.calculation);
+      if (locked !== null) return locked;
     }
     const result = calculate(checked.body);
     const notApplying = result.crops.find(

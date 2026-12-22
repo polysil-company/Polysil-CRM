@@ -978,29 +978,62 @@ export const userHandlers = [
     const leaver = find(String(params.userId));
     if (leaver === undefined) return notFound();
     const parsed = z
-      .object({ to_user_id: z.string().min(1), deactivate: z.boolean().default(false) })
+      .object({
+        to_user_id: z.string().min(1).nullish(),
+        deactivate: z.boolean().default(false),
+        dealer_leads: z.enum(["to_user", "keep_with_dealer"]).default("to_user"),
+      })
       .safeParse(await request.json());
     if (!parsed.success) return invalid(fieldsOf(parsed.error));
-    const { to_user_id: toUserId, deactivate } = parsed.data;
-    const target =
-      live().find((user) => user.id === toUserId && user.is_active && user.user_type === "staff") ??
-      MOCK_STAFF.find((person) => person.id === toUserId);
-    if (target === undefined || toUserId === leaver.id) {
-      return invalid({ to_user_id: "an active staff member who can work leads, not the leaver" });
-    }
+    const { to_user_id: toUserId, deactivate, dealer_leads: dealerLeads } = parsed.data;
+    const keep = dealerLeads === "keep_with_dealer";
     if (deactivate && leaver.id === myId()) {
       return invalid({ deactivate: "never your own row" });
     }
-    const owner = { id: target.id, full_name: target.full_name };
     const open = mockDb.leads.filter(
       (lead) => lead.owner?.id === leaver.id && !OPEN_STAGES_EXCLUDED.has(lead.stage),
     );
-    const moving = open.slice(0, HANDOVER_BATCH);
-    for (const lead of moving) lead.owner = owner;
-    const remaining = open.length - moving.length;
+    // FS-110 Part C · a lead with a working dealer may stay with the dealer, owned by no one
+    const workingDealer = (
+      lead: (typeof open)[number],
+    ): (typeof mockDb.partners)[number] | undefined => {
+      const id = lead.assigned_partner?.id;
+      return id === undefined ? undefined : mockDb.partners.find((p) => p.id === id && p.is_active);
+    };
+    const kept = keep ? open.filter((lead) => workingDealer(lead) !== undefined) : [];
+    const toPerson = open.filter((lead) => !kept.includes(lead));
+    const openTasks = mockDb.tasks.filter(
+      (task) => task.status === "open" && task.assigned_to?.id === leaver.id,
+    );
+    const target =
+      toUserId == null
+        ? undefined
+        : (live().find(
+            (user) => user.id === toUserId && user.is_active && user.user_type === "staff",
+          ) ?? MOCK_STAFF.find((person) => person.id === toUserId));
+    if (toUserId == null && (!keep || toPerson.length > 0 || openTasks.length > 0)) {
+      return invalid({
+        to_user_id: keep
+          ? "some leads have no working dealer, or open tasks need a person: choose who takes them"
+          : "required",
+      });
+    }
+    if (toUserId != null && (target === undefined || toUserId === leaver.id)) {
+      return invalid({ to_user_id: "an active staff member who can work leads, not the leaver" });
+    }
+    const owner = target === undefined ? null : { id: target.id, full_name: target.full_name };
+    let unworked = 0;
+    for (const lead of kept) {
+      lead.owner = null;
+      const dealer = workingDealer(lead);
+      if (!(dealer?.employees ?? []).some((employee) => employee.is_active)) unworked += 1;
+    }
+    const moving = toPerson.slice(0, HANDOVER_BATCH);
+    if (owner !== null) for (const lead of moving) lead.owner = owner;
+    const remaining = toPerson.length - moving.length;
     let tasksMoved = 0;
-    for (const task of mockDb.tasks) {
-      if (task.status === "open" && task.assigned_to?.id === leaver.id) {
+    if (owner !== null) {
+      for (const task of openTasks) {
         task.assigned_to = owner;
         tasksMoved += 1;
       }
@@ -1020,6 +1053,8 @@ export const userHandlers = [
         remaining,
         tasks_moved: tasksMoved,
         deactivated: deactivate,
+        kept_with_dealer: kept.length,
+        kept_with_dealer_unworked: unworked,
       },
     });
   }),

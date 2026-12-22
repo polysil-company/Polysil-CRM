@@ -83,12 +83,15 @@
     <colgroup>
       <col style="width: 19%"><col style="width: 31%"><col style="width: 19%"><col style="width: 31%">
     </colgroup>
+    {# FS-109: a dealer's own purchase names the dealer once, as the buyer #}
+    {% if not p.partner_buyer %}
     <tr>
       <th>Dealer Name and Contact detail</th>
       <td colspan="3">{% if p.dealer_name %}{{ p.dealer_name }}{% if p.dealer_contact %}, {{ p.dealer_contact }}{% endif %}{% if p.dealer_mobile %}, {{ p.dealer_mobile | mobile }}{% endif %}{% endif %}</td>
     </tr>
+    {% endif %}
     <tr>
-      <th>Farmer/Client Name</th>
+      <th>{% if p.partner_buyer %}Buyer{% else %}Farmer/Client Name{% endif %}</th>
       <td><strong>{{ q.party_name }}</strong>{% if q.party_address %}<br>{{ q.party_address }}{% endif %}{% if q.party_gstin %}<br>GSTIN {{ q.party_gstin }}{% endif %}</td>
       <th>MIS System</th><td>{{ p.mis_system or '' }}</td>
     </tr>

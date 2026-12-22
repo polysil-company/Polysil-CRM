@@ -3,7 +3,7 @@
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { createParser, parseAsArrayOf, useQueryStates } from "nuqs";
+import { createParser, parseAsArrayOf, parseAsStringLiteral, useQueryStates } from "nuqs";
 import type * as React from "react";
 
 import { DownloadExcelButton } from "@/components/patterns/download-excel-button";
@@ -13,11 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { LeadAreaFilter } from "@/features/leads/components/lead-area-filter";
+import { ORDER_TYPES } from "@/features/orders/api/orders.schemas";
 import { downloadReport, reportDataId } from "@/features/reports/api/reports.api";
 import {
   REPORT_MAX_DAYS,
   REPORT_MAX_ROLES,
   REPORT_MAX_TERRITORIES,
+  type DispatchFilters,
   type ReportName,
   type ReportParams,
 } from "@/features/reports/api/reports.schemas";
@@ -26,6 +28,7 @@ import { staffAssigneesQueryOptions } from "@/features/tasks/api/tasks.queries";
 import { roleListQueryOptions } from "@/features/users/api/users.queries";
 import { createLogger } from "@/lib/logger";
 
+import { DispatchFilterPills } from "./dispatch-filters";
 import { ReportBody } from "./report-bodies";
 
 const log = createLogger({
@@ -66,6 +69,12 @@ const reportSearchParams = {
   team: parseAsId,
   roles: parseAsArrayOf(parseAsRole).withDefault([]),
   by: parseAsGroup,
+  /** RPT-008 · The dispatch report's product, category, dealer, office and order types. */
+  product: parseAsId,
+  category: parseAsId,
+  dealer: parseAsId,
+  office: parseAsId,
+  types: parseAsArrayOf(parseAsStringLiteral(ORDER_TYPES)).withDefault([]),
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,8 +95,22 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
   const entry = REPORTS[name];
   const [values, setValues] = useQueryStates(reportSearchParams);
   const groups = entry.groups;
+  // The first choice is the backend's default, so it is never sent (the dispatch report's first,
+  // "Each line", is no group_by at all).
   const groupBy =
-    values.by !== null && groups.some((group) => group.value === values.by) ? values.by : null;
+    values.by !== null && groups.slice(1).some((group) => group.value === values.by)
+      ? values.by
+      : null;
+  const dispatch: DispatchFilters | undefined =
+    entry.dispatchFilters === true
+      ? {
+          productId: values.product,
+          categoryId: values.category,
+          partnerId: values.dealer,
+          officeId: values.office,
+          orderTypes: [...new Set(values.types)],
+        }
+      : undefined;
   const params: ReportParams = {
     from: entry.dates ? values.from : null,
     to: entry.dates ? values.to : null,
@@ -97,6 +120,7 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
     teamOf: entry.team && (values.owner === null || !entry.owner) ? values.team : null,
     roles: entry.team ? [...new Set(values.roles)].slice(0, REPORT_MAX_ROLES) : [],
     groupBy,
+    ...(dispatch === undefined ? {} : { dispatch }),
   };
   const problem = windowProblem(params.from, params.to);
   const filtered =
@@ -106,7 +130,13 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
     params.owner !== null ||
     params.teamOf !== null ||
     params.roles.length > 0 ||
-    params.groupBy !== null;
+    params.groupBy !== null ||
+    (dispatch !== undefined &&
+      (dispatch.productId !== null ||
+        dispatch.categoryId !== null ||
+        dispatch.partnerId !== null ||
+        dispatch.officeId !== null ||
+        dispatch.orderTypes.length > 0));
 
   return (
     <div className="flex flex-col gap-4">
@@ -180,6 +210,14 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
             />
           </>
         ) : null}
+        {dispatch === undefined ? null : (
+          <DispatchFilterPills
+            filters={dispatch}
+            onChange={(next) => {
+              void setValues(next);
+            }}
+          />
+        )}
         {groups.length > 0 ? (
           <SingleFilterPill
             label="By"
@@ -203,6 +241,11 @@ export function ReportView({ name }: { name: ReportName }): React.JSX.Element {
                 team: null,
                 roles: null,
                 by: null,
+                product: null,
+                category: null,
+                dealer: null,
+                office: null,
+                types: null,
               });
             }}
           >

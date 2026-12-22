@@ -15,6 +15,8 @@ import {
   SEVERITY_LABELS,
 } from "@/features/complaints/lib/complaint-labels";
 import { LEAD_STAGE_LABELS } from "@/features/leads/lib/lead-labels";
+import { ORDER_TYPES } from "@/features/orders/api/orders.schemas";
+import { ORDER_TYPE_LABELS } from "@/features/orders/lib/order-labels";
 import { reportQueryOptions } from "@/features/reports/api/reports.queries";
 import {
   FORECAST_LATER,
@@ -22,6 +24,7 @@ import {
   type ReportData,
   type ReportName,
   type ReportParams,
+  type DispatchRow,
   type TableReportName,
 } from "@/features/reports/api/reports.schemas";
 import { REPORTS, saleModeLabel } from "@/features/reports/lib/report-catalogue";
@@ -705,7 +708,138 @@ export function ReportBody({
       return <InsightsReport params={params} />;
     case "visits-km":
       return <VisitsKmReport params={params} />;
+    case "dispatches":
+      return <DispatchesReport params={params} />;
   }
+}
+
+// ── dispatches (RPT-008, FS-110 Part E) ───────────────────────────────────────────
+
+const DISPATCH_GROUP_HEADER: Readonly<Record<string, string>> = {
+  product: "Product",
+  category: "Category",
+  dealer: "Dealer",
+  district: "District",
+  state: "State",
+  office: "Office",
+  month: "Month",
+  order_type: "Order type",
+};
+
+type DispatchLineRow = Extract<DispatchRow, { kind: "line" }>;
+type DispatchGroupRow = Extract<DispatchRow, { kind: "group" }>;
+
+function isLine(row: DispatchRow): row is DispatchLineRow {
+  return row.kind === "line";
+}
+
+function isGroup(row: DispatchRow): row is DispatchGroupRow {
+  return row.kind === "group";
+}
+
+function orderTypeLabel(type: string): string {
+  const known = ORDER_TYPES.find((item) => item === type);
+  return known === undefined ? type : ORDER_TYPE_LABELS[known];
+}
+
+/** A group's label in words: a month as "Nov 2026", an order type by its name. */
+function dispatchKeyLabel(groupBy: string | null, row: DispatchGroupRow): string {
+  if (row.key.id === null) return row.key.label;
+  if (groupBy === "month") return formatMonth(row.key.label);
+  if (groupBy === "order_type") return orderTypeLabel(row.key.label);
+  return row.key.label;
+}
+
+/** "120 MTR, 40 NOS": a quantity per unit, never added across units. */
+function unitsCell(byUom: Readonly<Record<string, string>>): string {
+  const parts = Object.entries(byUom).map(([uom, qty]) => `${formatNumber(Number(qty))} ${uom}`);
+  return parts.length === 0 ? "—" : parts.join(", ");
+}
+
+function DispatchesReport({ params }: { params: ReportParams }): React.JSX.Element {
+  return (
+    <ReportFrame name="dispatches" params={params} hidden={() => false}>
+      {(data) => {
+        const totalQty = unitsCell(data.totals.qtyByUom);
+        const totalValue = formatInr(data.totals.value, { paise: true });
+        if (data.groupBy === null) {
+          return (
+            <ReportTable
+              caption="Dispatch lines, oldest first"
+              rows={data.rows.filter(isLine)}
+              rowKey={(row, index) => `${row.dispatchNo}-${String(index)}`}
+              rowHeader={{
+                id: "product",
+                header: "Product",
+                cell: (row) => (
+                  <span className="flex flex-col gap-0.5">
+                    <span>{row.product}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {row.dispatchNo} · {formatCalendarDay(row.dispatchedOn)}
+                      {row.dealer === null ? "" : ` · ${row.dealer}`}
+                    </span>
+                  </span>
+                ),
+              }}
+              columns={[
+                {
+                  id: "qty",
+                  header: "Quantity",
+                  cell: (row) => `${formatNumber(Number(row.qty))} ${row.uom}`,
+                  total: totalQty,
+                },
+                {
+                  id: "type",
+                  header: "Order type",
+                  cell: (row) => orderTypeLabel(row.orderType),
+                  wide: true,
+                },
+                {
+                  id: "value",
+                  header: "Value",
+                  cell: (row) => formatInr(row.value, { paise: true }),
+                  total: totalValue,
+                },
+              ]}
+            />
+          );
+        }
+        const header = DISPATCH_GROUP_HEADER[data.groupBy] ?? "Group";
+        return (
+          <ReportTable
+            caption={`Dispatches by ${header.toLowerCase()}`}
+            rows={data.rows.filter(isGroup)}
+            rowKey={(row, index) => row.key.id ?? `none-${String(index)}`}
+            rowHeader={{
+              id: "key",
+              header,
+              cell: (row) => dispatchKeyLabel(data.groupBy, row),
+            }}
+            columns={[
+              {
+                id: "qty",
+                header: "Quantity",
+                cell: (row) => unitsCell(row.qtyByUom),
+                total: totalQty,
+              },
+              {
+                id: "dispatches",
+                header: "Dispatches",
+                cell: (row) => formatNumber(row.dispatches),
+                wide: true,
+              },
+              {
+                id: "value",
+                header: "Value",
+                cell: (row) => formatInr(row.value, { paise: true }),
+                total: totalValue,
+              },
+            ]}
+          />
+        );
+      }}
+    </ReportFrame>
+  );
 }
 
 // ── visits and km (RPT-007, FS-106) ───────────────────────────────────────────────

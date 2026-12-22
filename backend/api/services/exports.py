@@ -167,7 +167,9 @@ def cell_value(value: Any, kind: Kind) -> Any:
     if kind == "names":
         if not isinstance(value, list):
             return None
-        names = [str(v.get("name", "")) if isinstance(v, dict) else str(v) for v in value]
+        # FS-109: people carry full_name, partners and products name
+        names = [str(v.get("name") or v.get("full_name") or "") if isinstance(v, dict) else str(v)
+                 for v in value]
         return clean_text(", ".join(n for n in names if n)) or None
     return clean_text(str(value))
 
@@ -326,6 +328,7 @@ QUOTATIONS: Final = (
     Column("Quote no", "quote_no"), Column("Version", "version", "int"),
     Column("Status", "status"), Column("Sales type", "sales_type"),
     Column("Party", "party_name"), Column("Party mobile", "party_mobile"),
+    Column("Buyer", "buyer"),   # FS-109: farmer, or partner for a dealer's own purchase
     Column("Lead", "lead.inquiry_no"), Column("Partner", "partner.name"),
     Column("Owner", "owner.full_name"), *_TOTALS,
     Column("Provisional", "is_provisional", "bool"), Column("Valid until", "valid_until", "date"),
@@ -388,6 +391,7 @@ PARTNERS: Final = (
     Column("Credit limit", "credit_limit", "money"),
     Column("Payment terms (days)", "payment_terms_days", "int"),
     Column("Active", "is_active", "bool"), Column("Users", "users", "int"),
+    Column("Employees", "employees", "names"),   # FS-109: who looks after it
     Column("Created", "created_at", "datetime"),
 )
 

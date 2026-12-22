@@ -15,6 +15,19 @@ export const PARTNER_TYPES = ["distributor", "dealer", "sub_dealer"] as const;
 export type PartnerType = (typeof PARTNER_TYPES)[number];
 const partnerTypeSchema = z.enum(PARTNER_TYPES);
 
+/**
+ * CHNL-012 · Someone on staff who looks after the partner (FS-109, BE-040). `is_active` is false
+ * once they have left: the link stays until someone removes it, and the screen greys them.
+ */
+const partnerEmployeeWireSchema = z.object({
+  id,
+  full_name: z.string(),
+  is_active: z.boolean(),
+});
+
+/** CHNL-012 · The backend takes at most this many on one partner. */
+export const PARTNER_EMPLOYEES_MAX = 10;
+
 const partnerWireSchema = z.object({
   id,
   code: z.string(),
@@ -38,6 +51,13 @@ const partnerWireSchema = z.object({
   is_active: z.boolean(),
   /** Active partner users anchored here. */
   users: z.number().int().nonnegative(),
+  /**
+   * CHNL-012 · Who looks after the partner, by name; send it back whole as `employee_ids`.
+   * Absent from a backend before #293, read as nobody.
+   */
+  employees: z.array(partnerEmployeeWireSchema).default([]),
+  /** FS-110 · The caller is one of its active employees: they may edit its contact fields. */
+  you_look_after: z.boolean().default(false),
   created_at: z.string().min(1),
 });
 
@@ -62,7 +82,20 @@ export interface Partner {
   readonly paymentTermsDays: number | null;
   readonly active: boolean;
   readonly users: number;
+  readonly employees: readonly PartnerEmployee[];
+  /**
+   * FS-110 · The signed-in staff member is one of its active employees. They reach its leads,
+   * quotations and orders from any area, and may edit its contact fields without partner edit.
+   */
+  readonly youLookAfter: boolean;
   readonly createdAt: string;
+}
+
+/** CHNL-012 · Someone who looks after a partner; `active` false once they have left. */
+export interface PartnerEmployee {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean;
 }
 
 function toPartner(wire: z.output<typeof partnerWireSchema>): Partner {
@@ -87,6 +120,12 @@ function toPartner(wire: z.output<typeof partnerWireSchema>): Partner {
     paymentTermsDays: wire.payment_terms_days,
     active: wire.is_active,
     users: wire.users,
+    employees: wire.employees.map((employee) => ({
+      id: employee.id,
+      name: employee.full_name.trim() || "Unknown",
+      active: employee.is_active,
+    })),
+    youLookAfter: wire.you_look_after,
     createdAt: wire.created_at,
   };
 }
@@ -122,6 +161,8 @@ export interface PartnerListParams {
   readonly parentId: string | null;
   /** null for every partner, open or closed. */
   readonly active: boolean | null;
+  /** CHNL-012 · The partners this staff user looks after ("My dealers" with your own id). */
+  readonly employeeId?: string | null;
   readonly cursor: string | null;
 }
 
@@ -144,6 +185,8 @@ export interface CreatePartnerRequest {
   readonly credit_limit: string | null;
   /** Staff only. */
   readonly payment_terms_days: number | null;
+  /** CHNL-012 · Staff only: who looks after it, the whole list. Left out by a partner's login. */
+  readonly employee_ids?: readonly string[];
 }
 
 /** PATCH /partners/{id}: only what changes. The type and the parent never change. */
@@ -159,6 +202,8 @@ export interface PatchPartnerRequest {
   readonly territory_id?: string;
   readonly credit_limit?: string | null;
   readonly payment_terms_days?: number | null;
+  /** CHNL-012 · The whole list; [] removes everyone, left out keeps it. Staff only. */
+  readonly employee_ids?: readonly string[];
 }
 
 /**

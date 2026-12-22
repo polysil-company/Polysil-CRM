@@ -6,16 +6,22 @@ import { NewQuotation } from "@/features/quotations/components/quotation-builder
 
 export const metadata: Metadata = { title: "New quotation" };
 
-/** `?lead=<id>` names the lead the quotation is for. */
+/**
+ * `?lead=<id>` names the lead the quotation is for; `?partner=<id>` the dealer buying stock with
+ * no lead (QUOT-019). With neither, the page asks who it is for.
+ */
 export default async function NewQuotationPage({
   searchParams,
 }: PageProps<"/quotations/new">): Promise<React.JSX.Element> {
-  const { lead } = await searchParams;
+  const { lead, partner } = await searchParams;
 
   return (
     <PageTransition>
       <section aria-label="New quotation" className="flex flex-col">
-        <NewQuotation leadId={typeof lead === "string" && lead !== "" ? lead : null} />
+        <NewQuotation
+          leadId={typeof lead === "string" && lead !== "" ? lead : null}
+          partnerId={typeof partner === "string" && partner !== "" ? partner : null}
+        />
       </section>
     </PageTransition>
   );

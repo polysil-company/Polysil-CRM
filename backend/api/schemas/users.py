@@ -185,10 +185,17 @@ class UnlockResult(BaseModel):
 
 
 class HandoverRequest(BaseModel):
-    to_user_id: Annotated[str, Field(
-        pattern=UUID_RE,
+    to_user_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
         description="An active staff member whose role can work leads, from "
-        "GET /leads/assignees. Not the leaver.")]
+        "GET /leads/assignees. Not the leaver. Optional only with `keep_with_dealer`, when "
+        "every open lead has a working dealer and the leaver has no open task "
+        "(`422 fields.to_user_id` otherwise).")]
+    dealer_leads: Literal["to_user", "keep_with_dealer"] = Field(
+        default="to_user",
+        description="FS-110 (60.8 to 60.11): `keep_with_dealer` leaves each open lead "
+        "that has an active dealer with that dealer for good, its staff owner cleared; "
+        "the rest go to `to_user_id`. Nothing happens unless a manager asks.")
     deactivate: bool = Field(
         default=False,
         description="Also deactivate the leaver once nothing remains. Refused while "
@@ -202,6 +209,11 @@ class HandoverResult(BaseModel):
         "Idempotency-Key until it is 0.")
     tasks_moved: int = Field(default=0, description="Open tasks moved. All of them go on "
                              "every call.")
+    kept_with_dealer: int = Field(default=0, description="FS-110: open leads this call left "
+                                  "with their dealer, owner cleared.")
+    kept_with_dealer_unworked: int = Field(
+        default=0, description="Of those, leads whose dealer has no active login and no "
+        "active named employee: nobody will pick them up until someone is assigned.")
     deactivated: bool
 
 

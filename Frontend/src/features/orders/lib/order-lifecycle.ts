@@ -272,6 +272,25 @@ export function orderRefusal(error: unknown): OrderRefusal {
         stale: false,
       };
     }
+    // QUOT-019 · a dealer's own quotations (FS-109)
+    case "buyer_mixed":
+      return {
+        title: "A dealer's purchase and a farmer's can't share an order",
+        message: "Order the dealer's own quotations together, and the farmers' quotations apart.",
+        stale: false,
+      };
+    case "buyer_not_you":
+      return {
+        title: "That quotation is another dealer's",
+        message: "You can order only your own quotations.",
+        stale: false,
+      };
+    case "partner_closed":
+      return {
+        title: "The dealer was closed",
+        message: "Reopen the dealer in Channel partners, then place the order.",
+        stale: false,
+      };
     case "partner_required":
       return {
         title: "A dealer is needed",

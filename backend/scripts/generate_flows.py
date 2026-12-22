@@ -2368,15 +2368,16 @@ def f_commission() -> None:
     _columns(
         "43-dealer-commission", "Dealer commission and TOD: subsidy stage 18",
         "After full FP: the co-ordinator records, Accounts approves and pays.",
-        "BUILT. FS-033: /subsidy-applications/{id}/commission, /dealer-commissions, /commission-rates, migration 037.",
+        "BUILT. FS-033: /subsidy-applications/{id}/commission, /dealer-commissions, /commission-rates, migration 037; FS-110 migration 108.",
         [("s1", "full FP received, a dealer on the application\nGET .../commission/preview", BLUE),
          ("s2", "POST .../commission {gi, pvc, installation?}\nbase = cost excl GST - GI - PVC - installation", GREEN),
          ("s3", "Accounts: approve (not a recorder)\nor return with a remark", VIOLET),
          ("s4", "pay {date, reference}\ncompany-wide payments scope only", GREEN)],
-        [("d1", "rate: one partner 4 + type 2 + system 1\nlatest start on or before the full-FP date", YELLOW),
-         ("d2", "record again while calculated or returned\nclears the old decision", GREY)],
+        [("d1", "TOD rate: one partner 4 + type 2 + system 1\nlatest start on or before the full-FP date", YELLOW),
+         ("d2", "record again while calculated or returned\nclears the old decision", GREY),
+         ("d3", "the lead's % changed after recording: approve 409;\nreopening the application cancels an open one", GREEN)],
         [("n1", "A STATE MANAGER HOLDS payments.edit\n\nat org scope. Paying needs the global scope.", RED),
-         ("n2", "Dealers do not see commissions (GAP-330).\nThe base and rates are our reading (GAP-321, GAP-323).", YELLOW)])
+         ("n2", "FS-110: the % is the lead's, the table gives TOD;\ntransport leaves the base; pay from full FP + 1 month;\na dealer reads its own (/mine). GAP-687 to 689.", YELLOW)])
 
 
 def f_marketing() -> None:
@@ -3006,6 +3007,43 @@ def f_boq_templates() -> None:
          ("n2", "ROWS ARE SKIPPED, NEVER MOVED\n\nA product no longer sold, ineligible or now in the\nother block is left out with row_skipped.", RED),
          ("n3", "Ours: whole-unit rounding, fixed field rows per\ncrop, rate source, per-Ha head rows (GAP-667 to\n670, questions 58.1 to 58.4).", YELLOW)])
 
+
+def f_dealer_quotations_employees() -> None:
+    _columns(
+        "78-dealer-quotations-and-employees", "A dealer as the buyer, and its employees",
+        "A quotation with no lead for a dealer buying stock; the staff who look after a dealer.",
+        "BUILT. FS-109 (BE-039, BE-040): migration 106. FS-110 makes the link grant the dealer's work (canvas 79).",
+        [("s1", "staff: POST /quotations with partner_id, no lead_id;\nparty, place of supply, territory from the dealer", BLUE),
+         ("s2", "priced at the dealer tier; discount approval\nas for a lead's quotation", BLUE),
+         ("s3", "send: numbered from the dealer's state;\naccept, negotiation, revise: no lead moves", VIOLET),
+         ("s4", "POST /orders from it: lead null, the dealer buys;\na mix with farmer quotations is refused", GREEN),
+         ("s5", "partner form: employee_ids, the whole set;\nGET /partners?employee_id=, lookups ?mine=true", BLUE)],
+        [("d1", "_lock_head: the quotation row is the first lock\nwhen there is no lead", GREY),
+         ("d2", "partner_employees_set(): staff only, locks the\npartner, ends removed links, never deletes", GREEN),
+         ("d3", "partner_employee_list(): names for partners the\ncaller can see; people_names is not widened", GREEN)],
+        [("n1", "NEVER str() A NULL LEAD\n\nstr(None) is 'None'; the uuid cast is a 500.\nUse _lock_head and _stage_lead_of.", RED),
+         ("n2", "A CLOSED DEALER STOPS THE QUOTATION\n\nsend, accept, revise and order ask\nquotation_buyer_open(): the caller may not see the dealer.", RED),
+         ("n3", "Ours: readable dealers only, commercial or\nindustrial, buyer fixed\n(GAP-671 to 683, questions 59.1 to 59.9).", YELLOW)])
+
+
+def f_client_answers_19dec() -> None:
+    _columns(
+        "79-client-answers-19dec", "The client's answers of 19 Dec: five changes",
+        "GGRC rates from the list; a dealer's named staff; handover to the dealer; commission per lead; dispatch report.",
+        "BUILT. FS-110: migrations 107 (dealer reach), 108 (commission), 109 (handover, dispatch index).",
+        [("s1", "A: GGRC save (quotation subsidy, application)\nevery line a list item, its rate and unit on the price date", BLUE),
+         ("s2", "B: a named employee sees the dealer's leads,\nquotations, orders; only the named quote or order for it", GREEN),
+         ("s3", "C: handover dealer_leads=keep_with_dealer\nowner cleared where the dealer works leads; rest to a person", VIOLET),
+         ("s4", "D: % on the lead; base less transport;\npayable full FP + 1 month; GET /dealer-commissions/mine", GREEN),
+         ("s5", "E: GET /reports/dispatches: lines or groups,\nvalue = taxable share dispatched; staff only", BLUE)],
+        [("d1", "rate_lock.check(): runs before the engine;\nproduct_required, rate_locked, uom_mismatch, product_not_priced", YELLOW),
+         ("d2", "ScopeSpec.looked_after: one generated branch\non select, insert, update; never delete; partners read only", GREEN),
+         ("d3", "dealer_document_guard(): trigger on quotation and\nsales_order; DLEMP is 403 not_dealer_employee", GREEN),
+         ("d4", "lead_commission_pct_guard(): staff only, needs the\napplication's dealer, frozen once approved or paid", GREEN)],
+        [("n1", "A PASTED GUARD MUST BE THE GENERATOR'S\n\n107 pins seven definers and refuses if the live set\ndiffers. test_every_live_guard_is_the_generators.", RED),
+         ("n2", "THE TRIGGER EXEMPTS THE TABLE OWNER\n\nInserts inside definers pass because current_user\nowns the table. Keep app tables owned by the migration role.", RED),
+         ("n3", "The calculator preview stays open to typed lines\n(GAP-690). Kept leads with nobody named are only\ncounted (GAP-685). Drip has no transport line (GAP-687).", YELLOW)])
+
 if __name__ == "__main__":
     print("generating flows:")
     f_system(); f_request(); f_permissions(); f_lead()
@@ -3023,4 +3061,5 @@ if __name__ == "__main__":
     f_partner_recruitment(); f_report_exports(); f_email_notices(); f_forecast_insights()
     f_district_offices(); f_website(); f_price_list_choice()
     f_partner_confirmed_win(); f_visits_km(); f_boq_templates()
+    f_dealer_quotations_employees(); f_client_answers_19dec()
     print(f"\nwrote to {OUT}")

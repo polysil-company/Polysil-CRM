@@ -7,10 +7,12 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-150 changes, newest first. Each title opens its entry.
+152 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-20 | [A dealer's own quotation, and who looks after a partner](changelog/entries/2026-12-20--feature--QUOT-019--a-dealer-s-own-quotation-and-who-looks-after-a-partner.md) | `feature` | `QUOT-019` `CHNL-012` `SUBS-020` |
+| 2026-12-20 | [The client's 19 Dec answers: GGRC price-list lines, named staff, handover, commission per lead, dispatch report](changelog/entries/2026-12-20--feature--SUBS-016--the-client-s-19-dec-answers-ggrc-price-list-lines-named.md) | `feature` | `SUBS-016` `QUOT-014` `CHNL-012` `ADMN-006` `SUBS-017` `SUBS-022` `LEAD-010` `RPT-008` |
 | 2026-12-16 | [Download PDF shows only when the complaint's PDF is ready](changelog/entries/2026-12-16--fix--CMPL-013--download-pdf-shows-only-when-the-complaint-s-pdf-is-ready.md) | `fix` | `CMPL-013` |
 | 2026-12-15 | [The website opens on its sign-in, at farmer-friendly text sizes, with a drawn farm scene](changelog/entries/2026-12-15--feature--SITE-001--website-sign-in-page.md) | `feature` | `SITE-001` |
 | 2026-12-15 | [BOQ templates in Subsidy masters, and Start from template in the calculator](changelog/entries/2026-12-15--feature--SUBS-020--boq-templates-and-start-from-template.md) | `feature` | `SUBS-020` `SUBS-021` `APP-017` `SITE-001` |
@@ -161,6 +163,211 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 20 December 2026
+
+### A dealer's own quotation, and who looks after a partner
+
+`feature` · `QUOT-019` `CHNL-012` `SUBS-020` · Claude · [entry](changelog/entries/2026-12-20--feature--QUOT-019--a-dealer-s-own-quotation-and-who-looks-after-a-partner.md)
+
+#### Before
+
+Every quotation was a farmer's: it started from a qualified lead, and there was no way to quote a dealer or distributor buying stock for itself. The client said "employees can't process existing dealers' and distributors' quotations" (BE-039). A partner also had no record of which staff look after it, so there was no "My dealers" (BE-040).
+
+The backend built both as FS-109 in PR #293 (`fix/dealer-quotations-employees`). It is open and not yet merged into `integration`.
+
+The nightly run of 17 Dec failed on a flaky test: `[SUBS-020] … asks to reload when someone else saved` timed out at 5 s.
+
+#### Now
+
+**A dealer's own quotation** (QUOT-019):
+
+- **New quotation** now sits on the Quotations list and on a dealer's page (for whoever may create quotations, on an open dealer with a territory).
+- With no lead, New quotation asks **who it's for**:
+  - **A farmer**: their quotation belongs to their lead, so it goes to the leads.
+  - **A dealer or distributor**: picked by name, code or contact person. Staff can tick **Only the dealers I look after** (`GET /lookups/partners?mine=true`). **Start the quotation** opens `/quotations/new?partner=<id>`, so the address can be shared.
+- The builder, titled **New quotation for a dealer**:
+  - names the dealer's code and "Dealer buying stock, at their rates";
+  - fills the party from the dealer record;
+  - offers Commercial or Industrial only;
+  - prices at the dealer's tier in its territory;
+  - saves with `partner_id` and no `lead_id`.
+- A dealer that is closed, has no territory, or isn't found shows an empty state with what to do next, not the form.
+- The backend's refusals land in the builder:
+  - `sales_type_needs_lead` on the sales type;
+  - `lead_or_partner_required`, `partner_not_readable`, `partner_closed`, `buyer_fixed`, `no_office` and `territory_without_state_code` above the form, in plain words.
+- On the quotation's page: "dealer's own purchase", with a link to the dealer instead of the lead, and **Buyer** in place of Channel partner. In the list, the number's subline shows **Dealer**. A new **Buyer** filter (Farmers or Dealers) sets `?buyer=`.
+- Orders:
+  - Place order never offers a dealer's purchase together with a farmer's quotation.
+  - `buyer_mixed`, `buyer_not_you` and `partner_closed` each get a title and a next step.
+
+**Who looks after a partner** (CHNL-012):
+
+- On the partner form, staff see **Looked after by**:
+  - up to ten colleagues, found by searching the staff directory;
+  - **Add me** for the signed-in user, whom the directory leaves out;
+  - each person can be taken off. Someone who has left stays on the list, marked "Has left", until taken off.
+  - At ten, the search turns off and says so.
+- The whole `employee_ids` list is sent on create (only when someone was chosen) and on edit (only when the set changed). The backend's `fields.employee_ids` refusal lands on the field.
+- The partner's page lists them under **Looked after by**, marked "left" where it applies.
+- Each row of the partner list says who looks after it ("With Aarav Desai +1"). **My dealers** (staff only, `?mine=true` in the URL) filters to the partners the signed-in user looks after, with `employee_id`.
+- Partner users don't see the field, the names in the list or the filter.
+
+**The flaky test**: it now pastes its two names instead of typing them, and has a 15 s budget like the other tests that wait out a button's failure flash.
+
+#### Discussion
+
+- **Mocked until #293 merges.** The contracts follow #293 as described in its PR and handover notes. The spec it references, `docs/specs/features/FS-109-dealer-quotations-and-employees.md`, is in no commit on any branch. New wire fields are optional:
+  - With no `buyer`, every quotation reads as a farmer's; with no `employees`, a partner reads as having nobody.
+  - On a backend before #293, creating a dealer's quotation is refused (it needs `lead_id`), `mine=true` is ignored and `employee_ids` is dropped.
+  - Check them on the dev API once #293 is deployed (Plan.md §9.2).
+- **The start page, not a dialog.** `/quotations/new` with no lead used to say "Start from a lead". It now asks who the quotation is for. The dealer goes in the URL, so a refresh or a shared link opens the same builder.
+- **Reused pickers.** The dealer search is the SO-012 `PartnerSearchField`, with `allowNone={false}` and `mine`. The colleague search is the `ChoicePicker` against `/staff-directory`, rather than the messages `PeoplePicker`: a form needs a compact field, not a ticked list.
+- **No seeded dealer quotations in the mock.** Seeding one would shift the existing list and order counts that other tests rely on. The tests and screenshots make one through the UI or the API.
+- **What the link grants** (BE-040 questions 2–5) is still the client's to decide. Today it only names people and filters "My dealers".
+
+#### Files changed
+
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md` — QUOT-019 and CHNL-012.
+- `src/features/quotations/api/quotations.schemas.ts` — `buyer` on quotations and list rows; `buyer` list param; the create request takes a lead or a dealer with `DEALER_SALES_TYPES`.
+- `src/features/quotations/api/quotations.api.ts` — `buyer` sent on the list; QUOT-019 as the Data ID of a dealer's create.
+- `src/features/quotations/hooks/use-quotation-list-params.ts` — `?buyer=`.
+- `src/features/quotations/components/quotation-start.tsx` — new: who a quotation is for.
+- `src/features/quotations/components/quotation-builder-pages.tsx` — `NewQuotation` takes `partnerId`; `NewDealerQuotation` with its empty states.
+- `src/features/quotations/components/quotation-builder.tsx` — the `create-dealer` mode: header, party, sales types, save body, refusals.
+- `src/features/quotations/components/quotation-detail.tsx`, `quotations-columns.tsx`, `quotations-toolbar.tsx` — the buyer on the page and the list, the Buyer filter and New quotation.
+- `src/app/(app)/(sales)/quotations/new/page.tsx` — reads `?partner=`.
+- `src/features/orders/lib/order-lifecycle.ts`, `src/features/orders/components/consolidate-quotations.tsx` — the buyer refusals; never gathering mixed buyers.
+- `src/features/partners/api/partners.schemas.ts`, `partners.api.ts`, `partners.queries.ts` — `employees`, `employee_ids`, `employee_id`, `searchStaff`.
+- `src/features/partners/components/partner-employees-field.tsx` (+ story) — new: Looked after by.
+- `src/features/partners/components/partner-form.tsx` — the field on the form; create and patch requests.
+- `src/features/partners/components/partner-detail.tsx` — Looked after by; New quotation.
+- `src/features/partners/components/partners-list.tsx`, `src/features/partners/hooks/use-partner-list-params.ts` — who looks after each; My dealers.
+- `src/features/leads/api/leads.api.ts`, `leads.queries.ts`, `src/features/leads/components/choice-picker.tsx` — `mine` and `allowNone` on the dealer search.
+- `src/mocks/` — dealer quotations (create, list, revise, send, order refusals), partner employees, `mine=true`.
+- `src/features/subsidy/components/boq-templates-ui.test.tsx` — the flaky test.
+- `Docs/Tested-Features.md`, `Docs/Plan.md` — the stories and §9.2.
+- `Docs/screenshots/quotations/dealer-*`, `Docs/screenshots/partners/employees-*` — new screens.
+
+#### Tests
+
+- `src/features/quotations/api/quotations.dealer.test.ts` — `[QUOT-019] A dealer's own quotation`: a draft with no lead in the dealer's territory; `?buyer=`; a closed dealer and no buyer refused; `partner_closed` on send.
+- `src/features/quotations/components/dealer-quotation.test.tsx`:
+  - `[QUOT-019] Who a new quotation is for`: the leads link; picking a dealer opens its builder; only my dealers.
+  - `[QUOT-019] NewQuotation for a dealer`: the party, Commercial and Industrial, and a save with no lead; a closed dealer; a missing one.
+- `src/features/partners/components/partner-employees.test.tsx`:
+  - `[CHNL-012] Who looks after a partner: the request`: unchanged sends nothing; a change sends the whole list; clearing sends `[]`; never for a partner user.
+  - `[CHNL-012] … on screen`: the page with someone who left; My dealers; no filter for a partner user; Add me and Take off saved; a colleague from the directory saved; the refusal on the field.
+- `src/features/orders/lib/order-lifecycle.test.ts` — `[QUOT-019] orderRefusal for a dealer's own quotations`.
+- `src/features/quotations/components/quotation-builder.test.tsx` — the no-lead test now expects the start page.
+- By hand, in the mock as Admin:
+  - Quotations → New quotation → pick Shree Ganesh Agro Agency → add an item → Save draft. Then set Buyer to Dealers on the list.
+  - Channel partners → Patel Agro Traders → Edit → take Meera Iyer off and Add me → Save. Then tick My dealers on the list.
+
+### The client's 19 Dec answers: GGRC price-list lines, named staff, handover, commission per lead, dispatch report
+
+`feature` · `SUBS-016` `QUOT-014` `CHNL-012` `ADMN-006` `SUBS-017` `SUBS-022` `LEAD-010` `RPT-008` · Claude · [entry](changelog/entries/2026-12-20--feature--SUBS-016--the-client-s-19-dec-answers-ggrc-price-list-lines-named.md)
+
+#### Before
+
+The client answered our open questions on 19 Dec. The backend built the answers as FS-110 in PR #294 (`fix/client-answers-19dec`), merged into `integration` on 21 Dec and deployed to staging, with a handover note (`backend/docs/handover/client-answers-19-dec.md`) and generated API docs. The frontend had none of it:
+
+- Under GGRC, a designer could type any rate and unit on a subsidy line.
+- Anyone with partner edit could change who looks after a partner, and anyone with quotation rights could quote for any dealer.
+- Handing a leaver's work over moved every lead to one person, including leads a dealer was working.
+- The dealer's commission % came from the rate table, transportation wasn't deducted, a commission could be paid the day it was approved, and a dealer couldn't see its own commissions.
+- There was no dispatch report for material planning.
+
+#### Now
+
+**Part A · GGRC lines come from the price list** (QUOT-014, SUBS-002, SUBS-005):
+
+- Under GGRC each line is picked from the price list and priced through `POST /pricing/quote-lines`. The price date and list are the quotation's; when starting an application they come from the lead's accepted subsidised quotation, or else today in the lead's area.
+- The rate and unit are read-only ("Pricing…" while it asks); only the quantity is typed. A notice explains this.
+- An item the list doesn't price leaves the rate blank, with "Pick from the price list" on its line.
+- The backend's `product_required`, `product_not_priced`, `uom_mismatch` and `rate_locked` land on the line they name.
+- Revising a GGRC quotation on a new price date says its subsidy wasn't carried over (`subsidy_not_carried`).
+
+**Part B · Who may change a dealer** (CHNL-012, QUOT-019):
+
+- Only an administrator (partners edit at global scope) changes **Looked after by**. Others see the list read-only, and `employees_admin_only` lands on the field.
+- The officer named on a dealer, without partner edit, gets **Edit contact**: the contact person, mobile, email and address only.
+- Once a dealer has named staff, only they (or an administrator) quote for it or order for it. Others don't see **New quotation** there, and `not_dealer_employee` reads "Only the dealer's named staff can do this".
+
+**Part C · Handover keeps dealers' leads** (ADMN-006):
+
+- The handover dialog asks: **Hand them over too**, or **Keep them with the dealer**.
+- Keeping them makes the person optional ("Hand the rest over to"). The backend's `to_user_id` refusal lands on that field when someone is still needed.
+- The summary says how many leads stayed with their dealer, and warns when some of them are with a dealer nobody on staff looks after.
+
+**Part D · Commission per lead** (LEAD-010, SUBS-016, SUBS-017, SUBS-022):
+
+- **On the lead**: a **Dealer commission** item once a dealer is assigned. Staff who may edit leads **Set**, **Change** or **Clear** it (0 to 25, checked before sending; a won lead takes this change alone). The refusals `commission_pct_staff_only`, `commission_dealer_mismatch` and `commission_settled` read in plain words, and a 422 lands on the field. Partner users see the % read-only once it is set.
+- **Recording stage 18**:
+  - takes **Transportation** (deducted from the base) and an optional **Commission %**. Left empty, the lead's % applies; one typed here is kept as "Typed when recording";
+  - with no % anywhere, the form asks for one, as the backend does (`commission_pct_missing`);
+  - the recorded card shows the % with where it came from, and the payable-from date.
+- **Accounts**:
+  - pay is hidden before **Payable from** (full FP + a calendar month), and `not_yet_payable` explains it;
+  - a new **Payable now** view (`?due=true`);
+  - approving after the lead's % moved says to record it again (`commission_pct_changed`).
+- **My commissions** (new menu item for dealer and distributor logins, `/my-commissions`, `GET /dealer-commissions/mine`):
+  - two figures, **On the way** and **Paid**;
+  - each commission with its farmer, where it stands in the dealer's words (Being checked, Being corrected, Approved, Paid) and when the money comes;
+  - loading, empty and error states.
+
+**Part E · Dispatch report** (RPT-008): **Reports → Dispatches** for staff with dispatch and sales orders.
+
+- Each dispatch line in the window: product, dispatch number, day, dealer, quantity, order type and value.
+- Or totals by product, category, dealer, district, state, office, month or order type.
+- Quantities stay per unit ("120 MTR, 40 NOS"). Value is the taxable amount for the share dispatched.
+- Extra filters: **Product**, **Category**, **Dealer**, **Office** and **Order type**, besides the window and areas.
+- Products, dealers and offices are searched on the server, from a search box at the top of their pill, so a long catalogue or partner list is never cut at its first page. The pill keeps the chosen name once the search moves on. A value opened from a shared link shows the dealer's name, or "1 chosen" for a product or office.
+- Excel, CSV and PDF as on every report, and a card on the reports home.
+
+#### Discussion
+
+- **Contract checked against staging (21 Dec).** #294 merged and staging's `/openapi.json` serves `GET /dealer-commissions/mine`, `GET /reports/dispatches` (with `org_unit_id`), `commission_pct` on `PATCH /leads/{id}` and `dealer_leads` on the handover. Every field the frontend reads matches its schema there. The screens are not yet walked on staging with a real login.
+- **Built before #294 merged.** The handover names a spec, `docs/specs/features/FS-110-client-answers-19-dec.md`, but it is in no commit on any branch. So this follows the handover, the generated API docs on that branch and the backend code (`api/services/rate_lock.py`, `reports.py`). Every new wire field is optional or defaulted (`transportation` "0.00", `commission_pct_source` "table", `payable_from` null), so the backend before #294 reads as before.
+- **GGRC pricing** asks the same endpoint the quotation lines use, with `sales_type: subsidised` and the quotation's list and date, so the rate shown is the one the backend will check.
+- **A seeded commission recorded before FS-110** keeps source "table" and no payable-from date, so it stays payable at once.
+- **Office, product and dealer filters search on the server.** `SingleFilterPill` takes an optional `search` (a search box above its options, which scroll under it) and `selectedLabel` (the chosen value's name when the options don't hold it). Every other pill is unchanged. Offices come from `GET /org-units?is_open=true`, readable by anyone signed in.
+- **My commissions has history in the mock.** Two older closed files of the demo dealer (Shah Agro Traders) carry an approved commission, payable now, and a paid one. They appear in the staff list too, with working links.
+- **The commission % on the lead** is staff only on screen as well as in the backend. A partner sees it, read-only, once set.
+
+#### Files changed
+
+- `src/features/subsidy/lib/rate-lock.ts` (new), `lib/calculator-draft.ts`, `hooks/use-subsidy-calculation.ts`, `components/calculator-inputs.tsx`, `boq-product-picker.tsx`, `subsidy-calculator.tsx`, `start-application.tsx` — the GGRC rate lock.
+- `src/features/quotations/components/quotation-subsidy.tsx` — the price source, saved refusals and the not-carried notice.
+- `src/lib/auth/permissions.ts`, `src/features/session/hooks/use-session.ts` — `canEverywhere` and `useCanEverywhere`.
+- `src/lib/api/error-messages.ts` — `not_dealer_employee`, `employees_admin_only`.
+- `src/features/partners/` — `you_look_after`, the read-only list, Edit contact, New quotation per dealer.
+- `src/features/users/api/users.schemas.ts`, `components/person-dialogs.tsx` — keep dealers' leads.
+- `src/features/commission/` — schemas, API, queries, labels, the % and transportation fields, payable-from, Payable now, and `components/my-commissions.tsx` (new).
+- `src/features/leads/api/leads.schemas.ts`, `components/lead-commission-pct.tsx` (new), `lead-detail.tsx` — the commission % on the lead.
+- `src/app/(app)/my-commissions/page.tsx` (new), `src/components/layout/navigation.ts` — My commissions for partners.
+- `src/features/reports/` — the dispatch report: schema, API, catalogue, `components/dispatch-filters.tsx` (new, with searched Product, Dealer and Office pills), body, view and home card.
+- `src/components/patterns/filter-pill.tsx` — optional `search` and `selectedLabel` on `SingleFilterPill`.
+- `src/features/leads/components/lead-commission-pct.tsx` — takes `CommissionPctLead`, the five fields it reads.
+- Stories: `src/components/patterns/filter-pill.stories.tsx` (searched and from-a-link), `src/features/reports/components/dispatch-filters.stories.tsx`, `src/features/commission/components/my-commissions.stories.tsx`, `src/features/leads/components/lead-commission-pct.stories.tsx` (new).
+- `src/mocks/` — `handlers/rate-lock.ts` (new); the commission, leads, partners, quotations, orders, users, subsidy applications and reports mocks follow #294; `data/sessions.ts` exports `MOCK_DEMO_DEALER`, whose older closed files seed My commissions.
+- `src/lib/data-ids/registry.ts`, `Docs/Data-IDs.md`, `Docs/Tested-Features.md`, `Docs/Plan.md` — SUBS-022 and RPT-008, the stories, §9.2.
+
+#### Tests
+
+- `src/features/quotations/components/quotation-subsidy.test.tsx` — "[QUOT-014] GGRC lines come from the price list (FS-110)".
+- `src/features/subsidy/api/subsidy-applications.test.ts` — the rate-lock refusals on applications.
+- `src/features/quotations/api/quotations.dealer.test.ts` — "[QUOT-019] Only a dealer's named staff quote for it (FS-110)".
+- `src/features/partners/components/partner-employees.test.tsx` — "[CHNL-012] Who may change a partner (FS-110)".
+- `src/lib/auth/permissions.test.ts` — "[CHNL-012] canEverywhere".
+- `src/features/users/components/users-ui.test.tsx` — "[ADMN-006] Handover keeps dealers' leads with the dealer (FS-110)".
+- `src/features/commission/components/commission.test.tsx` — the lead's %, typed %, transportation, `commission_pct_missing`, `commission_pct_changed`, `not_yet_payable`, Payable now, `staff_only` and `dealer_only`, and "[SUBS-022] My commissions — the screen (FS-110)".
+- `src/features/leads/components/lead-commission-pct.test.tsx` — "[LEAD-010] The dealer's commission on a lead (FS-110)".
+- `src/components/layout/navigation.test.ts` — My commissions for partners only.
+- `src/features/reports/components/reports.test.tsx` — "[RPT-008] The dispatch report (FS-110)": now also `org_unit_id` matching the office group, the product search keeping the picked name, and the Office pill.
+- `src/components/patterns/filter-pill.test.tsx` — a searched pill and a chosen value the options don't hold.
+- Stories render with no accessibility violations (`vitest --project storybook` on the four story files: 18 passed).
+- By hand, on mocks, at 360px dark and 1440px light: as Admin, a subsidised GGRC quotation's subsidy step with an item picked (rate and unit read-only); a won lead's commission; Reports → Dispatches searched by product and filtered by office; the handover dialog keeping dealers' leads. As a dealer, My commissions with an approved and a paid commission. No horizontal overflow.
 
 ## 16 December 2026
 

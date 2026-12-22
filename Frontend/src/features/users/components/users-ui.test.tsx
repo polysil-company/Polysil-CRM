@@ -180,6 +180,78 @@ describe("[ADMN-002] PersonDetail", () => {
   });
 });
 
+describe("[ADMN-006] Handover keeps dealers' leads with the dealer (FS-110)", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  /** Kajal owns exactly these open leads and no open task. */
+  function kajalOwns(dealers: readonly (string | null)[]): void {
+    const kajal = mockDb.users.find((item) => item.full_name === "Kajal Solanki");
+    if (kajal === undefined) throw new Error("No Kajal");
+    const owner = { id: kajal.id, full_name: kajal.full_name };
+    for (const lead of mockDb.leads) {
+      if (lead.owner?.id === kajal.id) lead.owner = null;
+    }
+    for (const task of mockDb.tasks) {
+      if (task.assigned_to?.id === kajal.id) task.status = "done";
+    }
+    const open = mockDb.leads.filter((lead) => lead.stage === "qualified");
+    dealers.forEach((name, index) => {
+      const lead = open[index];
+      if (lead === undefined) throw new Error("Not enough open leads");
+      const dealer = mockDb.partners.find((item) => item.name === name);
+      lead.owner = owner;
+      lead.assigned_partner =
+        dealer === undefined
+          ? null
+          : { id: dealer.id, name: dealer.name, partner_type: dealer.partner_type };
+    });
+  }
+
+  async function openHandover(): Promise<{
+    user: ReturnType<typeof userEvent.setup>;
+    dialog: HTMLElement;
+  }> {
+    signInAs("admin");
+    const user = show(<PersonDetail userId={idOf("Kajal Solanki")} />);
+    await user.click(await screen.findByRole("button", { name: "More actions for Kajal Solanki" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Hand over leads and tasks" }));
+    const dialog = await screen.findByRole("dialog");
+    return { user, dialog };
+  }
+
+  it("keeps leads with their dealers, with no person, and warns of those nobody works", async () => {
+    kajalOwns(["Patel Agro Traders", "Ambika Krishi Kendra"]);
+    const { user, dialog } = await openHandover();
+
+    await user.click(within(dialog).getByRole("radio", { name: /Keep them with the dealer/ }));
+    expect(within(dialog).getByText("Hand the rest over to")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Hand over" }));
+
+    expect(await within(dialog).findByText(/2 leads stay with their dealer/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("status")).toHaveTextContent(
+      "1 of the kept leads is with a dealer nobody on staff looks after",
+    );
+    expect(mockDb.leads.filter((lead) => lead.owner?.full_name === "Kajal Solanki")).toHaveLength(
+      0,
+    );
+  });
+
+  it("asks for a person when a lead has no working dealer", async () => {
+    kajalOwns(["Patel Agro Traders", null]);
+    const { user, dialog } = await openHandover();
+
+    await user.click(within(dialog).getByRole("radio", { name: /Keep them with the dealer/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Hand over" }));
+
+    expect(
+      await within(dialog).findByText(
+        /Some leads have no working dealer, or open tasks need a person/,
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("[ADMN-003] NewPerson", () => {
   beforeEach(reset);
   afterEach(reset);

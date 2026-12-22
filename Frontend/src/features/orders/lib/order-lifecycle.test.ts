@@ -229,3 +229,21 @@ describe("[SO-007] Amend an approved order", () => {
     });
   });
 });
+
+describe("[QUOT-019] orderRefusal for a dealer's own quotations", () => {
+  it("explains a mix of a dealer's purchase and a farmer's", () => {
+    expect(orderRefusal(refused(422, "buyer_mixed")).title).toBe(
+      "A dealer's purchase and a farmer's can't share an order",
+    );
+  });
+
+  it("explains another dealer's quotation", () => {
+    expect(orderRefusal(refused(422, "buyer_not_you")).message).toBe(
+      "You can order only your own quotations.",
+    );
+  });
+
+  it("asks to reopen a closed dealer", () => {
+    expect(orderRefusal(refused(422, "partner_closed")).title).toBe("The dealer was closed");
+  });
+});

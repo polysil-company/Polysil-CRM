@@ -238,6 +238,9 @@ async def list_partners(
     parent_id: Annotated[str | None, Query(pattern=UUID_RE,
                                             description="Children of this partner.")] = None,
     is_active: Annotated[bool | None, Query()] = None,
+    employee_id: Annotated[str | None, Query(
+        pattern=UUID_RE, description="FS-109: the partners this staff user looks after now "
+                                     "(\"my dealers\" with your own id).")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(description="From a previous page's next_cursor.")] = None,
 ) -> PartnerPage:
@@ -245,8 +248,8 @@ async def list_partners(
     ones in its territories, a distributor or dealer its own subtree. An empty list
     means nothing in your scope; 403 means you may not view partners at all."""
     return await service.list_partners(db, caller, q=q, partner_type=partner_type,
-                                       parent_id=parent_id, is_active=is_active, limit=limit,
-                                       cursor=cursor)
+                                       parent_id=parent_id, is_active=is_active,
+                                       employee_id=employee_id, limit=limit, cursor=cursor)
 
 
 @partners.get("/export", response_class=Response, responses={**_ERRORS, **EXPORT_RESPONSE},
@@ -297,12 +300,17 @@ async def create_partner(body: PartnerCreate, db: DbSession, caller: CallerDep, 
 
 
 @partners.patch("/{item_id}", response_model=Envelope[Partner], responses=_MUTATION_ERRORS,
-                dependencies=[Depends(require("partners", "edit"))])
+                dependencies=[Depends(require("partners", "view"))])
 async def patch_partner(item_id: ItemId, body: PartnerPatch, db: DbSession, caller: CallerDep,
                         claims: Claims, idem: IdemKey) -> JSONResponse:
     """Correct a partner. Send only what changes. A partner editing its own subtree
     may change name, contact name, mobile, email, address, GSTIN and PAN; credit
-    terms, the territory and the type are staff-only or never change."""
+    terms, the territory and the type are staff-only or never change.
+
+    Staff need partner edit permission, except a dealer's named employee
+    (`you_look_after`), who may change the contact name, mobile, email and address of
+    that dealer from any area. Only an administrator changes `employee_ids`
+    (`403 employees_admin_only`); sending the list back unchanged is fine."""
     payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
 
     async def work() -> tuple[int, dict]:

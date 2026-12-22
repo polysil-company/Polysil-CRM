@@ -656,3 +656,16 @@ def test_installation_prints_below_the_sub_total_and_drops_the_rate_label() -> N
     flat = _flat(doc)
     assert "Sub Total ₹1,768.10 Installation Charges ₹1,000.00" in flat
     assert "CGST @" not in flat
+
+
+def test_a_dealers_own_purchase_names_the_dealer_once_as_the_buyer() -> None:
+    """FS-109: with partner_buyer the Dealer row goes and the party is the Buyer."""
+    from worker import sample_quotation
+
+    doc = sample_quotation.document()
+    doc["print"]["partner_buyer"] = True
+    html = render_html(doc)
+    assert "Dealer Name and Contact detail" not in html
+    assert ">Buyer<" in html and "Farmer/Client Name" not in html
+    plain = render_html(sample_quotation.document())
+    assert "Dealer Name and Contact detail" in plain and "Farmer/Client Name" in plain

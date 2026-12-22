@@ -14,6 +14,9 @@ import { renderWithProviders } from "@/test/render";
 
 import { SubsidyMasters } from "./subsidy-masters";
 
+/** A test that waits out the save button's failure flash more than once. */
+const SLOW_TEST = { timeout: 15_000 };
+
 function signInAs(role: Role): void {
   writeMockRole(role);
   server.use(http.get(buildApiUrl("/auth/me"), () => HttpResponse.json(mockMeFor(role))));
@@ -82,37 +85,48 @@ describe("[SUBS-020] BOQ templates in Subsidy masters", () => {
     expect(mockDb.boqTemplates[0]?.rows).toHaveLength(6);
   });
 
-  it("asks to reload when someone else saved first, and puts a taken name on its field", async () => {
-    signInAs("admin");
-    const user = show();
-    const form = await openTemplate(user, /Mini sprinkler 6 × 6 m/);
-    const name = within(form).getByRole("textbox", { name: "Name" });
-    await user.clear(name);
-    await user.type(name, "drip 12 mm online (old)");
-    await user.click(within(form).getByRole("button", { name: "Save template" }));
-    expect(
-      await within(form).findByText("A template with this name exists (it may be retired)."),
-    ).toBeInTheDocument();
+  // Two refusals in a row, with the button's failure flash between them: more than the default
+  // 5 s on a busy CI runner (the nightly of 17 Dec timed out here). Names are pasted, not typed,
+  // so each is one change instead of twenty re-renders of the form.
+  it(
+    "asks to reload when someone else saved first, and puts a taken name on its field",
+    SLOW_TEST,
+    async () => {
+      signInAs("admin");
+      const user = show();
+      const form = await openTemplate(user, /Mini sprinkler 6 × 6 m/);
+      const name = within(form).getByRole("textbox", { name: "Name" });
+      await user.clear(name);
+      await user.paste("drip 12 mm online (old)");
+      await user.click(within(form).getByRole("button", { name: "Save template" }));
+      expect(
+        await within(form).findByText("A template with this name exists (it may be retired)."),
+      ).toBeInTheDocument();
 
-    server.use(
-      http.put(buildApiUrl("/subsidy/boq-templates/:id"), () =>
-        HttpResponse.json(
-          { error: { code: "stale_version", message: "Changed." } },
-          { status: 409 },
+      server.use(
+        http.put(buildApiUrl("/subsidy/boq-templates/:id"), () =>
+          HttpResponse.json(
+            { error: { code: "stale_version", message: "Changed." } },
+            { status: 409 },
+          ),
         ),
-      ),
-    );
-    await user.clear(name);
-    await user.type(name, "Mini sprinkler 6 × 6 m, checked");
-    // The button shows the failure for a moment, then is itself again.
-    await user.click(
-      await within(form).findByRole("button", { name: "Save template" }, { timeout: 4000 }),
-    );
-    expect(
-      await within(form).findByText("Someone changed this template. Reload to see their version."),
-    ).toBeInTheDocument();
-    expect(within(form).getByRole("button", { name: "Reload their version" })).toBeInTheDocument();
-  });
+      );
+      await user.clear(name);
+      await user.paste("Mini sprinkler 6 × 6 m, checked");
+      // The button shows the failure for a moment, then is itself again.
+      await user.click(
+        await within(form).findByRole("button", { name: "Save template" }, { timeout: 4000 }),
+      );
+      expect(
+        await within(form).findByText(
+          "Someone changed this template. Reload to see their version.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        within(form).getByRole("button", { name: "Reload their version" }),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("retires a template and brings it back", async () => {
     signInAs("admin");

@@ -274,3 +274,128 @@ describe("[RPT-003] Lead360Card", () => {
     });
   });
 });
+
+describe("[RPT-008] The dispatch report (FS-110)", () => {
+  afterEach(reset);
+
+  /** A wide window, so the seeded dispatches fall inside whatever day the test runs. */
+  const WIDE: ReportParams = {
+    ...DEFAULTS,
+    from: shiftCalendarDay(todayInIndia(), -365),
+    to: todayInIndia(),
+  };
+
+  it("lists each line, and groups them with the same totals", async () => {
+    signInAs("admin");
+    const lines = await getReport("dispatches", WIDE);
+    expect(lines.groupBy).toBeNull();
+    expect(lines.rows.length).toBeGreaterThan(0);
+    expect(lines.rows.every((row) => row.kind === "line")).toBe(true);
+
+    const byProduct = await getReport("dispatches", { ...WIDE, groupBy: "product" });
+    expect(byProduct.rows.every((row) => row.kind === "group")).toBe(true);
+    expect(byProduct.totals).toEqual(lines.totals);
+
+    const byDealer = await getReport("dispatches", { ...WIDE, groupBy: "dealer" });
+    expect(byDealer.totals.value).toBe(lines.totals.value);
+
+    await expect(getReport("dispatches", { ...WIDE, groupBy: "colour" })).rejects.toMatchObject({
+      status: 422,
+    });
+  });
+
+  it("narrows to an order type, and is for staff with dispatch and orders", async () => {
+    signInAs("admin");
+    const exports = await getReport("dispatches", {
+      ...WIDE,
+      dispatch: {
+        productId: null,
+        categoryId: null,
+        partnerId: null,
+        officeId: null,
+        orderTypes: ["export"],
+      },
+    });
+    expect(exports.rows.every((row) => row.kind !== "line" || row.orderType === "export")).toBe(
+      true,
+    );
+
+    signInAs("dealer");
+    await expect(getReport("dispatches", WIDE)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("shows the lines, then regroups by product from the By filter", async () => {
+    signInAs("admin");
+    const user = show(
+      <ReportView name="dispatches" />,
+      `?from=${WIDE.from ?? ""}&to=${WIDE.to ?? ""}`,
+    );
+
+    const table = await screen.findByRole("table", { name: "Dispatch lines, oldest first" });
+    expect(within(table).getByRole("rowheader", { name: "Total" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Order type/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /By/ }));
+    await user.click(await screen.findByRole("radio", { name: "Product" }));
+    expect(await screen.findByRole("table", { name: "Dispatches by product" })).toBeInTheDocument();
+  });
+
+  it("narrows to one office with org_unit_id, matching that office's group", async () => {
+    signInAs("admin");
+    const byOffice = await getReport("dispatches", { ...WIDE, groupBy: "office" });
+    const first = byOffice.rows.find((row) => row.kind === "group" && row.key.id !== null);
+    if (first?.kind !== "group" || first.key.id === null) throw new Error("No office group");
+
+    const one = await getReport("dispatches", {
+      ...WIDE,
+      dispatch: {
+        productId: null,
+        categoryId: null,
+        partnerId: null,
+        officeId: first.key.id,
+        orderTypes: [],
+      },
+    });
+    expect(one.totals.value).toBe(first.value);
+  });
+
+  it("searches products on the server, and keeps the picked name once the search moves on", async () => {
+    signInAs("admin");
+    const user = show(
+      <ReportView name="dispatches" />,
+      `?from=${WIDE.from ?? ""}&to=${WIDE.to ?? ""}`,
+    );
+    await screen.findByRole("table", { name: "Dispatch lines, oldest first" });
+
+    await user.click(screen.getByRole("button", { name: /^Product/ }));
+    const box = await screen.findByRole("searchbox", { name: "Search products" });
+    await user.type(box, "elbow");
+    const elbow = await screen.findByRole("radio", { name: "PVC ELBOW 90 MM" });
+    await waitFor(() => {
+      expect(screen.queryByRole("radio", { name: /EMITTING PIPE/ })).not.toBeInTheDocument();
+    });
+    await user.click(elbow);
+
+    await user.clear(box);
+    await user.type(box, "zzz-nothing");
+    expect(await screen.findByText("No products match “zzz-nothing”.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Product.*PVC ELBOW 90 MM/ })).toBeInTheDocument();
+  });
+
+  it("filters by office from its own pill", async () => {
+    signInAs("admin");
+    const user = show(
+      <ReportView name="dispatches" />,
+      `?from=${WIDE.from ?? ""}&to=${WIDE.to ?? ""}`,
+    );
+    await screen.findByRole("table", { name: "Dispatch lines, oldest first" });
+
+    await user.click(screen.getByRole("button", { name: /^Office/ }));
+    expect(await screen.findByRole("searchbox", { name: "Search offices" })).toBeInTheDocument();
+    const group = await screen.findByRole("radiogroup", { name: "Filter by office" });
+    const [office] = within(group).getAllByRole("radio");
+    if (office === undefined) throw new Error("No offices");
+    await user.click(office);
+    expect(await screen.findByRole("button", { name: "Reset filters" })).toBeInTheDocument();
+  });
+});

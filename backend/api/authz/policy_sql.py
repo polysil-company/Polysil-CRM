@@ -22,6 +22,9 @@ from api.domain.authz import ScopeSpec
 USER = "(SELECT app_current_user_id())"
 ORG = "(SELECT app_current_org_unit())"
 PARTNER = "(SELECT app_current_partner())"
+# FS-110: the dealers the caller is named on. A set, so it reads as one hashed
+# SubPlan per statement rather than an InitPlan; the plan test checks that.
+LOOKED_AFTER = "(SELECT app_looked_after_partners())"
 
 
 def scope_call(module: str) -> str:
@@ -88,7 +91,17 @@ def _branches(spec: ScopeSpec, *, write: bool = False) -> list[tuple[str, str]]:
     return out
 
 
-def _or_branches(spec: ScopeSpec, *, for_write: bool = False, write: bool = False) -> str:
+def looked_after_predicate(spec: ScopeSpec) -> str | None:
+    """The named-employee branch (FS-110 D-11), or None when the spec has none. Not
+    guarded on app_scope(): it is a reach, not a scope, and the restrictive
+    permission policies still gate every action."""
+    if spec.looked_after is None:
+        return None
+    return f"{spec.looked_after} IN {LOOKED_AFTER}"
+
+
+def _or_branches(spec: ScopeSpec, *, for_write: bool = False, write: bool = False,
+                 looked: bool = True) -> str:
     """For writes on a table whose subtree branch is keyed on its own id, the new
     row has no closure entry yet, so the branch also accepts the row's same-table
     parent being in the subtree. A dealer creates a sub-dealer under itself; a
@@ -102,6 +115,9 @@ def _or_branches(spec: ScopeSpec, *, for_write: bool = False, write: bool = Fals
             guard = f"{scope_call(spec.module)} = '{scope}'"
             p = f"{guard}\n  AND (({branch_predicate(spec, scope)}) OR ({parent_pred}))"
         parts.append(f"({p})")
+    branch = looked_after_predicate(spec) if looked else None
+    if branch:
+        parts.append(f"({branch})")
     return "\n  OR ".join(parts)
 
 
@@ -165,6 +181,9 @@ def policies_for(spec: ScopeSpec) -> list[str]:
 
     for scope, pred in _branches(spec):
         out.append(f"CREATE POLICY {t}_sel_{scope} ON {t} FOR SELECT USING (\n  {pred}\n)")
+    looked = looked_after_predicate(spec)
+    if looked:
+        out.append(f"CREATE POLICY {t}_sel_looked_after ON {t} FOR SELECT USING (\n  {looked}\n)")
 
     # The self exemption has to be a PERMISSIVE branch as well as the restrictive
     # clause below. Every scope branch is guarded on app_scope(), which is NULL for
@@ -184,8 +203,12 @@ def policies_for(spec: ScopeSpec) -> list[str]:
 
     # Writes reach less than reads on org_subtree_via (FS-020); for every other
     # spec the two are the same text, so their policies do not change.
-    write_scope_or = _or_branches(spec, write=True)
-    write_or = _or_branches(spec, for_write=True)
+    # FS-110: the named-employee reach writes only where the spec allows it, and
+    # never deletes (EC-13, plan review delta 1)
+    lw = spec.looked_after_writes
+    write_scope_or = _or_branches(spec, write=True, looked=lw)
+    del_scope_or = _or_branches(spec, write=True, looked=False)
+    write_or = _or_branches(spec, for_write=True, looked=lw)
     parents = _parents(spec)
     check = write_or if not parents else f"({write_or})\n  AND {parents}"
     # UPDATE re-validates no parent (cross-vendor B-2, see _parents): a parent
@@ -199,7 +222,7 @@ def policies_for(spec: ScopeSpec) -> list[str]:
                f"WITH CHECK (\n  {upd_check}\n)")
     out.append(f"CREATE POLICY {t}_upd_perm ON {t} AS RESTRICTIVE FOR UPDATE USING (\n"
                f"  {perm_call(m, 'edit')}\n)")
-    out.append(f"CREATE POLICY {t}_del ON {t} FOR DELETE USING (\n  {write_scope_or}\n)")
+    out.append(f"CREATE POLICY {t}_del ON {t} FOR DELETE USING (\n  {del_scope_or}\n)")
     out.append(f"CREATE POLICY {t}_del_perm ON {t} AS RESTRICTIVE FOR DELETE USING (\n"
                f"  {perm_call(m, 'delete')}\n)")
     return out
@@ -221,6 +244,8 @@ def indexes_for(spec: ScopeSpec) -> list[str]:
 def drop_policies_for(spec: ScopeSpec) -> list[str]:
     t = spec.table
     names = [f"{t}_sel_{s}" for s, _ in _branches(spec)]
+    if spec.looked_after:
+        names.append(f"{t}_sel_looked_after")
     if spec.self_column:
         names.append(f"{t}_sel_self")
     names += [f"{t}_res_perm", f"{t}_res_deleted", f"{t}_ins", f"{t}_ins_perm",

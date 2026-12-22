@@ -24,12 +24,25 @@ function reportQuery(name: ReportName, params: ReportParams): Record<string, str
     team_of: params.teamOf ?? undefined,
     roles: params.roles.length === 0 ? undefined : params.roles.join(","),
     [name === "territory-performance" ? "level" : "group_by"]: params.groupBy ?? undefined,
+    // RPT-008 · The dispatch report's own filters (FS-110 Part E).
+    product_id: params.dispatch?.productId ?? undefined,
+    category_id: params.dispatch?.categoryId ?? undefined,
+    partner_id: params.dispatch?.partnerId ?? undefined,
+    org_unit_id: params.dispatch?.officeId ?? undefined,
+    order_type:
+      params.dispatch === undefined || params.dispatch.orderTypes.length === 0
+        ? undefined
+        : params.dispatch.orderTypes.join(","),
   };
 }
 
-/** RPT-007 · The visits and km report has its own Data ID (FS-106); the rest are RPT-002. */
-export function reportDataId(name: ReportName): "RPT-002" | "RPT-007" {
-  return name === "visits-km" ? "RPT-007" : "RPT-002";
+/**
+ * RPT-007 · The visits and km report has its own Data ID (FS-106), and so does RPT-008, the
+ * dispatch report (FS-110); the rest are RPT-002.
+ */
+export function reportDataId(name: ReportName): "RPT-002" | "RPT-007" | "RPT-008" {
+  if (name === "visits-km") return "RPT-007";
+  return name === "dispatches" ? "RPT-008" : "RPT-002";
 }
 
 function fetchReport<TSchema extends z.ZodType>(
@@ -102,6 +115,8 @@ const FETCHERS: { readonly [N in ReportName]: ReportFetcher<N> } = {
     fetchReport("insights", REPORT_SCHEMAS.insights, params, signal).then(({ data }) => data),
   "visits-km": (params, signal) =>
     fetchReport("visits-km", REPORT_SCHEMAS["visits-km"], params, signal).then(({ data }) => data),
+  dispatches: (params, signal) =>
+    fetchReport("dispatches", REPORT_SCHEMAS.dispatches, params, signal).then(({ data }) => data),
 };
 
 /** RPT-002 · GET /reports/{name}: its rows, totals and the filters the figures used. */

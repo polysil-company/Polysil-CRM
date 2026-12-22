@@ -126,6 +126,15 @@ class PartnerParent(BaseModel):
     partner_type: str
 
 
+class PartnerEmployee(BaseModel):
+    """FS-109 (BE-040): a staff user who looks after the partner."""
+
+    id: str
+    full_name: str
+    is_active: bool = Field(description="False once the person is switched off or deleted. "
+                                        "The link stays until someone removes it.")
+
+
 class Partner(BaseModel):
     """A channel partner. `credit_limit` and `payment_terms_days` are null for a
     partner caller reading its own subtree; staff see them."""
@@ -151,6 +160,17 @@ class Partner(BaseModel):
         description="Null unless the reader may edit partners.")
     is_active: bool
     users: int = Field(description="Active partner users anchored here.")
+    employees: list[PartnerEmployee] = Field(
+        default_factory=list,
+        description="FS-109 (BE-040): the staff who look after this partner now, by name. The "
+                    "whole list: send it back whole as employee_ids. Since FS-110 they reach "
+                    "the partner and its leads, quotations and orders from any area, and only "
+                    "they (or admin) quote and order for it.")
+    you_look_after: bool = Field(
+        default=False,
+        description="FS-110: true when the caller is one of the active `employees`. They may "
+                    "edit the contact name, mobile, email and address even without partner "
+                    "edit permission.")
     created_at: str
 
 
@@ -164,6 +184,12 @@ class PartnerStateChange(Partner):
 
     users_inactive: int = Field(description="Partner users anchored here who are inactive. "
                                             "Reopening restores none of them.")
+
+
+_EMPLOYEE_IDS = ("FS-109 (BE-040): the staff who look after this partner, the whole set; [] "
+                 "removes everyone. Staff only (a partner login: 422 set by staff only). At "
+                 "most 10. A new id must be an active staff user, from any office; one already "
+                 "linked is kept whatever its state.")
 
 
 class PartnerCreate(BaseModel):
@@ -190,6 +216,8 @@ class PartnerCreate(BaseModel):
                                                   description="Staff only. Rupees.")]
     payment_terms_days: Annotated[int | None, Field(default=None, ge=0, le=365,
                                                     description="Staff only.")]
+    employee_ids: Annotated[list[Annotated[str, Field(pattern=UUID_RE)]] | None, Field(
+        default=None, max_length=50, description=_EMPLOYEE_IDS)]
 
 
 class PartnerPatch(BaseModel):
@@ -213,3 +241,5 @@ class PartnerPatch(BaseModel):
                                                   description="Staff only.")]
     payment_terms_days: Annotated[int | None, Field(default=None, ge=0, le=365,
                                                     description="Staff only.")]
+    employee_ids: Annotated[list[Annotated[str, Field(pattern=UUID_RE)]] | None, Field(
+        default=None, max_length=50, description=_EMPLOYEE_IDS + " Omit to keep.")]

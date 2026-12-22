@@ -20,9 +20,10 @@ ENTITY_REFS: dict[str, str] = {
     "lead": "lead_id",
     "channel_partner": "partner_id",
     "customer": "customer_id",
-    # FS-005 5: a quotation event always carries its lead, so the lead timeline
-    # reads it; its visibility resolves through the quotation (ENTITY_BY_ID).
-    "quotation": "lead_id",
+    # FS-109 (migration 106): a quotation for a dealer as the buyer has no lead, so
+    # quotation left this map, as sales_order never entered it. A lead's quotation
+    # still writes its lead_id and the lead timeline reads it; visibility resolves
+    # through the quotation (ENTITY_BY_ID).
 }
 
 # entity_type -> the table whose policies decide visibility. Only tables that

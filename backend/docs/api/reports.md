@@ -143,6 +143,43 @@ the all-time received and balance.
 
 ---
 
+## `GET /api/v1/reports/dispatches`
+
+**Dispatches**
+
+FS-110 (60.21, 60.22): what left the warehouses, for material planning. Live
+dispatches by dispatch date in IST, in your order scope; voided ones are left out.
+Value is the line's taxable amount (after discounts, before GST) for the share
+dispatched; order charges are left out. Staff only; needs `dispatch.view` and
+`sales_orders.view`.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `from` | query | date \| null |  | IST date, inclusive. Default: 30 days before `to`. |
+| `to` | query | date \| null |  | IST date, inclusive. Default: today. |
+| `territory_id` | query | string \| null |  | Up to 20 territory ids, comma-separated; in or under any. |
+| `group_by` | query | `product` \| `category` \| `dealer` \| `district` \| `office` \| `state` \| `month` \| `order_type` \| null |  | Absent: one row per dispatch line, the first 1,000. Grouped rows carry `qty_by_uom` (a dealer row can hold Nos and Mtr); `qty` and `uom` only when grouped by product with one unit. A null key is its own bucket: No dealer, No district. |
+| `product_id` | query | string \| null |  |  |
+| `category_id` | query | string \| null |  |  |
+| `partner_id` | query | string \| null |  | The order's dealer or distributor. |
+| `org_unit_id` | query | string \| null |  | The order's office. |
+| `order_type` | query | string \| null |  | Comma-separated order types; replacement and sample orders count unless left out. |
+| `format` | query | `json` \| `xlsx` \| `csv` \| `pdf` |  | `xlsx`, `csv` or `pdf`: the same rows as a file, with a Total line and a note when only the first 1,000 rows were kept. A figure you may not see is an empty cell. `pdf` answers `503 busy` while two PDFs are being made. Lower case. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | - | The report as JSON; with `format=xlsx`, `csv` or `pdf`, the same rows as an attachment. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | No reports.view, or not the report's base module, or a dealer on a staff report. |
+| `422` | `ErrorResponse` | A bad window or filter. |
+| `503` | `ErrorResponse` | `busy`: two PDFs are being made, try again in a moment; `pdf_unavailable`. |
+
+---
+
 ## `GET /api/v1/reports/follow-ups`
 
 **Follow Ups**

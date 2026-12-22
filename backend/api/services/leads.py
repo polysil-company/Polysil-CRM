@@ -130,7 +130,7 @@ SELECT l.id, l.inquiry_no, l.stage, l.inquiry_type,
        l.owner_user_id, ow.full_name AS owner_name,
        l.owner_org_unit_id, ou.name AS owner_org_unit_name,
        l.assigned_partner_id, cp.name AS partner_name, cp.partner_type AS partner_type,
-       l.score, l.priority, l.estimated_value, l.land_acres, l.land_hectares,
+       l.score, l.priority, l.estimated_value, l.land_acres, l.land_hectares, l.commission_pct,
        (SELECT st.name FROM territory_closure stc JOIN territory st ON st.id = stc.ancestor_id
          WHERE stc.descendant_id = l.territory_id AND st.level = 'state'
          ORDER BY stc.depth LIMIT 1) AS state_name,
@@ -645,6 +645,7 @@ def _row_to_lead(row: Any, *, duplicates: list[DuplicateRef],
         score=_dec(row.score), priority=row.priority, estimated_value=_dec(row.estimated_value),
         crops=[CropRef(**c) for c in _json_list(row.crops_json)],
         land_acres=_dec(row.land_acres), land_hectares=_dec(row.land_hectares),
+        commission_pct=_dec(row.commission_pct),
         state_name=row.state_name,
         lost_reason=ReasonRef(id=str(row.lost_reason_id), code=row.lost_reason_code,
                               name=row.lost_reason_name) if row.lost_reason_id else None,
@@ -1190,7 +1191,21 @@ async def assign_lead(db: AsyncSession, caller: Caller, lead_id: str,
 
     await _emit(db, lead_id=lead_id, kind="lead.assigned", actor_id=caller.user_id,
                 actor_name=await _actor_name(db), **payload)
-    await db.execute(text(f"UPDATE lead SET {', '.join(sets)} WHERE id = :id"), params)
+    try:
+        async with db.begin_nested():
+            await db.execute(text(f"UPDATE lead SET {', '.join(sets)} WHERE id = :id"), params)
+    except DBAPIError as exc:
+        # lead_commission_pct_guard (108) also guards the dealer (code review F-2)
+        mapped = _commission_pct_error(exc)
+        if isinstance(mapped, ValidationFailed) and "commission_pct" in (mapped.fields or {}):
+            mapped = ValidationFailed(
+                "The lead has a commission percentage for its dealer. Clear it, or keep "
+                "the application's dealer.", code=mapped.code,
+                fields={"assigned_partner_id":
+                        "the commission percentage is for the current dealer"})
+        if mapped is None:
+            raise
+        raise mapped from exc
     await _rescore(db, lead_id)
     return await get_lead(db, caller, lead_id)
 
@@ -1245,10 +1260,13 @@ async def patch_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadP
     qualified lead can never lose one. A territory move re-routes the owning unit
     (rule 4) and must keep the row in the caller's scope (stage 4)."""
     row = await _lock_live(db, lead_id)
-    if row.stage in domain.TERMINAL:
+    fields = body.model_fields_set
+    # FS-110: the dealer's commission is settled after the win, so a won lead takes
+    # its percentage, and nothing else
+    commission_only = fields == {"commission_pct"} and row.stage == "won"
+    if row.stage in domain.TERMINAL and not commission_only:
         raise ValidationFailed("This lead is closed and cannot be edited.",
                                code="stage_terminal", fields={"stage": row.stage})
-    fields = body.model_fields_set
     if not fields:
         raise ValidationFailed(fields={"body": "nothing to change"})
     for f in fields & _PATCH_REQUIRED:
@@ -1338,6 +1356,15 @@ async def patch_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadP
                 "SELECT name::text FROM campaign WHERE id = CAST(:c AS uuid)"),
                 {"c": body.campaign_id})).scalar_one_or_none() if body.campaign_id else None
 
+    if "commission_pct" in fields:
+        # FS-110 EC-3: staff only; the trigger checks again, and the dealer and the
+        # settled commission
+        if caller.partner_id is not None:
+            raise ForbiddenError("Only staff set the commission.", code="commission_pct_staff_only")
+        sets.append("commission_pct = :cpct")
+        params["cpct"] = body.commission_pct
+        changed["commission_pct"] = _dec(body.commission_pct)
+
     territory_id = body.territory_id  # None only when unsent: it is in _PATCH_REQUIRED
     if territory_id is not None and territory_id != str(row.territory_id):
         # checked only on a change: a form re-sending the same territory is never refused
@@ -1364,7 +1391,13 @@ async def patch_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadP
 
     await _emit(db, lead_id=lead_id, kind="lead.updated", actor_id=caller.user_id,
                 actor_name=await _actor_name(db), changed=changed)
-    await db.execute(text(f"UPDATE lead SET {', '.join(sets)} WHERE id = :id"), params)
+    try:
+        await db.execute(text(f"UPDATE lead SET {', '.join(sets)} WHERE id = :id"), params)
+    except DBAPIError as exc:
+        mapped = _commission_pct_error(exc)
+        if mapped is None:
+            raise
+        raise mapped from exc
     # Rule 6: an identity change re-runs duplicate detection on the row as it now is.
     if changed.keys() & {"mobile", "farmer_name", "village", "email", "territory_id"}:
         cur = (await db.execute(text(
@@ -1376,6 +1409,26 @@ async def patch_lead(db: AsyncSession, caller: Caller, lead_id: str, body: LeadP
     # Score after every contributing event, a duplicate flag included (cross-vendor P2).
     await _rescore(db, lead_id)
     return await get_lead(db, caller, lead_id)
+
+
+def _commission_pct_error(exc: DBAPIError) -> Exception | None:
+    """lead_commission_pct_guard() (migration 108) refusals, as the API's codes."""
+    orig = getattr(exc, "orig", None)
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    message = str(getattr(orig, "args", [""])[0] or orig)
+    if code == "42501" and "commission_pct_staff_only" in message:
+        return ForbiddenError("Only staff set the commission.", code="commission_pct_staff_only")
+    if code == "COMFZ":
+        return ConflictError("The commission is approved or paid; the percentage is fixed.",
+                             code="commission_settled")
+    if code == "COMDM":
+        return ValidationFailed("The lead's dealer is not its subsidy application's dealer.",
+                                code="commission_dealer_mismatch",
+                                fields={"commission_pct": "dealer differs"})
+    if code == "COMVL":
+        return ValidationFailed(message.split("\n", 1)[0],
+                                fields={"commission_pct": "needs a dealer on the lead"})
+    return None
 
 
 async def delete_lead(db: AsyncSession, caller: Caller, lead_id: str) -> None:
@@ -2230,7 +2283,8 @@ async def list_lost_reasons(db: AsyncSession) -> list[LookupItem]:
 
 
 async def list_partners(db: AsyncSession, *, q: str | None = None,
-                        limit: int = 50, for_order: bool = False) -> list[PartnerPick]:
+                        limit: int = 50, for_order: bool = False,
+                        mine_of: str | None = None) -> list[PartnerPick]:
     """The partner picker for assignment (FS-003 4). channel_partner's own policies
     scope it: a dealer sees its subtree, a manager the partners in its territories,
     an admin all. q matches the name, the code, the contact person or one of the
@@ -2252,14 +2306,20 @@ async def list_partners(db: AsyncSession, *, q: str | None = None,
            AND (CAST(:like AS text) IS NULL
                 OR cp.name ILIKE CAST(:like AS text) OR cp.code ILIKE CAST(:like AS text)
                 OR cp.contact_name ILIKE CAST(:like AS text)
-                OR cp.id IN (SELECT partner_ids_by_user_name(CAST(:like AS text))))"""
+                OR cp.id IN (SELECT partner_ids_by_user_name(CAST(:like AS text))))
+           AND (CAST(:mine AS uuid) IS NULL
+                OR cp.id IN (SELECT e.partner_id FROM partner_employee e
+                              WHERE e.user_id = CAST(:mine AS uuid) AND e.ended_at IS NULL))"""
     suppliers = """
         UNION ALL
         SELECT s.id, s.code, s.name, 'distributor', s.territory_id, s.territory_name,
                s.territory_level, true
           FROM order_suppliers(CAST(:like AS text), :lim) s"""
-    sql = f"SELECT * FROM ({area}{suppliers if for_order else ''}) x ORDER BY name, id LIMIT :lim"
-    rows = (await db.execute(text(sql), {"like": like, "lim": limit})).all()
+    # FS-109: "my dealers" are the caller's own links, so the supplier rows drop out
+    with_suppliers = for_order and mine_of is None
+    sql = (f"SELECT * FROM ({area}{suppliers if with_suppliers else ''}) x "
+           "ORDER BY name, id LIMIT :lim")
+    rows = (await db.execute(text(sql), {"like": like, "lim": limit, "mine": mine_of})).all()
     return [PartnerPick(
         id=str(r.id), code=r.code, name=r.name, partner_type=r.ptype,
         territory=TerritoryParent(id=str(r.tid), name=r.tname, level=r.tlevel) if r.tid else None,

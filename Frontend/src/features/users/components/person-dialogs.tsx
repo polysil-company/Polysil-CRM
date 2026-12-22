@@ -20,6 +20,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
   Select,
   SelectContent,
@@ -29,7 +30,12 @@ import {
 } from "@/components/ui/select";
 import { leadAssigneesQueryOptions } from "@/features/leads/api/leads.queries";
 import { useHandOver, useSetTemporaryPassword } from "@/features/users/api/users.mutations";
-import type { HandoverResult, UserDetail } from "@/features/users/api/users.schemas";
+import type {
+  DealerLeadsChoice,
+  HandoverRequest,
+  HandoverResult,
+  UserDetail,
+} from "@/features/users/api/users.schemas";
 import { generateTemporaryPassword } from "@/features/users/lib/temporary-password";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useCopyToClipboard } from "@/hooks/use-copy-to-clipboard";
@@ -301,6 +307,50 @@ export function ConfirmDialog({
   );
 }
 
+/** FS-110 Part C · The two homes for a leaver's leads that have a working dealer. */
+const DEALER_LEADS_OPTIONS: readonly {
+  value: DealerLeadsChoice;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "to_user",
+    label: "Hand them over too",
+    description: "Every open lead goes to the person you choose.",
+  },
+  {
+    value: "keep_with_dealer",
+    label: "Keep them with the dealer",
+    description: "Leads with a working dealer stay with it, with no staff owner.",
+  },
+];
+
+/** What a finished handover moved, kept and switched off, across every batch. */
+interface HandoverSummary {
+  leads: number;
+  tasks: number;
+  kept: number;
+  unworked: number;
+  off: boolean;
+}
+
+function plural(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function handoverSentence(summary: HandoverSummary, targetName: string, leaver: string): string {
+  const moved =
+    summary.leads + summary.tasks > 0
+      ? `${plural(summary.leads, "open lead")} and ${plural(summary.tasks, "open task")} now belong to ${targetName}.`
+      : "Nothing was left for a person to take over.";
+  const kept =
+    summary.kept > 0
+      ? ` ${plural(summary.kept, "lead")} stay${summary.kept === 1 ? "s" : ""} with ${summary.kept === 1 ? "its" : "their"} dealer.`
+      : "";
+  const off = summary.off ? ` ${leaver} is deactivated and signed out everywhere.` : "";
+  return `${moved}${kept}${off}`;
+}
+
 /**
  * ADMN-006 · Hand a leaver's open leads, and every open task, to someone who can work them.
  * One call moves at most 500 leads; the dialog repeats with a new key while any remain, then
@@ -319,44 +369,51 @@ export function HandoverDialog({
   const mutation = useHandOver();
   const assignees = useQuery(leadAssigneesQueryOptions());
   const [target, setTarget] = useState<string | null>(null);
+  const [dealerLeads, setDealerLeads] = useState<DealerLeadsChoice>("to_user");
   const [deactivate, setDeactivate] = useState(false);
   const [shown, setShown] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [targetRefusal, setTargetRefusal] = useState<string | null>(null);
   const [progress, setProgress] = useState<HandoverResult | null>(null);
-  const [finished, setFinished] = useState<{ leads: number; tasks: number; off: boolean } | null>(
-    null,
-  );
+  const [finished, setFinished] = useState<HandoverSummary | null>(null);
   const people = (assignees.data ?? []).filter((person) => person.id !== user.id);
   const items = people.map((person) => ({ value: person.id, label: person.name }));
   const targetName = people.find((person) => person.id === target)?.name ?? "them";
+  const keep = dealerLeads === "keep_with_dealer";
+  /** FS-110 Part C · With the dealer's leads kept, the person is needed only if work is left. */
+  const bodyOf = (off: boolean): HandoverRequest => ({
+    ...(target === null ? {} : { to_user_id: target }),
+    deactivate: off,
+    dealer_leads: dealerLeads,
+  });
 
   const submit = useAsyncAction({
-    action: async () => {
-      let leads = 0;
-      let tasks = 0;
-      let off = false;
+    action: async (): Promise<HandoverSummary> => {
+      const summary = { leads: 0, tasks: 0, kept: 0, unworked: 0, off: false };
       // Each batch is a new request, so each gets its own key (a replay would move nothing).
       for (;;) {
         const result = await mutation.mutateAsync({
           userId: user.id,
-          body: { to_user_id: target ?? "", deactivate: false },
+          body: bodyOf(false),
           idempotencyKey: createRequestId(),
         });
-        leads += result.leadsMoved;
-        tasks += result.tasksMoved;
+        summary.leads += result.leadsMoved;
+        summary.tasks += result.tasksMoved;
+        summary.kept += result.keptWithDealer;
+        summary.unworked += result.keptWithDealerUnworked;
         setProgress(result);
         if (result.remaining === 0) break;
       }
       if (deactivate) {
         const result = await mutation.mutateAsync({
           userId: user.id,
-          body: { to_user_id: target ?? "", deactivate: true },
+          body: bodyOf(true),
           idempotencyKey: createRequestId(),
         });
-        tasks += result.tasksMoved;
-        off = result.deactivated;
+        summary.tasks += result.tasksMoved;
+        summary.off = result.deactivated;
       }
-      return { leads, tasks, off };
+      return summary;
     },
     logger: log,
     fn: "handleHandover",
@@ -365,6 +422,12 @@ export function HandoverDialog({
       setFinished(result);
     },
     onError: (error) => {
+      // FS-110 Part C · leads without a working dealer, or open tasks, still need a person
+      const onTarget = readFieldErrors(error)?.to_user_id;
+      if (onTarget !== undefined) {
+        setTargetRefusal(`${onTarget.charAt(0).toUpperCase()}${onTarget.slice(1)}.`);
+        return;
+      }
       setRefusal(refusalOf(error));
     },
   });
@@ -374,11 +437,15 @@ export function HandoverDialog({
       <div className="flex min-h-0 flex-1 flex-col">
         <DialogHeader>
           <DialogTitle>Handed over</DialogTitle>
-          <DialogDescription>
-            {`${String(finished.leads)} open lead${finished.leads === 1 ? "" : "s"} and ${String(finished.tasks)} open task${finished.tasks === 1 ? "" : "s"} now belong to ${targetName}.`}
-            {finished.off ? ` ${user.name} is deactivated and signed out everywhere.` : ""}
-          </DialogDescription>
+          <DialogDescription>{handoverSentence(finished, targetName, user.name)}</DialogDescription>
         </DialogHeader>
+        {finished.unworked > 0 ? (
+          <DialogBody>
+            <p role="status" className="rounded-md bg-warning-soft p-3 text-sm text-warning">
+              {`${String(finished.unworked)} of the kept lead${finished.kept === 1 ? "" : "s"} ${finished.unworked === 1 ? "is" : "are"} with a dealer nobody on staff looks after, so no one will follow ${finished.unworked === 1 ? "it" : "them"} up. Name someone on the dealer, or hand ${finished.unworked === 1 ? "it" : "them"} to a person.`}
+            </p>
+          </DialogBody>
+        ) : null}
         <DialogFooter>
           <Button onClick={onClose}>Done</Button>
         </DialogFooter>
@@ -386,7 +453,8 @@ export function HandoverDialog({
     );
   }
 
-  const error = shown && target === null ? "Choose who takes them over." : null;
+  const error =
+    targetRefusal ?? (shown && target === null && !keep ? "Choose who takes them over." : null);
   return (
     <form
       noValidate
@@ -396,7 +464,8 @@ export function HandoverDialog({
         event.preventDefault();
         setShown(true);
         setRefusal(null);
-        if (target === null) return;
+        setTargetRefusal(null);
+        if (target === null && !keep) return;
         void submit.run();
       }}
     >
@@ -409,13 +478,48 @@ export function HandoverDialog({
         </DialogDescription>
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
+        <Field>
+          <FieldLabel id="handover-dealer-leads-label">Leads with a dealer</FieldLabel>
+          <RadioGroup<DealerLeadsChoice>
+            aria-labelledby="handover-dealer-leads-label"
+            value={dealerLeads}
+            onValueChange={(next) => {
+              setDealerLeads(next);
+              setTargetRefusal(null);
+            }}
+            className="gap-2"
+          >
+            {DEALER_LEADS_OPTIONS.map((option) => (
+              <Label
+                key={option.value}
+                htmlFor={`handover-dealer-leads-${option.value}`}
+                className="flex items-start gap-2 rounded-md border border-border p-3 transition-colors duration-fast has-data-checked:border-primary has-data-checked:bg-primary-soft"
+              >
+                <RadioGroupItem
+                  id={`handover-dealer-leads-${option.value}`}
+                  value={option.value}
+                  className="mt-0.5"
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span className="text-sm">{option.label}</span>
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {option.description}
+                  </span>
+                </span>
+              </Label>
+            ))}
+          </RadioGroup>
+        </Field>
         <Field data-invalid={error === null ? undefined : true}>
-          <FieldLabel htmlFor="handover-target">Hand over to</FieldLabel>
+          <FieldLabel htmlFor="handover-target">
+            {keep ? "Hand the rest over to" : "Hand over to"}
+          </FieldLabel>
           <Select
             items={items}
             value={target}
             onValueChange={(next) => {
               setTarget(typeof next === "string" ? next : null);
+              setTargetRefusal(null);
             }}
           >
             <SelectTrigger
@@ -436,7 +540,11 @@ export function HandoverDialog({
               ))}
             </SelectContent>
           </Select>
-          <FieldDescription>People who can work leads in your scope.</FieldDescription>
+          <FieldDescription>
+            {keep
+              ? "Leads without a working dealer, and open tasks. Leave it empty if there are none."
+              : "People who can work leads in your scope."}
+          </FieldDescription>
           <FieldError id="handover-target-error">{error}</FieldError>
         </Field>
         {isSelf ? null : (

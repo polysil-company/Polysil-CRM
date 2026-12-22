@@ -28,6 +28,8 @@ interface ReportEntry {
    * without asking for its figures.
    */
   readonly logged?: boolean;
+  /** RPT-008 · Takes a product, category, dealer and order types (FS-110 Part E). */
+  readonly dispatchFilters?: boolean;
 }
 
 /**
@@ -169,6 +171,30 @@ export const REPORTS: Readonly<Record<ReportName, ReportEntry>> = {
     sales: false,
     month: true,
     logged: true,
+  },
+  // RPT-008 · FS-110 Part E, for material planning. Staff with dispatch and sales orders.
+  dispatches: {
+    title: "Dispatches",
+    description:
+      "What left the warehouses in the window: each line, or totals by product, dealer, area or month.",
+    dates: true,
+    territory: true,
+    owner: false,
+    team: false,
+    groups: [
+      // The first is the default: no group_by, one row per dispatch line.
+      { value: "line", label: "Each line" },
+      { value: "product", label: "Product" },
+      { value: "category", label: "Category" },
+      { value: "dealer", label: "Dealer" },
+      { value: "district", label: "District" },
+      { value: "state", label: "State" },
+      { value: "office", label: "Office" },
+      { value: "month", label: "Month" },
+      { value: "order_type", label: "Order type" },
+    ],
+    sales: false,
+    dispatchFilters: true,
   },
 };
 

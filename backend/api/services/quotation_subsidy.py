@@ -19,8 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import quotations as sch
+from api.services import rate_lock, subsidy_schemes
 from api.services import subsidy as engine
-from api.services import subsidy_schemes
+from api.services.clock import today_ist
 from api.services.subsidy_applications import _prefixed, figures_for
 
 DRIFT = Decimal("0.01")      # GAP-462: the 1 % is ours; a setting when the client names one
@@ -59,6 +60,18 @@ async def set_block(db: AsyncSession, row: Any, body: sch.QuotationSubsidyIn) ->
         calc_req = calc_req.model_copy(update={"scheme": scheme})
     elif calc_req.scheme.upper() != scheme.upper():
         raise ValidationFailed(fields={"calculation.scheme": f"This lead's scheme is {scheme}."})
+    if scheme.upper() in rate_lock.LOCKED_SCHEMES:
+        # FS-110 EC-6: one price date for the masters and the rates, the quotation's
+        price_day = row.price_effective_date or today_ist()
+        if calc_req.as_of is not None and calc_req.as_of != price_day:
+            raise ValidationFailed(fields={"calculation.as_of":
+                                           f"The quotation is priced on {price_day.isoformat()}."})
+        calc_req = calc_req.model_copy(update={"as_of": price_day})
+        await rate_lock.check(
+            db, calc_req, place_territory_id=str(row.place_of_supply_territory_id),
+            partner_id=str(row.partner_id) if row.partner_id else None,
+            chosen_list_id=str(row.chosen_price_list_id) if row.chosen_price_list_id else None,
+            as_of=price_day)
     try:
         calc = await engine.calculate(db, calc_req)
     except ValidationFailed as exc:
@@ -179,6 +192,16 @@ async def copy(db: AsyncSession, src: str, dst: str, lead_id: str) -> list[str]:
         now = None
     if now is None or now.upper() != scheme.upper():
         return ["subsidy_not_carried: the lead's scheme changed; calculate the subsidy again"]
+    if scheme.upper() in rate_lock.LOCKED_SCHEMES:
+        # FS-110 EC-7: GGRC rates are the price list's on the quotation's date; a
+        # revision on another date would carry the old date's rates
+        days = (await db.execute(text(
+            "SELECT (SELECT price_effective_date FROM quotation WHERE id = CAST(:f AS uuid)) "
+            "IS NOT DISTINCT FROM "
+            "(SELECT price_effective_date FROM quotation WHERE id = CAST(:t AS uuid))"),
+            {"f": src, "t": dst})).scalar_one()
+        if not days:
+            return ["subsidy_not_carried: the price date changed; calculate the subsidy again"]
     await db.execute(text("SELECT quotation_subsidy_copy(CAST(:f AS uuid), CAST(:t AS uuid))"),
                      {"f": src, "t": dst})
     return []

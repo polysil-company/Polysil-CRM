@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { LeadWire } from "@/features/leads/api/leads.schemas";
 import { writeMockRole } from "@/lib/dev/mock-settings";
 import { todayInIndia } from "@/lib/format";
+import { MOCK_PRODUCTS } from "@/mocks/data/quotations";
 import { mockDb, resetMockDb } from "@/mocks/db";
+import { mockListPrice } from "@/mocks/handlers/rate-lock";
 
 import {
   cancelApplication,
@@ -35,6 +37,12 @@ function forwardableLead(): LeadWire {
   return lead;
 }
 
+/** FS-110 · Under GGRC a saved line is a price-list item at the list's rate and unit. */
+const LATERAL = MOCK_PRODUCTS[1];
+if (LATERAL === undefined) throw new Error("No lateral in the mock catalogue");
+const LATERAL_PRICE = mockListPrice(LATERAL.id);
+if (LATERAL_PRICE === null) throw new Error("The lateral has no list price");
+
 const CALCULATION: CalculateRequest = {
   system_type: "drip",
   crops: [
@@ -44,7 +52,15 @@ const CALCULATION: CalculateRequest = {
       area: "1.500",
       crop_spacing: "",
       lateral_spacing: "5.00",
-      lines: [{ description: "Lateral", uom: "Mtr.", rate: "12.50", qty: "3000" }],
+      lines: [
+        {
+          description: LATERAL.name,
+          uom: LATERAL_PRICE.uom,
+          rate: LATERAL_PRICE.rate,
+          qty: "3000",
+          product_id: LATERAL.id,
+        },
+      ],
     },
   ],
   head_lines: [],
@@ -325,5 +341,43 @@ describe("[SUBS-006] Stages and cancel", () => {
       cancellation: { reason: "Farmer withdrew" },
     });
     expect((await getApplication(id)).status).toBe("cancelled");
+  });
+});
+
+describe("[SUBS-004] A GGRC application's lines come from the price list (FS-110)", () => {
+  afterEach(reset);
+
+  const withLine = (line: Record<string, string>): CalculateRequest => ({
+    ...CALCULATION,
+    crops: CALCULATION.crops.map((crop) => ({
+      ...crop,
+      lines: [{ description: LATERAL.name, uom: "MTR", rate: "1", qty: "3000", ...line }],
+    })),
+  });
+
+  it("refuses a typed line, another unit and another rate, on the line", async () => {
+    const lead = forwardableLead();
+    const start = (calculation: CalculateRequest, key: string): Promise<unknown> =>
+      createApplication({
+        body: { lead_id: lead.id, category_code: "small_farmer", calculation, survey_no: null },
+        idempotencyKey: key,
+      });
+
+    await expect(start(withLine({}), "g-1")).rejects.toMatchObject({
+      status: 422,
+      code: "product_required",
+      details: {
+        fields: {
+          "calculation.crops[0].lines[0].product_id": "Pick the item from the price list.",
+        },
+      },
+    });
+    await expect(
+      start(withLine({ product_id: LATERAL.id, uom: "Mtr.", rate: LATERAL_PRICE.rate }), "g-2"),
+    ).rejects.toMatchObject({ status: 422, code: "uom_mismatch" });
+    await expect(
+      start(withLine({ product_id: LATERAL.id, uom: LATERAL_PRICE.uom, rate: "1" }), "g-3"),
+    ).rejects.toMatchObject({ status: 422, code: "rate_locked" });
+    expect(lead.stage).not.toBe("won");
   });
 });
