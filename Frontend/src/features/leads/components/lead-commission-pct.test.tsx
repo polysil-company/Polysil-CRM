@@ -108,9 +108,7 @@ describe("[LEAD-010] The dealer's commission on a lead (FS-110)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Dealer commission" });
     await user.type(within(dialog).getByLabelText("Commission %"), "5");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The commission is settled",
-    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The commission is settled");
   });
 
   it("is staff only, needs a dealer, and leaves the won lead's other fields closed", async () => {

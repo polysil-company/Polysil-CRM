@@ -485,8 +485,7 @@ export const partnerHandlers = [
     if (staffCaller() && (body.employee_ids ?? []).length > 0 && !adminCaller()) {
       return employeesAdminOnly();
     }
-    const employees =
-      body.employee_ids == null ? [] : employeesFrom(body.employee_ids, [], fields);
+    const employees = body.employee_ids == null ? [] : employeesFrom(body.employee_ids, [], fields);
     if (body.is_gst_registered && (shaped.gstin ?? null) === null && fields.gstin === undefined) {
       fields.gstin = "required when GST registered";
     }

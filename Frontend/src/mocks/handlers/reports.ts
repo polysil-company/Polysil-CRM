@@ -1019,10 +1019,7 @@ function visitsKm(filters: Filters): ReportWire<"visits-km"> {
 
 // ── dispatches (RPT-008, FS-110 Part E) ─────────────────────────────────────────
 
-type DispatchLineWire = Extract<
-  ReportWire<"dispatches">["rows"][number],
-  { dispatch_no: string }
->;
+type DispatchLineWire = Extract<ReportWire<"dispatches">["rows"][number], { dispatch_no: string }>;
 type DispatchGroupWire = Exclude<ReportWire<"dispatches">["rows"][number], DispatchLineWire>;
 
 const NO_KEY: Readonly<Record<DispatchGroup, string>> = {
@@ -1084,7 +1081,9 @@ function dispatchReport(
     )
     .flatMap((order) =>
       order.dispatches
-        .filter((dispatch) => dispatch.voided_at === null && inWindow(filters, dispatch.dispatched_at))
+        .filter(
+          (dispatch) => dispatch.voided_at === null && inWindow(filters, dispatch.dispatched_at),
+        )
         .flatMap((dispatch) =>
           dispatch.lines.flatMap((sent) => {
             const line = order.lines.find((item) => item.id === sent.order_line_id);
@@ -1180,7 +1179,12 @@ function dispatchReport(
   };
   const grouped = new Map<
     string,
-    { key: { id: string | null; label: string }; byUom: Record<string, number>; value: number; dispatches: Map<string, Set<string>> }
+    {
+      key: { id: string | null; label: string };
+      byUom: Record<string, number>;
+      value: number;
+      dispatches: Map<string, Set<string>>;
+    }
   >();
   for (const item of found) {
     const key = keyOf(item);

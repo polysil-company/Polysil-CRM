@@ -367,7 +367,9 @@ describe("[SUBS-004] A GGRC application's lines come from the price list (FS-110
       status: 422,
       code: "product_required",
       details: {
-        fields: { "calculation.crops[0].lines[0].product_id": "Pick the item from the price list." },
+        fields: {
+          "calculation.crops[0].lines[0].product_id": "Pick the item from the price list.",
+        },
       },
     });
     await expect(

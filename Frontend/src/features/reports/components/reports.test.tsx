@@ -308,7 +308,13 @@ describe("[RPT-008] The dispatch report (FS-110)", () => {
     signInAs("admin");
     const exports = await getReport("dispatches", {
       ...WIDE,
-      dispatch: { productId: null, categoryId: null, partnerId: null, officeId: null, orderTypes: ["export"] },
+      dispatch: {
+        productId: null,
+        categoryId: null,
+        partnerId: null,
+        officeId: null,
+        orderTypes: ["export"],
+      },
     });
     expect(exports.rows.every((row) => row.kind !== "line" || row.orderType === "export")).toBe(
       true,
@@ -331,9 +337,7 @@ describe("[RPT-008] The dispatch report (FS-110)", () => {
 
     await user.click(screen.getByRole("button", { name: /By/ }));
     await user.click(await screen.findByRole("radio", { name: "Product" }));
-    expect(
-      await screen.findByRole("table", { name: "Dispatches by product" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Dispatches by product" })).toBeInTheDocument();
   });
 
   it("narrows to one office with org_unit_id, matching that office's group", async () => {

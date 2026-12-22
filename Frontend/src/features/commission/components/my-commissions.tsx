@@ -125,8 +125,8 @@ function MyCommissionRow({ row }: { row: MyCommission }): React.JSX.Element {
           {formatInr(row.total, { paise: true })}
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">
-          {formatInr(row.commissionAmount, { paise: true })} at {formatPct(row.commissionPct)} ·
-          TOD {formatInr(row.todAmount, { paise: true })}
+          {formatInr(row.commissionAmount, { paise: true })} at {formatPct(row.commissionPct)} · TOD{" "}
+          {formatInr(row.todAmount, { paise: true })}
         </span>
       </div>
     </li>

@@ -152,7 +152,12 @@ export const Unset: Story = {
 export const Chosen: Story = {
   render: () => (
     <Demo
-      initial={{ ...NONE, productId: "p-2", partnerId: "prt-201", orderTypes: ["commercial", "export"] }}
+      initial={{
+        ...NONE,
+        productId: "p-2",
+        partnerId: "prt-201",
+        orderTypes: ["commercial", "export"],
+      }}
     />
   ),
 };

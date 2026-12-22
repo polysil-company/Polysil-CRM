@@ -270,7 +270,9 @@ export function planCalculation(
       };
     });
 
-  const headLines = system.hasHeadUnit ? lineProblems(draft.headLines, "head_lines", problems, locked) : [];
+  const headLines = system.hasHeadUnit
+    ? lineProblems(draft.headLines, "head_lines", problems, locked)
+    : [];
 
   const optionalMoney = (value: string, field: string): string | undefined => {
     if (value.trim() === "") return undefined;

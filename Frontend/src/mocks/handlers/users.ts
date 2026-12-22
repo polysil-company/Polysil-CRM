@@ -994,7 +994,9 @@ export const userHandlers = [
       (lead) => lead.owner?.id === leaver.id && !OPEN_STAGES_EXCLUDED.has(lead.stage),
     );
     // FS-110 Part C · a lead with a working dealer may stay with the dealer, owned by no one
-    const workingDealer = (lead: (typeof open)[number]): (typeof mockDb.partners)[number] | undefined => {
+    const workingDealer = (
+      lead: (typeof open)[number],
+    ): (typeof mockDb.partners)[number] | undefined => {
       const id = lead.assigned_partner?.id;
       return id === undefined ? undefined : mockDb.partners.find((p) => p.id === id && p.is_active);
     };

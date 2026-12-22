@@ -128,8 +128,8 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
           <Notice tone="warning">
             <p>
               This version is priced on a new date, so the subsidy of the last one wasn&apos;t
-              carried over: under GGRC the items&apos; rates come from the price list on that
-              date. Calculate the subsidy again.
+              carried over: under GGRC the items&apos; rates come from the price list on that date.
+              Calculate the subsidy again.
             </p>
           </Notice>
         </CardContent>

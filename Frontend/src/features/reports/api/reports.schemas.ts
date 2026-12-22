@@ -633,7 +633,11 @@ const dispatchGroupSchema = z
 
 const dispatchTotalsSchema = z
   .object({ qty_by_uom: qtyByUomSchema, qty_units: z.string(), value: decimal })
-  .transform((wire) => ({ qtyByUom: wire.qty_by_uom, qtyUnits: wire.qty_units, value: wire.value }));
+  .transform((wire) => ({
+    qtyByUom: wire.qty_by_uom,
+    qtyUnits: wire.qty_units,
+    value: wire.value,
+  }));
 
 /**
  * RPT-008 · GET /reports/dispatches: one row per dispatch line (the first 1,000), or one per

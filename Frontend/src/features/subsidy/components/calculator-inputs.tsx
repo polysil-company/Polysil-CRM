@@ -223,10 +223,7 @@ export function LinesEditor({
                 const fromList = locked && field !== "qty";
                 // SUBS-021 · A filled line's blank rate or quantity waits to be typed.
                 const toType =
-                  numeric &&
-                  !fromList &&
-                  line.productId !== undefined &&
-                  line[field].trim() === "";
+                  numeric && !fromList && line.productId !== undefined && line[field].trim() === "";
                 const picking = locked && field === "description" && line.productId === undefined;
                 return (
                   <div

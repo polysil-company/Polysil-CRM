@@ -107,15 +107,12 @@ function CommissionPctDialog({ lead }: { lead: CommissionPctLead }): React.JSX.E
     dataId: "LEAD-010",
     onSuccess: (saved) => {
       idempotency.reset();
-      toast.success(
-        saved.commissionPct === null ? "Commission % cleared" : "Commission % saved",
-        {
-          description:
-            saved.commissionPct === null
-              ? `${saved.customerName} · ${saved.code}`
-              : `${formatPct(saved.commissionPct)} to ${saved.channelPartner?.name ?? "the dealer"}.`,
-        },
-      );
+      toast.success(saved.commissionPct === null ? "Commission % cleared" : "Commission % saved", {
+        description:
+          saved.commissionPct === null
+            ? `${saved.customerName} · ${saved.code}`
+            : `${formatPct(saved.commissionPct)} to ${saved.channelPartner?.name ?? "the dealer"}.`,
+      });
       setOpen(false);
     },
     onError: (error) => {
@@ -124,7 +121,8 @@ function CommissionPctDialog({ lead }: { lead: CommissionPctLead }): React.JSX.E
         setFieldError(field);
         return;
       }
-      const known = isApiError(error) && error.code !== undefined ? REFUSALS[error.code] : undefined;
+      const known =
+        isApiError(error) && error.code !== undefined ? REFUSALS[error.code] : undefined;
       const view = known ?? toUserFacingError(error);
       setRefusal({ title: view.title, description: view.description });
     },
@@ -134,8 +132,7 @@ function CommissionPctDialog({ lead }: { lead: CommissionPctLead }): React.JSX.E
     event.preventDefault();
     setRefusal(null);
     const trimmed = value.trim();
-    const problem =
-      trimmed === "" ? "Enter a %, like 5 or 4.5." : commissionPctProblem(trimmed);
+    const problem = trimmed === "" ? "Enter a %, like 5 or 4.5." : commissionPctProblem(trimmed);
     if (problem !== null) {
       setFieldError(problem);
       return;

@@ -285,7 +285,8 @@ function fieldsOf(error: z.ZodError): Record<string, string> {
 /** Payable now: approved, payable from today or earlier, not yet paid (`?due=true`). */
 function isDue(commission: CommissionWire): boolean {
   return (
-    commission.status === "approved" && (commission.payable_from ?? todayInIndia()) <= todayInIndia()
+    commission.status === "approved" &&
+    (commission.payable_from ?? todayInIndia()) <= todayInIndia()
   );
 }
 
@@ -502,8 +503,7 @@ export const commissionHandlers = [
     const partnerId = mockSessionPartnerId();
     const rows = mockCommissions()
       .filter(
-        (commission) =>
-          commission.partner.id === partnerId && commission.status !== "cancelled",
+        (commission) => commission.partner.id === partnerId && commission.status !== "cancelled",
       )
       .map((commission) => {
         const application = mockApplications().find(
@@ -571,9 +571,7 @@ export const commissionHandlers = [
     }
     // FS-110 Part D: the lead's % moved after recording, so the figures are stale.
     if (commission.commission_pct_source === "lead") {
-      const application = mockApplications().find(
-        (item) => item.id === commission.application.id,
-      );
+      const application = mockApplications().find((item) => item.id === commission.application.id);
       const now = application === undefined ? null : leadPctOf(application);
       if (now !== commission.commission_pct) {
         return errorResponse(
@@ -650,12 +648,9 @@ export const commissionHandlers = [
     if (commission.status !== "approved") return moved(commission);
     const payableFrom = commission.payable_from ?? null;
     if (payableFrom !== null && parsed.data.paid_on < payableFrom) {
-      return errorResponse(
-        422,
-        "not_yet_payable",
-        "It is payable a month after full FP.",
-        { payable_from: payableFrom },
-      );
+      return errorResponse(422, "not_yet_payable", "It is payable a month after full FP.", {
+        payable_from: payableFrom,
+      });
     }
     commission.status = "paid";
     commission.paid_on = parsed.data.paid_on;

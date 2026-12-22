@@ -867,17 +867,17 @@ function exportHeaderRefusal(
 
 /** POST /quotations, as the backend reads it: a lead's, or (QUOT-019) a dealer's with no lead. */
 const createQuotationSchema = z.object({
-    lead_id: z.string().min(1).nullish(),
-    partner_id: z.string().min(1).nullish(),
-    sales_type: z.enum(SALES_TYPES).optional(),
-    export_country: z.string().trim().max(100).nullish(),
-    party: partySchema.optional(),
-    terms: z.string().max(2000).nullish(),
-    lines: z.array(lineInSchema).max(200).default([]),
-    freight: freightInSchema.nullish(),
-    ...extraChargesInSchema,
-    chosen_price_list_id: z.string().nullish(),
-  });
+  lead_id: z.string().min(1).nullish(),
+  partner_id: z.string().min(1).nullish(),
+  sales_type: z.enum(SALES_TYPES).optional(),
+  export_country: z.string().trim().max(100).nullish(),
+  party: partySchema.optional(),
+  terms: z.string().max(2000).nullish(),
+  lines: z.array(lineInSchema).max(200).default([]),
+  freight: freightInSchema.nullish(),
+  ...extraChargesInSchema,
+  chosen_price_list_id: z.string().nullish(),
+});
 
 type CreateQuotationBody = z.output<typeof createQuotationSchema>;
 
@@ -935,7 +935,11 @@ function createDealerQuotation(
   }
   const role = readMockRole();
   const partner = mockDb.partners.find((item) => item.id === body.partner_id);
-  if (partner === undefined || !partner.is_active || !partnerRecordInScope(partner, mockDb.partners)) {
+  if (
+    partner === undefined ||
+    !partner.is_active ||
+    !partnerRecordInScope(partner, mockDb.partners)
+  ) {
     return errorResponse(
       422,
       "partner_not_readable",
@@ -1187,8 +1191,7 @@ export const quotationHandlers = [
     const replay = replayWrite(request, raw, 201);
     if (replay.kind === "respond") return replay.response;
 
-    const parsed = createQuotationSchema
-      .safeParse(raw);
+    const parsed = createQuotationSchema.safeParse(raw);
     if (!parsed.success) {
       return validation({ lead_id: "required" });
     }

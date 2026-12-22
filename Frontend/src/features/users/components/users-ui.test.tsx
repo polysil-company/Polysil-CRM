@@ -202,7 +202,9 @@ describe("[ADMN-006] Handover keeps dealers' leads with the dealer (FS-110)", ()
       const dealer = mockDb.partners.find((item) => item.name === name);
       lead.owner = owner;
       lead.assigned_partner =
-        dealer === undefined ? null : { id: dealer.id, name: dealer.name, partner_type: dealer.partner_type };
+        dealer === undefined
+          ? null
+          : { id: dealer.id, name: dealer.name, partner_type: dealer.partner_type };
     });
   }
 
@@ -243,7 +245,9 @@ describe("[ADMN-006] Handover keeps dealers' leads with the dealer (FS-110)", ()
     await user.click(within(dialog).getByRole("button", { name: "Hand over" }));
 
     expect(
-      await within(dialog).findByText(/Some leads have no working dealer, or open tasks need a person/),
+      await within(dialog).findByText(
+        /Some leads have no working dealer, or open tasks need a person/,
+      ),
     ).toBeInTheDocument();
   });
 });
