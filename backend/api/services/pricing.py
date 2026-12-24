@@ -421,7 +421,7 @@ async def price_list_choices(db: AsyncSession, *, staff: bool, place_of_supply_t
 
 # ── the pricing preview ──────────────────────────────────────────────────────
 
-def _check_quantity(product: Product, qty: Decimal, index: int) -> None:
+def _check_quantity(product: Product, qty: Decimal, index: int, *, packs: bool = True) -> None:
     field = f"lines[{index}].qty"
     # Out-of-range quantities are the domain's refusal, with the domain's message.
     # Checking them here as well would duplicate it, and quantizing one first
@@ -433,7 +433,7 @@ def _check_quantity(product: Product, qty: Decimal, index: int) -> None:
         raise ValidationFailed(fields={field: (
             f"{product.uom_code} takes {product.uom_decimals} decimal places; "
             f"{qty:f} has more.")})
-    if product.pack_multiple is not None and qty % product.pack_multiple != 0:
+    if packs and product.pack_multiple is not None and qty % product.pack_multiple != 0:
         raise ValidationFailed(fields={field: (
             f"This product is sold in multiples of {product.pack_multiple:f} "
             f"{product.uom_code}.")})
@@ -501,7 +501,8 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
                          tax_as_of: dt.date | None = None,
                          tax_treatment: str = "domestic",
                          charges: Mapping[str, FreightSpec | None] | None = None,
-                         offered: Sequence[Decimal] | None = None) -> PricedContext:
+                         offered: Sequence[Decimal] | None = None,
+                         check_packs: bool = True) -> PricedContext:
     """Resolve and price a set of lines against the masters in force on a date.
     Stores nothing and locks nothing (rule 14).
 
@@ -515,6 +516,10 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     refused, and the quantity is not re-validated against a unit or pack multiple
     that may have changed since it was typed (FS-005 rule 5, edge cases 8 and 13).
     A new line is refused on both, as before.
+
+    `check_packs=False` is the preview's `rates_only`: the caller reads a product's
+    rate at a stand-in quantity, so its pack multiple says nothing about it. Never
+    passed by a write.
 
     `tax_as_of` separates the tax from the price (FS-011 rule 3): rates resolve at
     `as_of`, the HSN, the GST slab and the seller registration at `tax_as_of`,
@@ -650,7 +655,7 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     for i, ln in enumerate(lines):
         product, tax = products[ln.product_id]
         if not existing:
-            _check_quantity(product, ln.qty, i)
+            _check_quantity(product, ln.qty, i, packs=check_packs)
         rate = picked_rates[str(i)]
         tiers = tuple(ln.discounts) or (ZERO,)
         own = picked[i]
@@ -817,7 +822,8 @@ async def quote_lines(db: AsyncSession, body: sch.QuoteLinesRequest) -> sch.Quot
         sales_type=body.sales_type, tax_treatment=body.tax_treatment,
         # rule 2c is the save's: the preview cannot tell a stored choice from a new one
         chosen_price_list_id=body.chosen_price_list_id, new_choice=False,
-        charges=request_charges(body), offered=await slab_choices(db))
+        charges=request_charges(body), offered=await slab_choices(db),
+        check_packs=not body.rates_only)
     return _quote_response(ctx.document, as_of=ctx.as_of, gstin_id=ctx.seller_gstin_id,
                            seller_code=ctx.seller_code, pos_code=ctx.place_of_supply_code)
 

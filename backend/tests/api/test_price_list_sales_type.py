@@ -117,6 +117,75 @@ async def test_a_dealer_prices_from_a_typed_dealer_list(
     assert r.json()["data"]["lines"][0]["price_list_id"] != dealer_list
 
 
+async def _sold_in_sixes(sessions: Callable[[], AsyncSession], shop: Shop) -> None:
+    s = sessions()
+    await s.execute(text("UPDATE product SET pack_multiple = 6 WHERE id = CAST(:p AS uuid)"),
+                    {"p": shop.product})
+    await s.commit()
+    await s.close()
+
+
+async def test_a_rates_only_preview_reads_the_rate_of_a_product_sold_in_packs(
+        client: httpx.AsyncClient, typed: Typed,
+        sessions: Callable[[], AsyncSession]) -> None:
+    """BE-054: a screen that wants a product's rate asks for one of it. A pipe sold in
+    six-metre lengths refused that, and a whole subsidy design failed to load."""
+    await _sold_in_sixes(sessions, typed.shop)
+    h = await endpoints._as(client, typed.shop, "field_officer")
+    one: dict[str, object] = {"sales_type": "subsidised",
+                              "lines": [{"product_id": typed.shop.product, "qty": "1"}]}
+    for refused in (one, {**one, "rates_only": False}):
+        r = await _preview(client, h, typed.shop, **refused)
+        assert r.status_code == 422, r.text
+        assert "multiples of 6" in r.json()["error"]["fields"]["lines[0].qty"]
+
+    r = await _preview(client, h, typed.shop, **one, rates_only=True)
+    assert r.status_code == 200, r.text
+    read = r.json()["data"]["lines"][0]
+    six = [{"product_id": typed.shop.product, "qty": "6"}]
+    whole = (await _preview(client, h, typed.shop, sales_type="subsidised",
+                            lines=six)).json()["data"]["lines"][0]
+    assert read["rate"] == whole["rate"] == "80.00"
+    assert (read["uom"], read["price_list_id"]) == (whole["uom"], whole["price_list_id"])
+
+
+async def test_a_rates_only_preview_keeps_every_other_refusal(
+        client: httpx.AsyncClient, typed: Typed,
+        sessions: Callable[[], AsyncSession]) -> None:
+    await _sold_in_sixes(sessions, typed.shop)
+    h = await endpoints._as(client, typed.shop, "field_officer")
+    unpriced = await _preview(client, h, typed.shop, rates_only=True, as_of="2019-06-01")
+    assert unpriced.status_code == 422, unpriced.text
+    assert unpriced.json()["error"]["code"] == "product_not_priced"
+    part = await _preview(client, h, typed.shop, rates_only=True,
+                          lines=[{"product_id": typed.shop.product, "qty": "1.2345"}])
+    assert part.status_code == 422, part.text
+
+
+async def test_a_saved_quotation_is_still_held_to_the_pack(
+        client: httpx.AsyncClient, shop: Shop, sessions: Callable[[], AsyncSession]) -> None:
+    """`rates_only` is the preview's alone: a save refuses the field, and refuses a
+    quantity that isn't a whole number of packs."""
+    await _sold_in_sixes(sessions, shop)
+    h = await endpoints._as(client, shop, "field_officer")
+    lead = (await client.post(f"{V1}/leads", headers={**h, **_key()}, json={
+        "farmer_name": "Kiritbhai Shah", "mobile": "97" + f"{uuid.uuid4().int % 10**8:08d}",
+        "territory_id": shop.district, "inquiry_type": "commercial", "mis_system": "drip",
+        "village": "Vadod"})).json()["data"]
+    for stage in ("contacted", "qualified"):
+        r = await client.post(f"{V1}/leads/{lead['id']}/transition", json={"to_stage": stage},
+                              headers={**h, **_key()})
+        assert r.status_code == 200, r.text
+    body = {"lead_id": lead["id"], "sales_type": "commercial",
+            "place_of_supply_territory_id": shop.district, "seller_gstin_id": shop.seller,
+            "price_effective_date": AS_OF, "lines": [{"product_id": shop.product, "qty": "1"}]}
+    r = await client.post(f"{V1}/quotations", headers={**h, **_key()}, json=body)
+    assert r.status_code == 422 and "multiples of 6" in str(r.json()["error"]["fields"]), r.text
+    r = await client.post(f"{V1}/quotations", headers={**h, **_key()},
+                          json={**body, "rates_only": True})
+    assert r.status_code == 422 and list(r.json()["error"]["fields"]) == ["rates_only"], r.text
+
+
 # ── quotations and orders ────────────────────────────────────────────────────
 
 async def test_a_commercial_quotation_and_its_order_use_the_commercial_list(
