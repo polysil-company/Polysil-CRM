@@ -162,6 +162,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
 - [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
+- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
 
 ---
 
@@ -1277,3 +1278,17 @@ in the same shape. Never renumber or reuse a number.
 - **Checked on the test box (22 Dec):** items, design and category filled in from the screen; the saved subsidy equals the application's.
 - **Backend notes (22 Dec):** built as asked, `docs/api/subsidy-applications.md`. **Production:** 1 application, 24 lines, none without a `product_id`, so nothing there needs picking by hand. **Watch the totals:** in a group, the subsidy counts only the farmer's share of the head unit and adds installation, inspection, insurance and training. The items carry the whole head unit and none of those. On production's application that is ₹87,683 against ₹89,707, so the subsidy and the farmer's share do not add up to the quotation's total. The client is being asked how it should print.
 - **Frontend then:** already built on mocks (SUBS-023). Until this ships, the button opens a quotation for the same lead with no items, and says so. No frontend release is needed afterwards.
+
+### BE-054 · Reading the price-list rate of an item sold in packs
+
+- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it fixed.**
+- **Asked:** 24 Dec 2026 · a client video from production
+- **What happens today:** on a subsidised quotation, **Use the application's design** shows "Some details need attention" (`QUOT-005`), so the subsidy can't be saved and the quotation can't be sent. `priceRequestOf` (`src/features/subsidy/lib/rate-lock.ts`) asks `POST /pricing/quote-lines` for a quantity of 1 of each item. Some items are sold only in multiples: PVC PIPE 90MM/4KG and 75MM/4KG go by 6 metres. A quantity of 1 is a 422 on `lines[i].qty`, and `readListPrices` only handles a refusal on `lines[i].product_id`. Both applications on production use these two pipes. Picking either pipe by hand in the calculator fails the same way.
+- **Backend notes:** `POST /pricing/quote-lines` takes a new optional `rates_only` (default `false`). With `true`, the pack size isn't checked. Every other rule still applies: an item with no price is still `product_not_priced`. A saved quotation is still held to the pack size, whatever is sent. `docs/api/pricing.md`.
+- **Frontend then:**
+  1. Send `rates_only: true` in `priceRequestOf`. Both callers use it: the application's design (`subsidy-applications.queries.ts`) and picking an item in the calculator (`calculator-inputs.tsx`).
+  2. Don't send it from the quotation builder's live preview. There the pack-size refusal is right.
+  3. In the **Send the quotation** dialog, "Not sent" showed on the button but the reason wasn't visible in the video. Bring the refusal into view.
+- **Order of release:** any. An older backend ignores the field, so nothing breaks, but the fix works only when both are out.
+- **Done when:** on the test box, with one of the application's items set to a pack size of 6, **Use the application's design** fills the calculator, the subsidy saves and the quotation sends.
+- **Also worth knowing:** the calculator accepts 100 m of a pipe sold in sixes, and the quotation then needs 102 m. "The calculation's total differs from the quotation's lines" shows after that, correctly.

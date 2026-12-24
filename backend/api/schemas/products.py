@@ -460,6 +460,11 @@ class QuoteLinesRequest(BaseModel):
                                                                      "installation charges.")
     fittings: FreightIn | None = Field(default=None, description="FS-088: optional fittings "
                                                                  "material charges.")
+    rates_only: bool = Field(
+        default=False,
+        description="True to read rates and units at a stand-in quantity such as 1: a "
+                    "product's `pack_multiple` is then not checked. Every other rule still "
+                    "applies. Leave it out to preview what a save will accept.")
 
 
 class QuoteLine(BaseModel):
