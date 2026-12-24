@@ -705,6 +705,11 @@ export interface QuoteLinesRequest {
   readonly fittings?: FreightRequest;
   /** QUOT-018 · Price every line from this list alone, as the save will (FS-098). */
   readonly chosen_price_list_id?: string;
+  /**
+   * BE-054 · Reads rates at a stand-in quantity: the pack size isn't checked. Never sent by a
+   * live preview, where that refusal is what the user needs to see.
+   */
+  readonly rates_only?: true;
 }
 
 /** QUOT-018 · GET /pricing/price-list-choices: the query (FS-098). */
