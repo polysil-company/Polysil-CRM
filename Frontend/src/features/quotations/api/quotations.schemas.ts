@@ -839,6 +839,11 @@ interface CreateQuotationBase {
   readonly fittings?: FreightRequest;
   /** QUOT-018 · Staff only; omitted or null: Automatic (FS-098). */
   readonly chosen_price_list_id?: string | null;
+  /**
+   * SUBS-023 · The lead's subsidy application, on a subsidised quotation: it is saved with that
+   * application's subsidy, at this quotation's own prices (BE-055, FS-112).
+   */
+  readonly subsidy_application_id?: string;
 }
 
 /** PATCH /quotations/{id} — a draft's header; the response re-prices the lines. */

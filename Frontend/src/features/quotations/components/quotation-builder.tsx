@@ -235,13 +235,23 @@ function partyFrom(values: QuotationHeaderForm): PartyRequest {
   };
 }
 
+/** SUBS-023 · Why the application can't give the quotation its subsidy (422 on its id, BE-055). */
+const APPLICATION_REFUSALS: Readonly<Record<string, string>> = {
+  application_cancelled: "It was cancelled.",
+  application_not_readable: "It was removed, or it is outside your area.",
+  application_of_another_lead: "It belongs to another lead.",
+};
+
 /** SUBS-023 · What came from the application, what didn't, and what happens after the save. */
 function FromApplication({
   design,
   items,
+  withSubsidy,
 }: {
   design: ApplicationDesign | null;
   items: DesignItems | null;
+  /** The save takes the application's subsidy too. */
+  withSubsidy: boolean;
 }): React.JSX.Element {
   if (design === null || items === null) {
     return (
@@ -258,8 +268,10 @@ function FromApplication({
           <>Application {number} has no price-list items to copy. Add the items here.</>
         ) : (
           <>The items and quantities are from application {number}, at today&apos;s prices.</>
-        )}{" "}
-        Its design and the farmer&apos;s category are filled in on the next step, once you save.
+        )}
+        {withSubsidy
+          ? " Saving calculates its subsidy too. If that needs your input, the subsidy step opens."
+          : null}
       </p>
       {items.typed.length === 0 ? null : (
         <>
@@ -319,6 +331,15 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
   const application = source.mode === "create" ? source.application : undefined;
   const design = application?.design ?? null;
   const [copied] = useState(() => (design === null ? null : itemsOfDesign(design)));
+  // Set once the backend refuses the application: the next save goes without it.
+  const [applicationRefused, setApplicationRefused] = useState(false);
+  const subsidyFrom =
+    application !== undefined &&
+    design !== null &&
+    !applicationRefused &&
+    salesType === "subsidised"
+      ? application.id
+      : null;
   const priced = usePricedLines(
     context,
     () => {
@@ -364,6 +385,7 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
           lines: saved,
           ...(charges === undefined ? {} : chargesPresent(charges)),
           ...(priceList === null ? {} : { chosen_price_list_id: priceList.id }),
+          ...(subsidyFrom === null ? {} : { subsidy_application_id: subsidyFrom }),
         };
         return create.mutateAsync({ body, idempotencyKey: idempotency.keyFor(body) });
       }
@@ -424,12 +446,14 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
     dataId: "QUOT-004",
     onSuccess: (quotation) => {
       idempotency.reset();
-      toast.success(source.mode === "edit" ? "Draft updated" : "Draft saved", {
+      const saved = quotation.subsidy === null ? "Draft saved" : "Draft saved with its subsidy";
+      toast.success(source.mode === "edit" ? "Draft updated" : saved, {
         description: `${quotation.party.name} · ${quotationTitle(quotation)}`,
       });
+      // SUBS-023 · The subsidy step opens only when the save couldn't fill the subsidy in.
       router.push(
-        application !== undefined && design !== null && quotation.salesType === "subsidised"
-          ? `/quotations/${quotation.id}/subsidy?application=${encodeURIComponent(application.id)}`
+        subsidyFrom !== null && quotation.subsidy === null
+          ? `/quotations/${quotation.id}/subsidy?application=${encodeURIComponent(subsidyFrom)}`
           : `/quotations/${quotation.id}`,
       );
     },
@@ -454,6 +478,20 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
       setFormError({
         title: toUserFacingError(error).title,
         description: toUserFacingError(error).description,
+      });
+      return;
+    }
+    // SUBS-023 · Nothing was saved over the application; the items typed here are still good.
+    if (fields.subsidy_application_id !== undefined) {
+      setApplicationRefused(true);
+      setFormError({
+        title: "The subsidy application can't be used",
+        description: [
+          APPLICATION_REFUSALS[error.code ?? ""],
+          "Save again to keep this quotation without it, then calculate its subsidy there.",
+        ]
+          .filter(Boolean)
+          .join(" "),
       });
       return;
     }
@@ -640,7 +678,9 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
         </p>
       </div>
 
-      {application === undefined ? null : <FromApplication design={design} items={copied} />}
+      {application === undefined ? null : (
+        <FromApplication design={design} items={copied} withSubsidy={subsidyFrom !== null} />
+      )}
 
       {formError === null ? null : (
         <div

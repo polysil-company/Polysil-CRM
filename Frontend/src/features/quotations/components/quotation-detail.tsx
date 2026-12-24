@@ -17,7 +17,10 @@ import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RecordDocuments } from "@/features/documents/components/record-documents";
 import { partnerTypeLabel } from "@/features/leads/lib/lead-labels";
-import { quotationDetailQueryOptions } from "@/features/quotations/api/quotations.queries";
+import {
+  applicationNotesQueryOptions,
+  quotationDetailQueryOptions,
+} from "@/features/quotations/api/quotations.queries";
 import type { Quotation, QuotationLine } from "@/features/quotations/api/quotations.schemas";
 import {
   PDF_STATE_LABELS,
@@ -339,6 +342,8 @@ function QuotationNotices({ quotation }: { quotation: Quotation }): React.JSX.El
     // The provisional banner and the subsidy card say these already.
     (warning) => warning.code !== "provisional_pricing" && !isSubsidyWarning(warning.code),
   );
+  // SUBS-023 · Said once by the save from an application, before anyone sends it (BE-055).
+  const differs = useQuery(applicationNotesQueryOptions(quotation.id)).data?.differs ?? null;
   const notices: React.ReactNode[] = [];
   const sendNotice = draftSendNotice(quotation);
 
@@ -349,6 +354,13 @@ function QuotationNotices({ quotation }: { quotation: Quotation }): React.JSX.El
         {sendNotice.detail === null ? null : (
           <p className="text-muted-foreground">{sendNotice.detail}</p>
         )}
+      </Notice>,
+    );
+  }
+  if (quotation.status === "draft" && differs !== null) {
+    notices.push(
+      <Notice key="application" tone="warning">
+        <p>{differs}</p>
       </Notice>,
     );
   }
