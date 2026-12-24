@@ -1,4 +1,11 @@
-import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  queryOptions,
+  skipToken,
+} from "@tanstack/react-query";
+
+import type { ApplicationSubsidyNotes } from "@/features/quotations/lib/quotation-labels";
 
 import {
   getGstSlabChoices,
@@ -49,7 +56,23 @@ export const quotationKeys = {
     [...quotationKeys.all, "price-list-choices", params] as const,
   subsidyCalculation: (quotationId: string) =>
     [...quotationKeys.detail(quotationId), "subsidy-calculation"] as const,
+  applicationNotes: (quotationId: string) =>
+    [...quotationKeys.all, "application-notes", quotationId] as const,
 };
+
+/**
+ * SUBS-023 · What the save from a subsidy application said about the subsidy. Only the save's
+ * own answer carries it (BE-055), so it is kept apart from the quotation, which is read again.
+ * Never fetched: the save writes it, and saving the subsidy clears it.
+ */
+export function applicationNotesQueryOptions(quotationId: string) {
+  return queryOptions<ApplicationSubsidyNotes | null>({
+    queryKey: quotationKeys.applicationNotes(quotationId),
+    queryFn: skipToken,
+    staleTime: Infinity,
+    meta: { dataId: "SUBS-023" },
+  });
+}
 
 /** QUOT-014 · The full calculation stored with a subsidised quotation, read when asked for. */
 export function quotationSubsidyCalculationQueryOptions(quotationId: string) {

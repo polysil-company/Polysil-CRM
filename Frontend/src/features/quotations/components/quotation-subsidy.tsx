@@ -20,11 +20,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { leadDetailQueryOptions } from "@/features/leads/api/leads.queries";
 import { useSetQuotationSubsidy } from "@/features/quotations/api/quotations.mutations";
 import {
+  applicationNotesQueryOptions,
   quotationDetailQueryOptions,
   quotationSubsidyCalculationQueryOptions,
 } from "@/features/quotations/api/quotations.queries";
 import type { Quotation } from "@/features/quotations/api/quotations.schemas";
-import { parseWarnings, quotationTitle } from "@/features/quotations/lib/quotation-labels";
+import {
+  isApplicationWarning,
+  parseWarnings,
+  quotationTitle,
+} from "@/features/quotations/lib/quotation-labels";
 import { useCan } from "@/features/session/hooks/use-session";
 import {
   applicationListQueryOptions,
@@ -83,9 +88,24 @@ function systemLabel(code: string): string {
     : code;
 }
 
-/** The quotation warnings the subsidy card says in its own words; the notices leave them out. */
+/** The quotation warnings said in the screens' own words; the notices leave them out. */
 export function isSubsidyWarning(code: string): boolean {
-  return code === TOTAL_DIFFERS || code === NOT_CARRIED;
+  return code === TOTAL_DIFFERS || code === NOT_CARRIED || isApplicationWarning(code);
+}
+
+/** SUBS-023 · Why a draft made from an application was saved without its subsidy (BE-055). */
+function NotFilledNotice({ quotation }: { quotation: Quotation }): React.JSX.Element | null {
+  const { data } = useQuery(applicationNotesQueryOptions(quotation.id));
+  const reason = data?.notFilled ?? null;
+  if (reason === null || quotation.subsidy !== null || quotation.status !== "draft") return null;
+  return (
+    <Notice tone="warning">
+      <p className="font-medium">
+        The draft is saved, but its subsidy couldn&apos;t be calculated from the application
+      </p>
+      <p className="text-muted-foreground">{reason}</p>
+    </Notice>
+  );
 }
 
 /**
@@ -128,6 +148,11 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
         </div>
         {calculate}
       </CardHeader>
+      {subsidy === null ? (
+        <CardContent className="empty:hidden">
+          <NotFilledNotice quotation={quotation} />
+        </CardContent>
+      ) : null}
       {subsidy === null && notCarried ? (
         <CardContent>
           <Notice tone="warning">
@@ -144,8 +169,9 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
           {differs ? (
             <Notice tone="warning">
               <p>
-                The calculation&apos;s total differs from the quotation&apos;s lines. Recalculate if
-                the lines changed.
+                The calculation&apos;s total differs from the quotation&apos;s lines. It can include
+                installation, inspection, insurance and training, which the lines don&apos;t.
+                Recalculate if the lines changed.
               </p>
             </Notice>
           ) : null}
@@ -392,6 +418,7 @@ function StepHeader({ quotation }: { quotation: Quotation }): React.JSX.Element 
         For {quotation.party.name}. The figures come from the lead&apos;s scheme; the quotation
         keeps its own lines and prices.
       </p>
+      <NotFilledNotice quotation={quotation} />
     </div>
   );
 }
