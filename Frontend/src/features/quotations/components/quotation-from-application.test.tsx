@@ -26,9 +26,17 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push }),
 }));
 
+/** The backend refuses any other quantity of the item, except on a `rates_only` preview. */
+function sellInPacks(productId: string, multiple: string): void {
+  const product = mockDb.products.find((item) => item.id === productId);
+  if (product === undefined) throw new Error("No such product");
+  product.pack_multiple = multiple;
+}
+
 const SETTLE = { timeout: 5000 };
 const LONG = { timeout: 25_000 };
 const DESIGN_PATH = "/subsidy-applications/:applicationId/calculation-request";
+const pipe = MOCK_PRODUCTS[0];
 const lateral = MOCK_PRODUCTS[1];
 const filter = MOCK_PRODUCTS[3];
 
@@ -228,6 +236,40 @@ describe("[SUBS-023] The subsidy step from an application", () => {
     );
     expect(await screen.findByText(/Filled from application/, {}, SETTLE)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /^Area/ })).not.toHaveValue("");
+  });
+
+  it("fills a design with an item sold in packs (BE-054)", LONG, async () => {
+    if (pipe === undefined) throw new Error("No pipe");
+    sellInPacks(pipe.id, "6");
+    const source = await application();
+    const quotationId = await draftFor(source);
+    const stored = mockDb.subsidyDesigns.get(source.id);
+    const head = stored?.head_lines?.[0];
+    if (stored === undefined || head === undefined) throw new Error("No stored design");
+    mockDb.subsidyDesigns.set(source.id, {
+      ...stored,
+      head_lines: [{ ...head, product_id: pipe.id, qty: "100" }],
+    });
+    const user = show(<QuotationSubsidyStep quotationId={quotationId} applicationId={source.id} />);
+
+    const row = await screen.findByRole("listitem", { name: "Head unit item 1" }, SETTLE);
+    expect(within(row).getByRole("textbox", { name: /^Item/ })).toHaveValue(pipe.name);
+    expect(within(row).getByRole("textbox", { name: /^Rate/ })).toHaveValue("103.19");
+    expect(within(row).getByRole("textbox", { name: /^Quantity/ })).toHaveValue("100");
+
+    // and the subsidy saves: the calculator isn't held to whole packs, the quotation is
+    const typed = screen.getByRole("listitem", { name: "Field unit item 2" });
+    await user.click(within(typed).getByRole("button", { name: /^Remove/ }));
+    const form = await screen.findByRole("form", { name: "Save the subsidy" });
+    await waitFor(() => {
+      expect(
+        within(form).getByRole("radio", { name: new RegExp(source.category.name) }),
+      ).toBeChecked();
+    }, SETTLE);
+    await user.click(within(form).getByRole("button", { name: "Save the subsidy" }));
+    expect(
+      await screen.findByText("Subsidy saved", { selector: "[data-title]" }, SETTLE),
+    ).toBeVisible();
   });
 
   it("leaves an item no list prices without a rate, and fills the rest", LONG, async () => {

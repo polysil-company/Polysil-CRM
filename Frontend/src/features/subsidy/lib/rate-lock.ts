@@ -37,7 +37,10 @@ export function priceSourceOfQuotation(quotation: Quotation): PriceSource {
   };
 }
 
-/** One unit of each item, priced on the subsidised list, to read their rates and units. */
+/**
+ * One unit of each item, priced on the subsidised list, to read their rates and units. One is a
+ * stand-in, not a quantity to sell, so an item sold in packs isn't refused for it (BE-054).
+ */
 export function priceRequestOf(
   source: PriceSource,
   ...productIds: readonly string[]
@@ -52,6 +55,7 @@ export function priceRequestOf(
       discount3_pct: "0",
     })),
     sales_type: "subsidised",
+    rates_only: true,
     ...(source.asOf === null ? {} : { as_of: source.asOf }),
     ...(source.partnerId === null ? {} : { partner_id: source.partnerId }),
     ...(source.chosenPriceListId === null

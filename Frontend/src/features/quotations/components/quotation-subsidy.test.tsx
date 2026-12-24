@@ -308,6 +308,24 @@ describe("[QUOT-014] GGRC lines come from the price list (FS-110)", () => {
     });
   });
 
+  it("takes an item sold in packs at its rate (BE-054)", async () => {
+    signInAs("admin");
+    const pipe = mockDb.products.find((item) => item.id === MOCK_PRODUCTS[0]?.id);
+    if (pipe === undefined) throw new Error("No pipe");
+    const draft = await subsidisedDraft();
+    pipe.pack_multiple = "6";
+    const user = userEvent.setup();
+    renderWithProviders(<QuotationSubsidyStep quotationId={draft.id} />);
+
+    const row = await screen.findByRole("listitem", { name: "Field unit item 1" }, SETTLE);
+    await user.type(within(row).getByRole("combobox", { name: /^Item/ }), "upvc");
+    await user.click(await screen.findByRole("option", { name: /UPVC PIPE 90 MM/ }, SETTLE));
+    const rate = await within(row).findByRole("textbox", { name: /^Rate/ }, SETTLE);
+    await waitFor(() => {
+      expect(rate).toHaveValue("103.19");
+    }, SETTLE);
+  });
+
   it("says a revision on a new price date dropped the subsidy", async () => {
     signInAs("admin");
     const draft = await subsidisedDraft();

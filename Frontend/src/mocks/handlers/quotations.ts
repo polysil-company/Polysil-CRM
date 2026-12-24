@@ -425,6 +425,8 @@ export function priceLines(
   lines: readonly LineIn[],
   /** QUOT-018 · Price every line from this list alone (FS-098). */
   chosenListId: string | null = null,
+  /** BE-054 · False on a `rates_only` preview: the pack size isn't checked. */
+  checkPacks = true,
 ):
   | { ok: true; lines: QuotationLineWire[] }
   | { ok: false; fields: Record<string, string>; code?: "product_not_priced" } {
@@ -445,6 +447,8 @@ export function priceLines(
       continue;
     }
     const decimals = (String(line.qty).split(".")[1] ?? "").length;
+    const packMultiple =
+      mockDb.products.find((item) => item.id === product.id)?.pack_multiple ?? null;
     if (!(line.qty > 0)) {
       fields[`lines[${String(index)}].qty`] = "must be greater than 0";
     } else if (decimals > product.uomDecimals) {
@@ -452,6 +456,9 @@ export function priceLines(
         product.uomDecimals === 0
           ? `${product.uom} takes whole numbers`
           : `${product.uom} takes at most ${String(product.uomDecimals)} decimals`;
+    } else if (checkPacks && packMultiple !== null && line.qty % Number(packMultiple) !== 0) {
+      fields[`lines[${String(index)}].qty`] =
+        `This product is sold in multiples of ${packMultiple} ${product.uom}.`;
     }
     const discounts = [line.discount_pct, line.discount2_pct, line.discount3_pct] as const;
     for (const [tier, pct] of discounts.entries()) {
@@ -1119,6 +1126,7 @@ export const quotationHandlers = [
         partner_id: z.string().nullish(),
         as_of: z.string().nullish(),
         chosen_price_list_id: z.string().nullish(),
+        rates_only: z.boolean().default(false),
       })
       .safeParse(await request.json());
     if (!parsed.success) {
@@ -1133,7 +1141,7 @@ export const quotationHandlers = [
       salesType: parsed.data.sales_type ?? null,
     });
     if (listRefusal !== null) return listRefusal;
-    const domestic = priceLines(parsed.data.lines, chosenId);
+    const domestic = priceLines(parsed.data.lines, chosenId, !parsed.data.rates_only);
     if (!domestic.ok) {
       return pricingRefusal(domestic);
     }
@@ -1717,6 +1725,7 @@ export const quotationHandlers = [
             },
           ],
           chosenId,
+          false,
         );
         return priced.ok ? (priced.lines[0] ?? null) : null;
       });

@@ -149,6 +149,10 @@ function useRefusal(
   };
 }
 
+/**
+ * Why it was refused, between the dialog's scrolling body and its buttons: inside the body it
+ * was below the fold on a short screen, and only the button's "Not sent" showed (BE-054).
+ */
 function RefusalAlert({
   refusal,
   quotationId,
@@ -162,7 +166,7 @@ function RefusalAlert({
   return (
     <div
       role="alert"
-      className="mt-4 flex flex-col gap-2 rounded-md border border-border bg-danger-soft p-3 text-sm"
+      className="mx-5 mt-2 flex shrink-0 flex-col gap-2 rounded-md border border-border bg-danger-soft p-3 text-sm"
     >
       <p className="font-medium text-danger">{refusal.title}</p>
       <p className="text-foreground">{refusal.message}</p>
@@ -318,8 +322,8 @@ function SendForm({ quotation, onClose }: FormProps): React.JSX.Element {
             ) : null}
           </ul>
         </div>
-        <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
+      <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
           Cancel
@@ -415,8 +419,8 @@ function ApprovalForm({
             description="The approver reads it with the figures."
           />
         </div>
-        <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
+      <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
           Cancel
@@ -520,8 +524,8 @@ function AnswerForm({
           label="What the customer said"
           description="Kept on the quotation's history."
         />
-        <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
+      <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
           Cancel
@@ -625,8 +629,8 @@ function ReviseForm({ quotation, onClose }: FormProps): React.JSX.Element {
             </FieldDescription>
           </Field>
         )}
-        <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
+      <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
           Cancel
@@ -695,8 +699,8 @@ function DeleteForm({ quotation, onClose }: FormProps): React.JSX.Element {
             Its discount approval request is withdrawn too.
           </p>
         ) : null}
-        <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       </DialogBody>
+      <RefusalAlert refusal={refusal} quotationId={quotation.id} />
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
           Cancel

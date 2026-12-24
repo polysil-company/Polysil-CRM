@@ -106,6 +106,17 @@ describe("[QUOT-004] QuotationBuilder", () => {
     },
   );
 
+  it("still refuses a quantity that isn't whole packs, on its item", PRICING_TEST, async () => {
+    signInAsAdmin();
+    for (const product of mockDb.products) product.pack_multiple = "6";
+    const user = showNew(leadAt("qualified"));
+
+    await screen.findByRole("form", { name: "New quotation" });
+    await addPipe(user, "10");
+    const item = screen.getByRole("listitem", { name: "Item 1" });
+    expect(await within(item).findByText(/sold in multiples of 6/, {}, PRICED)).toBeInTheDocument();
+  });
+
   it(
     "says when prices changed since the preview, and saves once re-priced",
     PRICING_TEST,

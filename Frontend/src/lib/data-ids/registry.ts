@@ -1816,7 +1816,7 @@ export const DATA_IDS = {
     status: "in-progress",
     endpoints: ["GET /subsidy-applications/{id}/calculation-request"],
     notes:
-      "BE-053, not built yet: a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date; typed lines are named for the user to pick.",
+      "BE-053 (#304): a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date, with `rates_only` so items sold in packs aren't refused (BE-054); typed lines are named for the user to pick.",
   },
 
   "REPO-001": {

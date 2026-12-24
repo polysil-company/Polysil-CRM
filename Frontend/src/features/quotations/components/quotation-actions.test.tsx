@@ -107,6 +107,29 @@ describe("[QUOT-006] Send", () => {
     expect(mockDb.leads.find((lead) => lead.id === draft.lead?.id)?.stage).toBe("quoted");
   });
 
+  it("keeps the reason of a refusal beside the buttons, out of the part that scrolls", async () => {
+    signInAs("state_manager");
+    const draft = await draftWith("0");
+    server.use(
+      http.post(buildApiUrl("/quotations/:quotationId/send"), () =>
+        HttpResponse.json(
+          { error: { code: "subsidy_missing", message: "No subsidy" } },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = show(draft.id);
+
+    await user.click(await screen.findByRole("button", { name: "Send" }));
+    const dialog = await screen.findByRole("dialog", { name: "Send the quotation" });
+    await user.click(within(dialog).getByRole("button", { name: "Send quotation" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Calculate the subsidy first");
+    // on a short screen the body scrolls, and the reason was hidden below its fold
+    expect(alert.matches("[data-slot=dialog-body] *")).toBe(false);
+  });
+
   it("closes and shows the latest when someone else moved the quotation", async () => {
     signInAs("state_manager");
     const draft = await draftWith("0");

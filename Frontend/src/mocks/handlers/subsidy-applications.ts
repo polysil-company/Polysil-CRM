@@ -784,7 +784,7 @@ export const subsidyApplicationHandlers = [
     return HttpResponse.json({ data: stored });
   }),
 
-  // SUBS-023 · Asked for in BE-053; the backend doesn't serve it yet.
+  // SUBS-023 · BE-053: the stored request, untouched.
   http.get(base("/:applicationId/calculation-request"), async ({ params }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
