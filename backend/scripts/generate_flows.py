@@ -2688,7 +2688,7 @@ def f_subsidised_quotations() -> None:
     _columns(
         "67-subsidised-quotations", "Subsidised quotations: the calculator's answer on the quotation",
         "One category's subsidy and farmer's share, printed, carried into the order.",
-        "BUILT. FS-057: migration 072, PUT /quotations/{id}/subsidy.",
+        "BUILT. FS-057: migration 072, PUT /quotations/{id}/subsidy. FS-112: filled from the application on create.",
         [("s1", "POST /quotations sales_type=subsidised\nlines from the price list, as today", GREY),
          ("s2", "PUT /quotations/{id}/subsidy: category + calculator\nrequest; the lead's scheme and system", BLUE),
          ("s3", "figures summed per crop (figures_for);\ncategory must apply on every crop", GREEN),
@@ -2697,11 +2697,13 @@ def f_subsidised_quotations() -> None:
          ("s6", "POST /orders subsidised from ONE accepted quotation:\norder_subsidy from the block", GREEN)],
         [("d1", "revise: the block is copied by a definer,\nnot if the lead's scheme changed", YELLOW),
          ("d2", "drift over 1 % between lines and\ncalculation: a warning (GAP-462)", YELLOW),
-         ("d3", "a type change is refused while\na block exists", GREY)],
+         ("d3", "a type change is refused while\na block exists", GREY),
+         ("d4", "subsidy_application_id on create: the\napplication's design, at today's list rates.\nCannot be calculated: the draft is saved\nwith the reason", BLUE)],
         [("n1", "LEAVE calculation.scheme OUT\n\nThe request model defaults to GGRC. Absent means the\nlead's scheme; an explicit other one is refused.", RED),
          ("n2", "THE ORDER'S MATERIAL IS THE CALCULATION\n\nmaterial = total_cost + flat charge, so subsidy and share\nfit whatever the order's lines come to.", RED),
          ("n3", "WRITES ARE DEFINERS ONLY\n\napp_role reads quotation_subsidy; set and copy go\nthrough quotation_subsidy_set / _copy.", RED),
-         ("n4", "Open: dealer pricing, a stale revision, the\napplication's own figures (GAP-463 to 465).", YELLOW)])
+         ("n4", "Open: dealer pricing, a stale revision, the\napplication's own figures (GAP-463 to 465).", YELLOW),
+         ("n5", "RE-RATE A STORED DESIGN, NEVER RE-MEASURE IT\n\nThe quantity is in the unit it was saved in. A unit\nchanged since is refused, not rewritten.", RED)])
 
 
 def f_ap_subsidy() -> None:

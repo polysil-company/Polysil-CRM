@@ -163,6 +163,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
+- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · **frontend change needed**
 
 ---
 
@@ -1282,6 +1283,7 @@ in the same shape. Never renumber or reuse a number.
 ### BE-054 · Reading the price-list rate of an item sold in packs
 
 - **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it fixed.**
+- **Done in:** #307
 - **Asked:** 24 Dec 2026 · a client video from production
 - **What happens today:** on a subsidised quotation, **Use the application's design** shows "Some details need attention" (`QUOT-005`), so the subsidy can't be saved and the quotation can't be sent. `priceRequestOf` (`src/features/subsidy/lib/rate-lock.ts`) asks `POST /pricing/quote-lines` for a quantity of 1 of each item. Some items are sold only in multiples: PVC PIPE 90MM/4KG and 75MM/4KG go by 6 metres. A quantity of 1 is a 422 on `lines[i].qty`, and `readListPrices` only handles a refusal on `lines[i].product_id`. Both applications on production use these two pipes. Picking either pipe by hand in the calculator fails the same way.
 - **Backend notes:** `POST /pricing/quote-lines` takes a new optional `rates_only` (default `false`). With `true`, the pack size isn't checked. Every other rule still applies: an item with no price is still `product_not_priced`. A saved quotation is still held to the pack size, whatever is sent. `docs/api/pricing.md`.
@@ -1292,3 +1294,27 @@ in the same shape. Never renumber or reuse a number.
 - **Order of release:** any. An older backend ignores the field, so nothing breaks, but the fix works only when both are out.
 - **Done when:** on the test box, with one of the application's items set to a pack size of 6, **Use the application's design** fills the calculator, the subsidy saves and the quotation sends.
 - **Also worth knowing:** the calculator accepts 100 m of a pipe sold in sixes, and the quotation then needs 102 m. "The calculation's total differs from the quotation's lines" shows after that, correctly.
+
+### BE-055 · A quotation made from a subsidy application is saved with its subsidy
+
+- **Status:** ✅ Done on the backend. **The screens need a change before the client sees it.**
+- **Asked:** 24 Dec 2026 · the client: "Already calculated subsidy at the time of quotation then why ask for subsidy calculation again?"
+- **What happens today:** **Create quotation** on an application fills in the items, and after the save the subsidy step opens filled in. The user still has to check it and save again.
+- **Backend notes:** `POST /quotations` takes an optional `subsidy_application_id`. The quotation is saved with the application's design and category, calculated on the quotation's own price date, place, partner and price list. No second request. `docs/api/quotations.md`.
+
+  | In the answer | Meaning |
+  |---|---|
+  | `subsidy` filled in | saved, and the quotation can be sent |
+  | `subsidy` null, and a warning `subsidy_not_filled: <reason>` | the draft is saved without it. The reason is one plain sentence, for example "PVC PIPE 90MM/4KG: No price on 2026-12-24 in the price list." |
+  | warning `subsidy_differs_from_application: …` | saved, but the figures are not the application's: a price moved, or the dealer has other prices |
+
+  Both warnings are on this answer only. A later `GET` does not repeat them.
+
+  Refused with `422` on `subsidy_application_id`, nothing saved: `not_subsidised`, `application_not_readable`, `application_of_another_lead`, `application_cancelled`.
+- **Frontend then:**
+  1. Send `subsidy_application_id` when the builder was opened from an application.
+  2. `subsidy` filled in: open the quotation, not the subsidy step. Show the warnings there before **Send**.
+  3. `subsidy` null: open the subsidy step as today, with the reason shown.
+- **Order of release:** the backend first. An older backend refuses the unknown field with a `422`.
+- **Expect this warning often:** `calculation_total_differs`. The application's cost has installation, insurance and training in it, and the quotation's items don't. The client is being asked how that should print.
+- **Done when:** on the test box, **Create quotation** on an application, then **Save**, opens a quotation that already has its subsidy and can be sent.

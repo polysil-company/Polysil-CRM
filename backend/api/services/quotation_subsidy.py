@@ -10,19 +10,26 @@ role holds SELECT only on `quotation_subsidy`.
 from __future__ import annotations
 
 import datetime as dt
+import json
+import re
 from decimal import Decimal
 from typing import Any
 
+import structlog
+from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import quotations as sch
+from api.schemas.subsidy import CalculateRequest
 from api.services import rate_lock, subsidy_schemes
 from api.services import subsidy as engine
 from api.services.clock import today_ist
 from api.services.subsidy_applications import _prefixed, figures_for
+
+log = structlog.get_logger(__name__)
 
 DRIFT = Decimal("0.01")      # GAP-462: the 1 % is ours; a setting when the client names one
 CENT = Decimal("0.01")
@@ -116,6 +123,103 @@ async def set_block(db: AsyncSession, row: Any, body: sch.QuotationSubsidyIn) ->
                                    code="not_subsidised",
                                    fields={"sales_type": "not subsidised"}) from exc
         raise
+    return warnings
+
+
+# ── from a subsidy application (FS-112 rev 2) ────────────────────────────────
+
+_APPLICATION = "subsidy_application_id"
+_LINE_PATH = re.compile(r"^calculation\.(?:crops\[(\d+)\]\.lines|head_lines)\[(\d+)\]")
+
+
+async def application_for(db: AsyncSession, application_id: str, lead_id: str) -> Any:
+    """The application a quotation on this lead may take its subsidy from. Read after
+    the lead is locked: a cancel locks the lead first. One made on a lead merged into
+    this one counts, as the quotation list has it (AC-LEAD-8)."""
+    app = (await db.execute(text(
+        "SELECT a.id, a.status::text AS status, a.category_code, a.calculation_request, a.subsidy, "
+        "a.farmer_share, (a.lead_id = CAST(:l AS uuid) OR EXISTS (SELECT 1 FROM lead m "
+        "WHERE m.id = a.lead_id AND m.merged_into_id = CAST(:l AS uuid))) AS on_lead "
+        "FROM subsidy_application a WHERE a.id = CAST(:a AS uuid)"),
+        {"a": application_id, "l": lead_id})).one_or_none()
+    if app is None:
+        raise ValidationFailed("No such subsidy application.", code="application_not_readable",
+                               fields={_APPLICATION: "not found"})
+    if not app.on_lead:
+        raise ValidationFailed("The subsidy application is on another lead.",
+                               code="application_of_another_lead",
+                               fields={_APPLICATION: "on another lead"})
+    if app.status == "cancelled":
+        raise ValidationFailed("The subsidy application was cancelled.",
+                               code="application_cancelled", fields={_APPLICATION: "cancelled"})
+    return app
+
+
+def _reason(exc: ValidationFailed, req: CalculateRequest | None) -> str:
+    """Why a design was not calculated, as one sentence for the user, who saw no form:
+    the texts of the items and the category at fault, never a path; else the refusal's
+    message; else, as many carry only the default one, the fields' texts."""
+    fields = exc.fields or {}
+    at_fault = {k: v for k, v in fields.items() if _LINE_PATH.match(k) or k == "category_code"}
+    if not at_fault and exc.message != ValidationFailed.message:
+        return exc.message.rstrip(".") + "."
+    said: list[str] = []
+    for path, why in (at_fault or fields).items():
+        where = _LINE_PATH.match(path)
+        if where is not None and req is not None:
+            crop, at = where.groups()
+            lines = req.head_lines if crop is None else req.crops[int(crop)].lines
+            name = lines[int(at)].description
+            why = why if name.lower() in why.lower() else f"{name}: {why}"
+        elif path == "category_code":
+            why = f"The farmer's category: {why}"
+        said.append(why[:1].upper() + why[1:])
+    said = list(dict.fromkeys(said)) or [exc.message]
+    first = said[0].rstrip(".")
+    return f"{first}, and {len(said) - 1} more." if len(said) > 1 else f"{first}."
+
+
+async def fill_from_application(db: AsyncSession, row: Any, app: Any) -> list[str]:
+    """Calculate the application's design on a draft just created, and store it as its
+    subsidy. `row` is the draft, locked, its header figures written. Returns warnings.
+
+    A design that cannot be calculated here never costs the user the draft (rule 5):
+    it comes back as `subsidy_not_filled`. Only a refused rule does that; a fault in the
+    database or in our code still fails the request."""
+    req: CalculateRequest | None = None
+    day = row.price_effective_date or today_ist()
+    try:
+        async with db.begin_nested():
+            if day > today_ist():
+                raise ValidationFailed("The price date is in the future, and a subsidy is "
+                                       "calculated on today's date or before")
+            raw = app.calculation_request
+            try:
+                req = CalculateRequest.model_validate(json.loads(raw) if isinstance(raw, str)
+                                                      else raw)
+            except ValidationError as exc:
+                # pydantic's text repeats the input: it goes nowhere near the answer
+                raise ValidationFailed("The application's design was saved in an older "
+                                       "format") from exc
+            req = req.model_copy(update={"as_of": day})
+            req = await rate_lock.reprice(
+                db, req, place_territory_id=str(row.place_of_supply_territory_id),
+                partner_id=str(row.partner_id) if row.partner_id else None,
+                chosen_list_id=str(row.chosen_price_list_id) if row.chosen_price_list_id else None,
+                as_of=day)
+            warnings = await set_block(db, row, sch.QuotationSubsidyIn(
+                category_code=app.category_code, calculation=req))
+    except ValidationFailed as exc:
+        log.info("quotation.subsidy_not_filled", code=exc.code, quotation_id=str(row.id),
+                 application_id=str(app.id))
+        return [f"subsidy_not_filled: {_reason(exc, req)}"]
+    now = (await db.execute(text(
+        "SELECT subsidy, farmer_share FROM quotation_subsidy "
+        "WHERE quotation_id = CAST(:q AS uuid)"), {"q": str(row.id)})).one()
+    if (now.subsidy, now.farmer_share) != (app.subsidy, app.farmer_share):
+        # GAP-463, GAP-465: a dealer's price tier, a moved price or a revised scheme
+        warnings.append("subsidy_differs_from_application: The subsidy or the farmer's share is "
+                        "not the application's. Check it before sending.")
     return warnings
 
 
