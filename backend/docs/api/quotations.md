@@ -81,9 +81,17 @@ either no longer resolves the same way, the whole save is refused with
 new Idempotency-Key**, because the refusal is stored against the old one.
 Omit the two ids and the save takes whatever resolves.
 
-`commercial` and `industrial` are priced today. `export`, `marketing`, `sample`
-and `subsidised` are refused with `sales_type_unsupported` naming the question
-that blocks them.
+`commercial`, `industrial`, `export` and `subsidised` are accepted; `marketing`
+and `sample` are refused with `sales_type_unsupported`.
+
+**From a subsidy application (FS-112):** send `subsidy_application_id` and the
+quotation is saved with that application's subsidy, calculated on this
+quotation's price date and price list. If it cannot be calculated, the draft is
+still saved, `subsidy` is null and `warnings` has `subsidy_not_filled: <reason>`:
+show the reason and open the subsidy step. `subsidy_differs_from_application`
+means the figures are not the application's. Both are on this answer only. `422`
+on the field: `not_subsidised`, `application_not_readable`,
+`application_of_another_lead`, `application_cancelled`.
 
 **Parameters**
 
@@ -105,6 +113,7 @@ that blocks them.
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
+| `subsidy_application_id` | string \| null |  | FS-112: the lead's subsidy application, on a subsidised quotation. Its design and category are calculated on this quotation's price date and price list, and saved as its subsidy. |
 | `party` | Party \| null |  | Defaults from the lead, or without a lead from the partner. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |
@@ -928,6 +937,7 @@ Every version of the number, oldest first. Any version's id works.
 | `price_effective_date` | date \| null |  | Price against the masters in force on this date. Today in India by default; a future date is allowed and warns. |
 | `export_country` | string \| null |  | The buyer's country. Required on an export, refused on any other type. |
 | `chosen_price_list_id` | string \| null |  | FS-098: price every line from this list alone; pick it from GET /pricing/price-list-choices. Staff only (403 price_list_staff_only). A list that does not apply is 422 price_list_not_applicable on this field; a product it lacks is 422 product_not_priced on the line. Omit or null for the automatic resolution. |
+| `subsidy_application_id` | string \| null |  | FS-112: the lead's subsidy application, on a subsidised quotation. Its design and category are calculated on this quotation's price date and price list, and saved as its subsidy. |
 | `party` | Party \| null |  | Defaults from the lead, or without a lead from the partner. |
 | `terms` | string \| null |  | Free text printed at the foot. |
 | `lines` | QuotationLineIn[] |  | One to 200. None is 422 no_lines (FS-073). |

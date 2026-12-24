@@ -168,6 +168,11 @@ class QuotationCreate(BaseModel):
     chosen_price_list_id: Annotated[str | None, Field(
         default=None, pattern=UUID_RE,
         description=_CHOSEN_IN + " Omit or null for the automatic resolution.")]
+    subsidy_application_id: Annotated[str | None, Field(
+        default=None, pattern=UUID_RE,
+        description="FS-112: the lead's subsidy application, on a subsidised quotation. Its "
+                    "design and category are calculated on this quotation's price date and "
+                    "price list, and saved as its subsidy.")]
     party: Party | None = Field(default=None, description="Defaults from the lead, or "
                                                           "without a lead from the partner.")
     terms: Annotated[str | None, Field(default=None, max_length=2000,
@@ -430,7 +435,8 @@ class QuotationSubsidyIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    category_code: Annotated[str, Field(min_length=1, max_length=40,
+    # as long as an application's: its code is stored here too (FS-112)
+    category_code: Annotated[str, Field(min_length=1, max_length=60,
                                         description="One of the calculation's categories; it "
                                                     "must apply on every crop.")]
     calculation: CalculateRequest = Field(
