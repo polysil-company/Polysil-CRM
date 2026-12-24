@@ -39,4 +39,4 @@ The client: "Already calculated subsidy at the time of quotation then why ask fo
 
 - `quotation-from-application.test.tsx`: saved with its subsidy; a typed item opens the step; the reason until the subsidy is saved; the notice after a re-read; a cancelled application, then saved without it.
 - Checked in the browser on mocks, on a phone and a desktop, in light and dark: both paths, and the filled one through to sent.
-- Not checked on the real backend: #309 isn't merged yet.
+- Checked against the backend's merged code (#309), not yet on a running backend: that check is on the test box.

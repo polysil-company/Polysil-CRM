@@ -163,7 +163,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
-- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · **frontend change needed**
+- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · screens in #311
 
 ---
 
@@ -1297,7 +1297,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-055 · A quotation made from a subsidy application is saved with its subsidy
 
-- **Status:** ✅ Done on the backend. **The screens need a change before the client sees it.**
+- **Status:** ✅ Done on the backend (#309) and on the screens (#311). The check on the test box is still to do.
 - **Asked:** 24 Dec 2026 · the client: "Already calculated subsidy at the time of quotation then why ask for subsidy calculation again?"
 - **What happens today:** **Create quotation** on an application fills in the items, and after the save the subsidy step opens filled in. The user still has to check it and save again.
 - **Backend notes:** `POST /quotations` takes an optional `subsidy_application_id`. The quotation is saved with the application's design and category, calculated on the quotation's own price date, place, partner and price list. No second request. `docs/api/quotations.md`.
