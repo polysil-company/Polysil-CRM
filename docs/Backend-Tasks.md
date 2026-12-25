@@ -162,8 +162,8 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
 - [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
-- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
-- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · screens in #311
+- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
+- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
 
 ---
 
@@ -1282,8 +1282,8 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-054 · Reading the price-list rate of an item sold in packs
 
-- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it fixed.**
-- **Done in:** #307
+- **Status:** ✅ Done, and checked on the test box on 25 Dec with a pack size of 6. On staging since #310; production is next.
+- **Done in:** #307, screens in #308
 - **Asked:** 24 Dec 2026 · a client video from production
 - **What happens today:** on a subsidised quotation, **Use the application's design** shows "Some details need attention" (`QUOT-005`), so the subsidy can't be saved and the quotation can't be sent. `priceRequestOf` (`src/features/subsidy/lib/rate-lock.ts`) asks `POST /pricing/quote-lines` for a quantity of 1 of each item. Some items are sold only in multiples: PVC PIPE 90MM/4KG and 75MM/4KG go by 6 metres. A quantity of 1 is a 422 on `lines[i].qty`, and `readListPrices` only handles a refusal on `lines[i].product_id`. Both applications on production use these two pipes. Picking either pipe by hand in the calculator fails the same way.
 - **Backend notes:** `POST /pricing/quote-lines` takes a new optional `rates_only` (default `false`). With `true`, the pack size isn't checked. Every other rule still applies: an item with no price is still `product_not_priced`. A saved quotation is still held to the pack size, whatever is sent. `docs/api/pricing.md`.
@@ -1297,7 +1297,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-055 · A quotation made from a subsidy application is saved with its subsidy
 
-- **Status:** ✅ Done on the backend (#309) and on the screens (#311). The check on the test box is still to do.
+- **Status:** ✅ Done on the backend (#309) and on the screens (#311), and checked on the test box on 25 Dec: the quotation opened with its subsidy, the same figures as the application, and was sent. On staging since #310; production is next, the backend first.
 - **Asked:** 24 Dec 2026 · the client: "Already calculated subsidy at the time of quotation then why ask for subsidy calculation again?"
 - **What happens today:** **Create quotation** on an application fills in the items, and after the save the subsidy step opens filled in. The user still has to check it and save again.
 - **Backend notes:** `POST /quotations` takes an optional `subsidy_application_id`. The quotation is saved with the application's design and category, calculated on the quotation's own price date, place, partner and price list. No second request. `docs/api/quotations.md`.

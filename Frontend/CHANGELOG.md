@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-157 changes, newest first. Each title opens its entry.
+158 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
 | 2026-12-25 | [Upgrade Next.js and clear the dependency audit](changelog/entries/2026-12-25--security--APP-001--upgrade-next-js-and-clear-the-dependency-audit.md) | `security` | `APP-001` |
 | 2026-12-24 | [A quotation made from a subsidy application is saved with its subsidy](changelog/entries/2026-12-24--feature--SUBS-023--a-quotation-from-an-application-is-saved-with-its-subsidy.md) | `feature` | `SUBS-023` `QUOT-004` `QUOT-014` |
 | 2026-12-24 | [A subsidy design with items sold in packs loads, and a refused send says why on any screen](changelog/entries/2026-12-24--fix--SUBS-023--a-subsidy-design-with-items-sold-in-packs-loads.md) | `fix` | `SUBS-023` `SUBS-002` `QUOT-006` `QUOT-014` |
@@ -170,6 +171,35 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
 ## 25 December 2026
+
+### The Sales type line says that saving calculates the subsidy
+
+`fix` · `SUBS-023` `QUOT-004` · Claude · [entry](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md)
+
+#### Before
+
+On a quotation made from a subsidy application, the line under **Sales type** still said "Save the draft, then calculate its subsidy on the quotation." Since BE-055 the save does that itself. The backend noticed it on the test box.
+
+#### Now
+
+- From an application it says "Saving the draft calculates its subsidy from the application."
+- The old line stays where it is still true: a subsidised quotation made without an application, or after the application was refused.
+- The records say that BE-054 and BE-055 were checked on the test box on 25 December.
+
+#### Discussion
+
+- The notice at the top already said that saving calculates the subsidy, so the two lines disagreed. The line now follows the same condition as the save.
+- Needs nothing new from the backend.
+
+#### Files changed
+
+- `src/features/quotations/components/quotation-builder.tsx`: the line follows whether the save sends the application.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`: the test box check.
+
+#### Tests
+
+- `quotation-from-application.test.tsx`: the new line from an application, and the old one after a cancelled application is refused.
+- In the browser on mocks, on a phone and a desktop, in light and dark.
 
 ### Upgrade Next.js and clear the dependency audit
 
