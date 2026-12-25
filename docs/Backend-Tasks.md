@@ -162,8 +162,9 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
 - [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
-- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
-- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · screens in #311
+- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
+- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
+- [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
 
 ---
 
@@ -1183,6 +1184,7 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** #280 (merged into `integration` 8 Dec 2026)
 - **Backend notes:** shipped as FS-097 (`backend/docs/handover/website-content.md`, migration 098, `docs/api/website.md`). The `website` module is granted to admin_sales and is in `seed_prod`'s released list. **Frontend (8 Dec, this PR):** aligned to the handover: the share picture goes through the Next.js image optimiser at 1200 px, and the optimiser keeps pictures 50 minutes (`minimumCacheTTL: 3000`) so it doesn't outlive the media links. The website stays on `unbuiltHandlers` until the dev API serves #280.
 - **Frontend then:** remove `websiteHandlers` from `unbuiltHandlers`, check the admin tab and both reads on staging, and set `SITE_MEDIA_ORIGIN` (`NEXT_PUBLIC_SITE_MEDIA_ORIGIN`) to the media host so the website serves optimised images.
+- **Checked 25 Dec:** uploaded pictures load on production, at full size (up to 8 MB). With `NEXT_PUBLIC_SITE_MEDIA_ORIGIN` set, the test box serves them at 60 to 350 KB. **Still to do:** it is read at build time, and `backend/infra/frontend/Dockerfile` and `deploy_staging.py` don't set it yet. Each site needs its own public address.
 
 ### BE-050 · Website sign-in for any mobile: a new number becomes a website lead
 
@@ -1282,8 +1284,8 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-054 · Reading the price-list rate of an item sold in packs
 
-- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it fixed.**
-- **Done in:** #307
+- **Status:** ✅ Done, and checked on the test box on 25 Dec with a pack size of 6. On staging since #310; production is next.
+- **Done in:** #307, screens in #308
 - **Asked:** 24 Dec 2026 · a client video from production
 - **What happens today:** on a subsidised quotation, **Use the application's design** shows "Some details need attention" (`QUOT-005`), so the subsidy can't be saved and the quotation can't be sent. `priceRequestOf` (`src/features/subsidy/lib/rate-lock.ts`) asks `POST /pricing/quote-lines` for a quantity of 1 of each item. Some items are sold only in multiples: PVC PIPE 90MM/4KG and 75MM/4KG go by 6 metres. A quantity of 1 is a 422 on `lines[i].qty`, and `readListPrices` only handles a refusal on `lines[i].product_id`. Both applications on production use these two pipes. Picking either pipe by hand in the calculator fails the same way.
 - **Backend notes:** `POST /pricing/quote-lines` takes a new optional `rates_only` (default `false`). With `true`, the pack size isn't checked. Every other rule still applies: an item with no price is still `product_not_priced`. A saved quotation is still held to the pack size, whatever is sent. `docs/api/pricing.md`.
@@ -1297,7 +1299,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-055 · A quotation made from a subsidy application is saved with its subsidy
 
-- **Status:** ✅ Done on the backend (#309) and on the screens (#311). The check on the test box is still to do.
+- **Status:** ✅ Done on the backend (#309) and on the screens (#311), and checked on the test box on 25 Dec: the quotation opened with its subsidy, the same figures as the application, and was sent. On staging since #310; production is next, the backend first.
 - **Asked:** 24 Dec 2026 · the client: "Already calculated subsidy at the time of quotation then why ask for subsidy calculation again?"
 - **What happens today:** **Create quotation** on an application fills in the items, and after the save the subsidy step opens filled in. The user still has to check it and save again.
 - **Backend notes:** `POST /quotations` takes an optional `subsidy_application_id`. The quotation is saved with the application's design and category, calculated on the quotation's own price date, place, partner and price list. No second request. `docs/api/quotations.md`.
@@ -1318,3 +1320,28 @@ in the same shape. Never renumber or reuse a number.
 - **Order of release:** the backend first. An older backend refuses the unknown field with a `422`.
 - **Expect this warning often:** `calculation_total_differs`. The application's cost has installation, insurance and training in it, and the quotation's items don't. The client is being asked how that should print.
 - **Done when:** on the test box, **Create quotation** on an application, then **Save**, opens a quotation that already has its subsidy and can be sent.
+
+### BE-056 · Word and Excel files on a sales order
+
+- **Status:** ✅ Done on the backend. The screens are in #315. Checked on the test box on 25 Dec: both kinds attach to an order and download from it and from its lead, and a file with macros is refused with the reason shown.
+- **Asked:** 25 Dec 2026 · attach Word and Excel files to a sales order. A buyer's purchase order often arrives as one.
+- **Backend notes:** `POST /documents` with `record_type=sales_order` also takes `.docx` and `.xlsx`. Every other record keeps today's list. `docs/api/documents.md`.
+
+  | `422` code | When |
+  |---|---|
+  | `attachment_macros` (new) | the file has macros |
+  | `attachment_type` | anything else that isn't taken: an old `.doc` or `.xls`, a password, a damaged file |
+
+  The `message` says what the user should do, for example "Open it, use Save As, choose .docx or .xlsx".
+
+  These files answer `preview: false`, and their link is a download.
+- **Frontend then** (`src/features/documents`):
+  1. Add the two types to the picker and to `acceptedType`, only when `recordType` is `sales_order`. A dispatch on the order page stays as today:
+     - `application/vnd.openxmlformats-officedocument.wordprocessingml.document`
+     - `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+  2. Judge by the extension when `file.type` is empty. A PC without Office often gives none.
+  3. On a sales order, show the backend's `message` for both codes. Today `document-refusals.ts` writes its own text for `attachment_type`.
+  4. Change the dialog's line on a sales order: "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx), up to 10 MB."
+  5. `preview: false` already shows **Download**. Check it on the order and on the lead's document list.
+- **Order of release:** the backend first, with its migration (113). An older backend refuses these files with `attachment_type`.
+- **Done when:** on the test box, a `.docx` and an `.xlsx` attach to a sales order and download from it, and a file with macros is refused with the reason shown.

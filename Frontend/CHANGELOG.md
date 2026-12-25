@@ -7,10 +7,13 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-157 changes, newest first. Each title opens its entry.
+160 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
+| 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
+| 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
 | 2026-12-25 | [Upgrade Next.js and clear the dependency audit](changelog/entries/2026-12-25--security--APP-001--upgrade-next-js-and-clear-the-dependency-audit.md) | `security` | `APP-001` |
 | 2026-12-24 | [A quotation made from a subsidy application is saved with its subsidy](changelog/entries/2026-12-24--feature--SUBS-023--a-quotation-from-an-application-is-saved-with-its-subsidy.md) | `feature` | `SUBS-023` `QUOT-004` `QUOT-014` |
 | 2026-12-24 | [A subsidy design with items sold in packs loads, and a refused send says why on any screen](changelog/entries/2026-12-24--fix--SUBS-023--a-subsidy-design-with-items-sold-in-packs-loads.md) | `fix` | `SUBS-023` `SUBS-002` `QUOT-006` `QUOT-014` |
@@ -170,6 +173,96 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
 ## 25 December 2026
+
+### Word and Excel files are checked on the test box
+
+`docs` · `DOC-002` `DOC-001` `SITE-001` · Claude · [entry](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md)
+
+#### Before
+
+The records said that Word and Excel files on a sales order (BE-056) were checked on mocks only, and nothing about uploaded website pictures on production.
+
+#### Now
+
+- BE-056 is recorded as checked on the test box on 25 December, by the backend.
+- BE-049 records that uploaded pictures load on production at full size, and what is left for the smaller ones: `NEXT_PUBLIC_SITE_MEDIA_ORIGIN` in the build files.
+
+#### Discussion
+
+- Records only. No screen changes.
+
+#### Files changed
+
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`.
+
+#### Tests
+
+- None needed: no code changed. The results are the backend's, from the test box and production.
+
+### Attach Word and Excel files to a sales order
+
+`feature` · `DOC-002` `DOC-001` · Claude · [entry](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md)
+
+#### Before
+
+A sales order took photos and PDFs only. A buyer's purchase order often arrives as a Word or an Excel file, and had to be turned into a PDF first.
+
+#### Now
+
+- **Attach a file** on a sales order also takes Word (.docx) and Excel (.xlsx), up to 10 MB, and says so.
+- They show with their own icon and a **Download** button, on the order and on its lead.
+- An old .doc or .xls, or a file such as .xlsm, is refused before sending, with how to save it again. For what only the backend can see, such as macros, a password or a damaged file, its own words show in the dialog.
+- Every other record, a dispatch on the order page included, still takes photos and PDFs only.
+- On a phone, a long badge in a documents list wraps. It used to run under the Open or Download button.
+
+#### Discussion
+
+- The backend's BE-056 (#314) judges the content. The browser's check only saves a wasted upload.
+- A .docx or .xlsx is accepted by its extension whatever type the browser names: a PC without Office names none, and another office suite can name its own.
+- **Order of release:** the backend first, with its migration (113). An older backend refuses these files.
+
+#### Files changed
+
+- `src/features/documents/lib/document-files.ts`: which files each record takes, and the words for the others.
+- `src/features/documents/lib/document-refusals.ts`: the backend's words on a sales order.
+- `src/features/documents/components/record-documents.tsx`, `api/documents.schemas.ts`: the picker, the line, the icons and the badges.
+- `src/mocks/handlers/documents.ts`: the backend's rules.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, two screenshots.
+
+#### Tests
+
+- `document-files.test.ts`: what a sales order and the other records take, by type and by extension.
+- `documents.test.ts` and `record-documents.test.tsx`: attach and download, and a file with macros refused with the backend's reason.
+- In the browser on mocks, on a phone and a desktop, in light and dark: the order, a dispatch on it and the lead.
+
+### The Sales type line says that saving calculates the subsidy
+
+`fix` · `SUBS-023` `QUOT-004` · Claude · [entry](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md)
+
+#### Before
+
+On a quotation made from a subsidy application, the line under **Sales type** still said "Save the draft, then calculate its subsidy on the quotation." Since BE-055 the save does that itself. The backend noticed it on the test box.
+
+#### Now
+
+- From an application it says "Saving the draft calculates its subsidy from the application."
+- The old line stays where it is still true: a subsidised quotation made without an application, or after the application was refused.
+- The records say that BE-054 and BE-055 were checked on the test box on 25 December.
+
+#### Discussion
+
+- The notice at the top already said that saving calculates the subsidy, so the two lines disagreed. The line now follows the same condition as the save.
+- Needs nothing new from the backend.
+
+#### Files changed
+
+- `src/features/quotations/components/quotation-builder.tsx`: the line follows whether the save sends the application.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`: the test box check.
+
+#### Tests
+
+- `quotation-from-application.test.tsx`: the new line from an application, and the old one after a cancelled application is refused.
+- In the browser on mocks, on a phone and a desktop, in light and dark.
 
 ### Upgrade Next.js and clear the dependency audit
 

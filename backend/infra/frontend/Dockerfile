@@ -5,6 +5,9 @@
 #
 # Build-time values are inlined into the bundle (NEXT_PUBLIC_*), and next.config
 # reads API_PROXY_TARGET when it loads, at build and at start alike.
+# NEXT_PUBLIC_SITE_MEDIA_ORIGIN is the same: the pages take it at build, and the
+# image optimiser's allowed host is read again at start. Set in one stage only,
+# every website picture is a 400. Production swaps both (deploy_staging.py).
 
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
@@ -18,6 +21,7 @@ ARG RELEASE=unknown
 ENV NEXT_PUBLIC_APP_ENV=staging \
     NEXT_PUBLIC_API_BASE_URL=/api/v1 \
     NEXT_PUBLIC_API_MOCKING=disabled \
+    NEXT_PUBLIC_SITE_MEDIA_ORIGIN=https://polysil-test.pranayx.tech \
     NEXT_PUBLIC_RELEASE=${RELEASE} \
     API_PROXY_TARGET=http://polysil-api:8000
 # no prune: next start loads next.config.ts, and a pruned tree risks what that needs
@@ -28,6 +32,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     NEXT_PUBLIC_APP_ENV=staging \
+    NEXT_PUBLIC_SITE_MEDIA_ORIGIN=https://polysil-test.pranayx.tech \
     API_PROXY_TARGET=http://polysil-api:8000 \
     LOG_LEVEL=info \
     PORT=3000

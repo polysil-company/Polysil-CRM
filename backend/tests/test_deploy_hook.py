@@ -95,3 +95,18 @@ def test_a_stalled_body_gives_up_its_thread(server: tuple[ModuleType, int]) -> N
 def test_an_oversized_body_is_refused(server: tuple[ModuleType, int]) -> None:
     hook, port = server
     assert _post(port, {"Content-Length": str(hook.MAX_BODY + 1)}, b"") == 413
+
+
+def test_production_swaps_the_picture_host_in_both_stages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The optimiser's allowed host is read at build and again at start: with one
+    stage missed, or the test box's address left in, every website picture breaks."""
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(root / "scripts"))
+    deploy = importlib.import_module("deploy_staging")
+    source = (root / "infra/frontend/Dockerfile").read_text(encoding="utf-8")
+    build, runtime = deploy.prod_dockerfile(source, "https://crm.example.com/").split(" AS runtime")
+    for stage in (build, runtime):
+        assert "NEXT_PUBLIC_SITE_MEDIA_ORIGIN=https://crm.example.com \\\n" in stage
+        assert "NEXT_PUBLIC_APP_ENV=production" in stage
+    assert "polysil-test" not in build + runtime
+    assert build.count("NEXT_PUBLIC_NAV_ONLY=") == 1

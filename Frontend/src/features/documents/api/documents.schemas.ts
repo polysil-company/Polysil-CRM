@@ -32,6 +32,11 @@ export const DOCUMENT_CONTENT_TYPES = [
   "image/heif",
   "application/pdf",
 ] as const;
+/** BE-056 · A sales order also takes Word and Excel files, without macros. */
+export const OFFICE_CONTENT_TYPES = [
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+] as const;
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const DOCUMENTS_PER_RECORD = 50;
 /** A document's own name: required for "other", a note otherwise. */
@@ -50,7 +55,7 @@ const documentWireSchema = z.object({
   filename: z.string(),
   content_type: z.string(),
   size_bytes: z.number().int().nonnegative(),
-  /** False for HEIC, which browsers cannot show. */
+  /** False for HEIC, Word and Excel, which browsers cannot show. */
   preview: z.boolean(),
   uploaded_by: z.object({ id: z.string().min(1), full_name: z.string() }).nullable(),
   uploaded_at: z.string().min(1),

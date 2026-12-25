@@ -2,8 +2,10 @@
 
 import {
   Delete02Icon,
+  Doc01Icon,
   File01Icon,
   FileAttachmentIcon,
+  FileSpreadsheetIcon,
   Image01Icon,
   Pdf01Icon,
   Upload04Icon,
@@ -48,14 +50,14 @@ import {
   documentTypesQueryOptions,
 } from "@/features/documents/api/documents.queries";
 import {
-  DOCUMENT_CONTENT_TYPES,
-  DOCUMENT_MAX_BYTES,
   DOCUMENT_NAME_MAX,
   DOCUMENTS_PER_RECORD,
+  OFFICE_CONTENT_TYPES,
   type DocumentsScope,
   type RecordDocument,
   type RecordType,
 } from "@/features/documents/api/documents.schemas";
+import { acceptFor, fileProblem, fileTypesLine } from "@/features/documents/lib/document-files";
 import { documentRefusal } from "@/features/documents/lib/document-refusals";
 import { useSession } from "@/features/session/hooks/use-session";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -69,8 +71,8 @@ const log = createLogger({
   dataId: "DOC-001",
 });
 
-/** What the file picker offers; the backend judges the content again. */
-const ACCEPT = [...DOCUMENT_CONTENT_TYPES, ".heic", ".heif"].join(",");
+/** A long badge wraps on a phone, so it never runs under the row's buttons. */
+const WRAPPING_BADGE = "h-auto max-w-full whitespace-normal wrap-anywhere";
 
 const RECORD_TYPE_LABELS: Readonly<Record<RecordType, string>> = {
   lead: "Lead",
@@ -101,15 +103,11 @@ export interface RecordDocumentsProps {
   emptyHint?: string;
 }
 
-/** A browser that can't name HEIC still sends it: judge by the extension then. */
-function acceptedType(file: File): boolean {
-  if (DOCUMENT_CONTENT_TYPES.some((type) => type === file.type)) return true;
-  return file.type === "" && /\.(heic|heif)$/i.test(file.name);
-}
-
 function iconFor(document: RecordDocument): typeof File01Icon {
   if (document.contentType === "application/pdf") return Pdf01Icon;
   if (document.contentType.startsWith("image/")) return Image01Icon;
+  if (document.contentType === OFFICE_CONTENT_TYPES[0]) return Doc01Icon;
+  if (document.contentType === OFFICE_CONTENT_TYPES[1]) return FileSpreadsheetIcon;
   return File01Icon;
 }
 
@@ -119,8 +117,8 @@ function titleOf(document: RecordDocument): string {
 
 /**
  * DOC-001…003 · The documents on a record — purchase orders, payment slips, invoices, site
- * photos — newest first, each opened through a ten-minute link (a HEIC photo, which browsers
- * can't show, is offered as a download). On a lead, everything made from it shows too, each
+ * photos — newest first, each opened through a ten-minute link (a HEIC photo, a Word or an
+ * Excel file, which browsers can't show, is offered as a download). On a lead, everything made from it shows too, each
  * naming its record. Whoever may add to the record attaches a file with its type, and a name
  * for "Other"; whoever added one, or staff who may add, removes it.
  */
@@ -316,13 +314,13 @@ function DocumentRow({
             {title}
           </span>
           {document.name === null ? null : (
-            <Badge variant="neutral" size="sm">
+            <Badge variant="neutral" size="sm" className={WRAPPING_BADGE}>
               {document.docTypeLabel}
             </Badge>
           )}
           {showRecord ? (
             href === null ? (
-              <Badge variant="outline" size="sm">
+              <Badge variant="outline" size="sm" className={WRAPPING_BADGE}>
                 {record}
               </Badge>
             ) : (
@@ -409,16 +407,7 @@ function AttachForm({
         : name.trim().length > DOCUMENT_NAME_MAX
           ? `At most ${String(DOCUMENT_NAME_MAX)} characters.`
           : null,
-    file:
-      file === null
-        ? "Choose a file."
-        : !acceptedType(file)
-          ? "Only JPEG, PNG, WebP, HEIC or PDF files."
-          : file.size > DOCUMENT_MAX_BYTES
-            ? "Files up to 10 MB."
-            : file.size === 0
-              ? "This file is empty."
-              : null,
+    file: file === null ? "Choose a file." : fileProblem(file, recordType),
   };
   const visible = shown
     ? { ...problems, name: refusal.name ?? problems.name }
@@ -452,7 +441,7 @@ function AttachForm({
       onClose();
     },
     onError: (error) => {
-      const view = documentRefusal(error);
+      const view = documentRefusal(error, recordType);
       if (view.stale) {
         toast.error(view.message ?? "This record changed");
         onClose();
@@ -477,7 +466,7 @@ function AttachForm({
     >
       <DialogHeader>
         <DialogTitle>Attach a file</DialogTitle>
-        <DialogDescription>JPEG, PNG, WebP, HEIC or PDF, up to 10 MB.</DialogDescription>
+        <DialogDescription>{fileTypesLine(recordType)}</DialogDescription>
       </DialogHeader>
       <DialogBody className="flex flex-col gap-4">
         <Field data-invalid={visible.type === null ? undefined : true}>
@@ -559,7 +548,7 @@ function AttachForm({
             ref={inputRef}
             type="file"
             data-testid="document-file-input"
-            accept={ACCEPT}
+            accept={acceptFor(recordType)}
             className="sr-only"
             tabIndex={-1}
             aria-hidden="true"
@@ -639,7 +628,7 @@ function RemoveForm({
       onClose();
     },
     onError: (error) => {
-      const view = documentRefusal(error);
+      const view = documentRefusal(error, document.recordType);
       if (view.stale) {
         toast.error(view.message ?? "This document changed");
         onClose();

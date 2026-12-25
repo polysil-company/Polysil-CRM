@@ -12,12 +12,16 @@ import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.domain import office_files
+from api.domain.office_files import DOCX, XLSX
 from tests.api import test_campaigns as camp
 from tests.api import test_complaints as complaints_t
 from tests.api import test_order_endpoints as endpoints
 from tests.api.conftest import V1, _key
+from tests.domain import test_office_files as office_t
 
 pytestmark = pytest.mark.db
 
@@ -156,3 +160,97 @@ async def test_the_policy_hides_documents_and_editors_remove(
     r = await _add(client, ho, "lead", other["id"], "site_photo")
     assert r.status_code == 409 and r.json()["error"]["code"] == "record_closed", r.text
 
+
+
+# ── FS-113: Word and Excel files on a sales order ────────────────────────────
+
+async def _add_file(client: httpx.AsyncClient, h: dict[str, str], record_type: str, record_id: str,
+                    data: bytes, filename: str) -> httpx.Response:
+    # no content type a browser would know: a PC without Office sends none
+    return await client.post(f"{V1}/documents", headers={**h, **_key()},
+                             files={"file": (filename, data, "application/octet-stream")},
+                             data={"record_type": record_type, "record_id": record_id, "doc_type": "purchase_order"})
+
+
+async def test_a_sales_order_takes_word_and_excel_files(
+        client: httpx.AsyncClient, shop: Shop, _clean: complaints_t._Counting, monkeypatch: pytest.MonkeyPatch) -> None:
+    fo = await endpoints._as(client, shop, "field_officer")
+    lead, order = await camp._won_lead(client, shop, fo, None)  # type: ignore[arg-type]
+    asked: list[tuple[str, str]] = []
+    real = _clean.presign_get
+
+    def presign(key: str, **kw: object) -> object:
+        asked.append((str(kw["filename"]), str(kw["disposition"])))
+        return real(key, **kw)  # type: ignore[arg-type]
+    monkeypatch.setattr(_clean, "presign_get", presign)
+
+    letter = office_t.office()
+    for data, filename, kind in ((office_t.workbook(), "Order પાઇપ.xlsx", XLSX), (letter, "po", DOCX)):
+        r = await _add_file(client, fo, "sales_order", order["id"], data, filename)
+        assert r.status_code == 201, r.text
+        doc = r.json()["data"]
+        assert (doc["content_type"], doc["preview"], doc["filename"]) == (kind.content_type, False, filename)
+        link = await client.get(f"{V1}/documents/{doc['id']}/link", headers=fo)
+        assert link.status_code == 200, link.text
+        assert asked[-1][1] == "attachment" and asked[-1][0].endswith(f".{kind.extension}"), asked
+    again = await _add_file(client, fo, "sales_order", order["id"], letter, "po")
+    assert again.status_code == 200, "the same file once"
+    docs = (await client.get(f"{V1}/leads/{lead['id']}/documents", headers=fo)).json()["data"]
+    assert sorted(d["content_type"] for d in docs) == sorted((DOCX.content_type, XLSX.content_type)), "on the lead too"
+
+    puts = _clean.puts
+    r = await _add_file(client, fo, "lead", lead["id"], office_t.workbook(), "po.xlsx")
+    assert r.status_code == 422 and r.json()["error"]["message"] == "JPEG, PNG, WebP, HEIC or PDF only."
+    macros = office_t.office("xl/workbook.xml", office_t.SHEET, files=("xl/vbaProject.bin",))
+    for data, filename, code, says in (
+            (macros, "po.xlsx", "attachment_macros", "has macros"),
+            (office_t.workbook()[:-200], "po.xlsx", "attachment_type", "damaged"),
+            (office_files.OLE_MAGIC + b"\x00" * 600, "po.xls", "attachment_type", "Save As"),
+            (b"<html><table>", "po.xls", "attachment_type", "Save As"),
+            (b"MZ\x90", "setup.exe", "attachment_type", "Word (.docx) or Excel (.xlsx) only")):
+        r = await _add_file(client, fo, "sales_order", order["id"], data, filename)
+        error = r.json()["error"]
+        assert r.status_code == 422 and error["code"] == code and says in error["message"], r.text
+    assert _clean.puts == puts, "nothing refused was stored"
+
+
+async def test_an_order_out_of_sight_is_not_worth_reading_the_file(
+        client: httpx.AsyncClient, shop: Shop, _clean: complaints_t._Counting, monkeypatch: pytest.MonkeyPatch) -> None:
+    fo = await endpoints._as(client, shop, "field_officer")
+
+    def never(data: bytes) -> None:
+        raise AssertionError("inspected before who may add")
+    monkeypatch.setattr("api.services.documents.office_files.inspect", never)
+    r = await _add_file(client, fo, "sales_order", str(uuid.uuid4()), office_t.workbook(), "po.xlsx")
+    assert r.status_code == 404 and _clean.puts == 0, r.text
+
+
+async def test_the_database_keeps_office_files_to_sales_orders(sessions: Sessions, shop: Shop) -> None:
+    add = text("INSERT INTO record_document (record_type, record_id, doc_type, storage_key, filename, content_type, "
+               "size_bytes, sha256, uploaded_by) VALUES (:t, gen_random_uuid(), 'invoice', gen_random_uuid()::text, 'f', "
+               ":c, 1, repeat('a', 64), CAST(:u AS uuid))")
+    s = sessions()
+    try:
+        for kind in ("lead", "quotation", "dispatch", "payment", "dealer_application", "partner_invoice"):
+            with pytest.raises(IntegrityError, match="ck_record_document_content_type"):
+                async with s.begin_nested():
+                    await s.execute(add, {"t": kind, "c": XLSX.content_type, "u": shop.ids["field_officer"]})
+            await s.execute(add, {"t": kind, "c": "application/pdf", "u": shop.ids["field_officer"]})
+        await s.execute(add, {"t": "sales_order", "c": DOCX.content_type, "u": shop.ids["field_officer"]})
+    finally:
+        await s.rollback()
+        await s.close()
+
+
+async def test_the_orders_dealer_opens_the_file_staff_attached(
+        client: httpx.AsyncClient, shop: Shop, sessions: Sessions) -> None:
+    """The access rule of every document (GAP-295), hidden sheets included."""
+    fo = await endpoints._as(client, shop, "field_officer")
+    dealer, _ = await complaints_t._dealer(client, shop, sessions)
+    theirs = await endpoints._create(client, fo, endpoints._direct(shop, partner_id=shop.partner))
+    direct = await endpoints._create(client, fo, endpoints._direct(shop))
+    for order, status in ((theirs, 200), (direct, 404)):
+        r = await _add_file(client, fo, "sales_order", order["id"], office_t.workbook(), "po.xlsx")
+        assert r.status_code == 201, r.text
+        link = await client.get(f"{V1}/documents/{r.json()['data']['id']}/link", headers=dealer)
+        assert link.status_code == status, link.text

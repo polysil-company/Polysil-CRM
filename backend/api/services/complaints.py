@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.predicate import Caller
 from api.domain import complaints as domain
+from api.domain import office_files
 from api.domain.identity import MobileError, normalise_mobile
 from api.domain.orders import actor_hidden_from_partner
 from api.errors import (
@@ -920,7 +921,10 @@ def _download_name(stored: str, content_type: str) -> str:
     """Header-safe, keeping the real extension: a Gujarati name or `...` becomes
     `attachment.jpg`, never `quotation.pdf` (code review F-5)."""
     extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-                 "image/heic": "heic", "application/pdf": "pdf"}.get(content_type, "bin")
+                 "image/heic": "heic", "application/pdf": "pdf",
+                 # a sales order's documents only (FS-113)
+                 **{o.content_type: o.extension for o in (office_files.DOCX, office_files.XLSX)},
+                 }.get(content_type, "bin")
     stem = stored.rsplit(".", 1)[0] if "." in stored else stored
     cleaned = _HEADER_UNSAFE.sub("-", stem).strip("-.")[:100]
     return f"{cleaned or 'attachment'}.{extension}"

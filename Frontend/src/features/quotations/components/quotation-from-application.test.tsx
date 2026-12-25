@@ -172,6 +172,9 @@ describe("[SUBS-023] The builder from an application", () => {
     pickEveryItem(id);
     const user = show(<NewQuotation leadId={lead.id} applicationId={id} />);
     expect(await screen.findByText(/Saving calculates its subsidy too/, {}, SETTLE)).toBeVisible();
+    // the Sales type's own line agrees
+    expect(screen.getByText(/^Saving the draft calculates its subsidy/)).toBeVisible();
+    expect(screen.queryByText(/^Save the draft, then calculate its subsidy/)).toBeNull();
     await saveDraft(user);
 
     const saved = mockDb.quotations.find((item) => item.lead?.id === lead.id);
@@ -199,6 +202,7 @@ describe("[SUBS-023] The builder from an application", () => {
     ).toBeInTheDocument();
     expect(mockDb.quotations).toHaveLength(before);
     expect(screen.queryByText(/Saving calculates its subsidy too/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^Save the draft, then calculate its subsidy/)).toBeInTheDocument();
 
     await saveDraft(user);
     const [saved] = mockDb.quotations;
