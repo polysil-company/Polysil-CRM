@@ -41,8 +41,9 @@ _ERRORS: dict[int | str, dict[str, object]] = {
     409: {"model": ErrorResponse, "description": "`record_closed`: a deleted or merged lead, or a "
                                                  "voided dispatch."},
     413: {"model": ErrorResponse, "description": "Over 10 MB."},
-    422: {"model": ErrorResponse, "description": "`too_many_documents` (50), `attachment_type`, or a "
-                                                 "field; see `fields`."},
+    422: {"model": ErrorResponse, "description": "`too_many_documents` (50), `attachment_type`, "
+                                                 "`attachment_macros` (a Word or Excel file with macros), or a "
+                                                 "field; see `fields`. Show the `message`: it says what to do."},
     503: {"model": ErrorResponse, "description": "`storage_unavailable`: retry later."},
 }
 
@@ -69,7 +70,8 @@ async def add_document(db: DbSession, caller: CallerDep, claims: Claims, idem: I
                        file: Annotated[UploadFile, File()],
                        name: Annotated[str | None, Form(max_length=80)] = None) -> Response:
     """Attach a file to a lead, quotation, sales order, dispatch or payment: JPEG,
-    PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. `name` is required
+    PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. A sales order also takes
+    Word (`.docx`) and Excel (`.xlsx`) files without macros. `name` is required
     for `other`. The same file with the same type on the same record answers `200`
     with the one already there. Who may add depends on the record (FS-050)."""
     data = await file.read(files.MAX_UPLOAD_BYTES + 1)

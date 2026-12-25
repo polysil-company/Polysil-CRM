@@ -49,7 +49,7 @@ The documents on one record, newest first.
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -59,7 +59,8 @@ The documents on one record, newest first.
 **Add Document**
 
 Attach a file to a lead, quotation, sales order, dispatch or payment: JPEG,
-PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. `name` is required
+PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. A sales order also takes
+Word (`.docx`) and Excel (`.xlsx`) files without macros. `name` is required
 for `other`. The same file with the same type on the same record answers `200`
 with the one already there. Who may add depends on the record (FS-050).
 
@@ -80,7 +81,7 @@ with the one already there. Who may add depends on the record (FS-050).
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -110,7 +111,7 @@ Send the record's `record_type` so the picker offers only what belongs on it.
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -140,7 +141,7 @@ record. It stays on record, hidden from lists.
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -168,7 +169,7 @@ A ten-minute link to the file. Use it as an image source or a download.
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -198,7 +199,7 @@ row names its record (`record_label`). Only records you can see.
 | `404` | `ErrorResponse` | No such record or document, or not visible to you. |
 | `409` | `ErrorResponse` | `record_closed`: a deleted or merged lead, or a voided dispatch. |
 | `413` | `ErrorResponse` | Over 10 MB. |
-| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, or a field; see `fields`. |
+| `422` | `ErrorResponse` | `too_many_documents` (50), `attachment_type`, `attachment_macros` (a Word or Excel file with macros), or a field; see `fields`. Show the `message`: it says what to do. |
 | `503` | `ErrorResponse` | `storage_unavailable`: retry later. |
 
 ---
@@ -257,7 +258,7 @@ row names its record (`record_label`). Only records you can see.
 | `filename` | string | yes |  |
 | `content_type` | string | yes |  |
 | `size_bytes` | integer | yes |  |
-| `preview` | boolean | yes | False for HEIC, which browsers cannot show. |
+| `preview` | boolean | yes | False for HEIC, Word and Excel, which browsers cannot show: offer a download. |
 | `uploaded_by` | UserRef \| null | yes |  |
 | `uploaded_at` | string | yes |  |
 

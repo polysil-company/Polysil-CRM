@@ -70,7 +70,7 @@ class RecordDocument(BaseModel):
     filename: str
     content_type: str
     size_bytes: int
-    preview: bool = Field(description="False for HEIC, which browsers cannot show.")
+    preview: bool = Field(description="False for HEIC, Word and Excel, which browsers cannot show: offer a download.")
     uploaded_by: UserRef | None
     uploaded_at: str
 
