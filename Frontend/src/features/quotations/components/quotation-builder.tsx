@@ -741,7 +741,9 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
                       </RadioGroup>
                       <FieldDescription>
                         {field.value === "subsidised"
-                          ? "Save the draft, then calculate its subsidy on the quotation."
+                          ? subsidyFrom === null
+                            ? "Save the draft, then calculate its subsidy on the quotation."
+                            : "Saving the draft calculates its subsidy from the application."
                           : field.value === "export"
                             ? `${TAX_TREATMENT_LABELS[taxTreatment]}. The tax is fixed when the draft is saved.`
                             : dealerBuys
