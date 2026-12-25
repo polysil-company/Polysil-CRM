@@ -278,7 +278,8 @@ describe("[ACCT-003] ReceiptsList", () => {
     await user.clear(input);
     await user.type(input, "2000");
     await user.click(within(dialog).getByRole("button", { name: "Put on the orders" }));
-    expect(await screen.findByText("Put on the orders")).toBeInTheDocument();
+    // the toast's own words: its title is also the button's, which is there before the save
+    expect(await screen.findByText("₹3,000.00 still on account.")).toBeInTheDocument();
   });
 
   it("hides recording and voiding from a reader", async () => {

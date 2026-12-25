@@ -160,8 +160,10 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-049** · The website's content: items for every section, uploads, settings and SEO; a public front page and a signed-in read · SITE-001, SITE-004, SITE-008 … SITE-012 · high · **can start now**
 - [x] **BE-050** · Website sign-in for any mobile: a new number becomes a website lead and a farmer's account, who then gives a name and place · SITE-002, SITE-003 · high · **with decisions**
 - [x] **BE-051** · A farmer raises a complaint, sends a new request and gives feedback from the website · SITE-005, SITE-006, SITE-007 · normal · **can start now**
-- [ ] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high · **can start now**
+- [x] **BE-052** · Production handoff: every screen in the client's menu, and the subsidy working in quotations · SITE-008, SUBS-022, APP-007, QUOT-014 · high
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
+- [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · **frontend change needed**
+- [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · screens in #311
 
 ---
 
@@ -1220,7 +1222,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-052 · Production handoff: every screen in the client's menu, and the subsidy working in quotations
 
-- **Status:** 🟡 In progress · **left: the two checks on production**
+- **Status:** ✅ Done
 - **Asked:** 22 Dec 2026 · SITE-008, SUBS-022, APP-007, QUOT-014 · the client: "detail for customers and farmers page is not available on admin", and "subsidy is not coming in quotation"
 - **What happens today:**
   - `RELEASED_NAV` left out `public-website`, so production hides the screen and refuses its address, even for an administrator. The test box has no such list and isn't affected.
@@ -1234,7 +1236,7 @@ in the same shape. Never renumber or reuse a number.
   6. Say whether `consumer_portal` is on in production. While it is off, farmers can't sign in to the website.
 - **Why:** the client can't change their own website, and a subsidised quotation can't be sent without its subsidy.
 - **Done when:** on `crm.polysilirrigation.com` an administrator opens Admin → Public website and saves a change, a GGRC quotation saves its subsidy and prints it, and 3 to 6 are answered here.
-- **Done in:** —
+- **Done in:** #299 (released in #301), production deployed 22 Dec 2026
 - **Backend notes (22 Dec, production on release #300):**
   - **Menu (1, 2):** both screens are in production's menu. `seed-prod` wasn't needed: Admin already holds the `website` permission, and nobody changed permissions by hand.
   - **Versions:** production's frontend and API come from the same `staging` commit, with #294 and #296.
@@ -1243,7 +1245,10 @@ in the same shape. Never renumber or reuse a number.
   - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
   - **Farmers' portal (6):** `consumer_portal` is on.
 - **Done 22 Dec:** `frontend-prod` from `staging` (#301); production now has #299's screens.
-- **Left:** on production, save a change in Public website, and save a GGRC subsidy on a Gujarat test lead.
+- **Closed 22 Dec:**
+  - **Public website:** changes were saved on production.
+  - **GGRC subsidy:** checked on the test box, not on production, because production holds real customers. There, **Create quotation** on SA/GJ/2026-27/00004 and **Save the subsidy** gave the application's own figures. Production runs the same release (#305), and the first real quotation will be the first subsidy saved there.
+  - **Waiting on the client:** how the quotation prints when the items' total and the subsidy's cost differ (BE-053), and the subsidy rules for Maharashtra and MP.
 
 ### BE-053 · The design a subsidy application was made from
 
@@ -1270,6 +1275,46 @@ in the same shape. Never renumber or reuse a number.
 - **Also say:** how many of production's applications have lines without a `product_id`. Those lines were typed by hand, so the user has to pick each one again.
 - **Why:** the user types the same design twice, and the two can differ.
 - **Done when:** on the test box, **Create quotation** on a GGRC drip application opens a quotation with its items, and after the save the subsidy step has the design and the category filled in.
-- **Done in:** #304
+- **Done in:** #304 (released in #305, on production since 22 Dec 2026)
+- **Checked on the test box (22 Dec):** items, design and category filled in from the screen; the saved subsidy equals the application's.
 - **Backend notes (22 Dec):** built as asked, `docs/api/subsidy-applications.md`. **Production:** 1 application, 24 lines, none without a `product_id`, so nothing there needs picking by hand. **Watch the totals:** in a group, the subsidy counts only the farmer's share of the head unit and adds installation, inspection, insurance and training. The items carry the whole head unit and none of those. On production's application that is ₹87,683 against ₹89,707, so the subsidy and the farmer's share do not add up to the quotation's total. The client is being asked how it should print.
 - **Frontend then:** already built on mocks (SUBS-023). Until this ships, the button opens a quotation for the same lead with no items, and says so. No frontend release is needed afterwards.
+
+### BE-054 · Reading the price-list rate of an item sold in packs
+
+- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it fixed.**
+- **Done in:** #307
+- **Asked:** 24 Dec 2026 · a client video from production
+- **What happens today:** on a subsidised quotation, **Use the application's design** shows "Some details need attention" (`QUOT-005`), so the subsidy can't be saved and the quotation can't be sent. `priceRequestOf` (`src/features/subsidy/lib/rate-lock.ts`) asks `POST /pricing/quote-lines` for a quantity of 1 of each item. Some items are sold only in multiples: PVC PIPE 90MM/4KG and 75MM/4KG go by 6 metres. A quantity of 1 is a 422 on `lines[i].qty`, and `readListPrices` only handles a refusal on `lines[i].product_id`. Both applications on production use these two pipes. Picking either pipe by hand in the calculator fails the same way.
+- **Backend notes:** `POST /pricing/quote-lines` takes a new optional `rates_only` (default `false`). With `true`, the pack size isn't checked. Every other rule still applies: an item with no price is still `product_not_priced`. A saved quotation is still held to the pack size, whatever is sent. `docs/api/pricing.md`.
+- **Frontend then:**
+  1. Send `rates_only: true` in `priceRequestOf`. Both callers use it: the application's design (`subsidy-applications.queries.ts`) and picking an item in the calculator (`calculator-inputs.tsx`).
+  2. Don't send it from the quotation builder's live preview. There the pack-size refusal is right.
+  3. In the **Send the quotation** dialog, "Not sent" showed on the button but the reason wasn't visible in the video. Bring the refusal into view.
+- **Order of release:** any. An older backend ignores the field, so nothing breaks, but the fix works only when both are out.
+- **Done when:** on the test box, with one of the application's items set to a pack size of 6, **Use the application's design** fills the calculator, the subsidy saves and the quotation sends.
+- **Also worth knowing:** the calculator accepts 100 m of a pipe sold in sixes, and the quotation then needs 102 m. "The calculation's total differs from the quotation's lines" shows after that, correctly.
+
+### BE-055 · A quotation made from a subsidy application is saved with its subsidy
+
+- **Status:** ✅ Done on the backend (#309) and on the screens (#311). The check on the test box is still to do.
+- **Asked:** 24 Dec 2026 · the client: "Already calculated subsidy at the time of quotation then why ask for subsidy calculation again?"
+- **What happens today:** **Create quotation** on an application fills in the items, and after the save the subsidy step opens filled in. The user still has to check it and save again.
+- **Backend notes:** `POST /quotations` takes an optional `subsidy_application_id`. The quotation is saved with the application's design and category, calculated on the quotation's own price date, place, partner and price list. No second request. `docs/api/quotations.md`.
+
+  | In the answer | Meaning |
+  |---|---|
+  | `subsidy` filled in | saved, and the quotation can be sent |
+  | `subsidy` null, and a warning `subsidy_not_filled: <reason>` | the draft is saved without it. The reason is one plain sentence, for example "PVC PIPE 90MM/4KG: No price on 2026-12-24 in the price list." |
+  | warning `subsidy_differs_from_application: …` | saved, but the figures are not the application's: a price moved, or the dealer has other prices |
+
+  Both warnings are on this answer only. A later `GET` does not repeat them.
+
+  Refused with `422` on `subsidy_application_id`, nothing saved: `not_subsidised`, `application_not_readable`, `application_of_another_lead`, `application_cancelled`.
+- **Frontend then:**
+  1. Send `subsidy_application_id` when the builder was opened from an application.
+  2. `subsidy` filled in: open the quotation, not the subsidy step. Show the warnings there before **Send**.
+  3. `subsidy` null: open the subsidy step as today, with the reason shown.
+- **Order of release:** the backend first. An older backend refuses the unknown field with a `422`.
+- **Expect this warning often:** `calculation_total_differs`. The application's cost has installation, insurance and training in it, and the quotation's items don't. The client is being asked how that should print.
+- **Done when:** on the test box, **Create quotation** on an application, then **Save**, opens a quotation that already has its subsidy and can be sent.

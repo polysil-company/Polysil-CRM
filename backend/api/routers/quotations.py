@@ -79,9 +79,17 @@ async def create_quotation(
     new Idempotency-Key**, because the refusal is stored against the old one.
     Omit the two ids and the save takes whatever resolves.
 
-    `commercial` and `industrial` are priced today. `export`, `marketing`, `sample`
-    and `subsidised` are refused with `sales_type_unsupported` naming the question
-    that blocks them.
+    `commercial`, `industrial`, `export` and `subsidised` are accepted; `marketing`
+    and `sample` are refused with `sales_type_unsupported`.
+
+    **From a subsidy application (FS-112):** send `subsidy_application_id` and the
+    quotation is saved with that application's subsidy, calculated on this
+    quotation's price date and price list. If it cannot be calculated, the draft is
+    still saved, `subsidy` is null and `warnings` has `subsidy_not_filled: <reason>`:
+    show the reason and open the subsidy step. `subsidy_differs_from_application`
+    means the figures are not the application's. Both are on this answer only. `422`
+    on the field: `not_subsidised`, `application_not_readable`,
+    `application_of_another_lead`, `application_cancelled`.
     """
     payload_hash = payload_digest(body.model_dump(mode="json", exclude_unset=True))
 

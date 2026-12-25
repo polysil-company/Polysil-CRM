@@ -955,6 +955,8 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
         raise ForbiddenError("Partner users do not raise quotations.")
     _need_lines(body.lines)
     if body.lead_id is None:
+        if body.subsidy_application_id is not None:
+            raise _not_subsidised("a dealer's own purchase")
         return await _create_for_partner(db, caller, body, settings)
     stage = await _lock_lead(db, body.lead_id, require_open=True)
     if stage not in domain.CREATABLE_ON:
@@ -970,6 +972,12 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
                                "name one.", code="sales_type_required",
                                fields={"sales_type": "required for this enquiry"})
     _check_sales_type(sales_type)
+    application = None
+    if body.subsidy_application_id is not None:
+        if sales_type != "subsidised":
+            raise _not_subsidised(sales_type)
+        application = await quotation_subsidy.application_for(
+            db, body.subsidy_application_id, body.lead_id)
     partner_id = body.partner_id if body.partner_given else (
         str(lead.assigned_partner_id) if lead.assigned_partner_id else None)
     pos_territory = body.place_of_supply_territory_id or str(lead.territory_id)
@@ -1021,7 +1029,19 @@ async def create_quotation(db: AsyncSession, caller: Caller, body: sch.Quotation
     await _emit(db, quotation_id=quotation_id, lead_id=body.lead_id, kind="quotation.created",
                 actor_id=caller.user_id, actor_name=await _actor_name(db),
                 sales_type=sales_type, lines=len(body.lines))
-    return _with_pricing_warnings(await get_quotation(db, str(quotation_id), settings), ctx)
+    filled: list[str] = []
+    if application is not None:
+        # after the header figures: the chosen price list is on the row only then
+        filled = await quotation_subsidy.fill_from_application(
+            db, await _lock_quotation(db, str(quotation_id)), application)
+    out = _with_pricing_warnings(await get_quotation(db, str(quotation_id), settings), ctx)
+    out.warnings += filled
+    return out
+
+
+def _not_subsidised(what: str) -> ValidationFailed:
+    return ValidationFailed("Only a subsidised quotation on a lead takes a subsidy application.",
+                            code="not_subsidised", fields={"subsidy_application_id": what})
 
 
 async def _create_for_partner(db: AsyncSession, caller: Caller, body: sch.QuotationCreate,

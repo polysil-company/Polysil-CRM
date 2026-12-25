@@ -130,9 +130,9 @@ function stageByCode(code: string): MockStageDef | undefined {
 // ── the store ─────────────────────────────────────────────────────────────────────
 
 /** SUBS-023 · The catalogue item a seeded line was picked from; a line without one was typed. */
-function picked(index: number): { product_id?: string } {
+function picked(index: number): { product_id?: string; uom?: string } {
   const product = MOCK_PRODUCTS[index];
-  return product === undefined ? {} : { product_id: product.id };
+  return product === undefined ? {} : { product_id: product.id, uom: product.uom };
 }
 
 /** A plausible request for a lead's system, so a seeded application has figures. */
@@ -171,7 +171,10 @@ function seedCalculation(system: (typeof SYSTEMS)[number], index: number): Calcu
             qty: "6500",
             ...picked(1),
           },
-          { description: "63 mm PVC sub-main", uom: "Mtr.", rate: "142.00", qty: "120" },
+          // the drip ones have an item typed by hand, from before the price list was required
+          ...(system === "drip"
+            ? [{ description: "63 mm PVC sub-main", uom: "Mtr.", rate: "142.00", qty: "120" }]
+            : []),
         ],
       },
     ],
@@ -784,7 +787,7 @@ export const subsidyApplicationHandlers = [
     return HttpResponse.json({ data: stored });
   }),
 
-  // SUBS-023 · Asked for in BE-053; the backend doesn't serve it yet.
+  // SUBS-023 · BE-053: the stored request, untouched.
   http.get(base("/:applicationId/calculation-request"), async ({ params }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;

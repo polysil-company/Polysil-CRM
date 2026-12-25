@@ -99,7 +99,8 @@ export function seedProducts(): MockProductRecord[] {
       hsn_code: product.hsn,
       gst_slab: product.slab.toFixed(3),
       mrp: rupees(Math.round(product.rate * 1.25)),
-      pack_multiple: product.uom === "MTR" ? "6" : null,
+      // set one in the product dialog, or in a test, and pricing holds quantities to it
+      pack_multiple: null,
       is_subsidy_eligible: true,
       is_active: true,
       provisional_fields: index === PROVISIONAL_INDEX ? ["hsn_code", "gst_slab"] : [],

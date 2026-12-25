@@ -111,6 +111,33 @@ export function parseWarnings(warnings: readonly string[]): QuotationWarning[] {
   });
 }
 
+/** SUBS-023 · What a save from a subsidy application said about the subsidy, in sentences. */
+export interface ApplicationSubsidyNotes {
+  /** Why the draft was saved without its subsidy; null when it has one. */
+  readonly notFilled: string | null;
+  /** The figures aren't the application's; null when they are. */
+  readonly differs: string | null;
+}
+
+const NOT_FILLED = "subsidy_not_filled";
+const DIFFERS = "subsidy_differs_from_application";
+
+/** The warnings `applicationSubsidyNotes` reads, which the screens say in their own places. */
+export function isApplicationWarning(code: string): boolean {
+  return code === NOT_FILLED || code === DIFFERS;
+}
+
+/** SUBS-023 · The two warnings of a save from an application; null when it sent neither. */
+export function applicationSubsidyNotes(
+  warnings: readonly string[],
+): ApplicationSubsidyNotes | null {
+  const parsed = parseWarnings(warnings);
+  const said = (code: string): string | null =>
+    parsed.find((warning) => warning.code === code)?.message ?? null;
+  const notes = { notFilled: said(NOT_FILLED), differs: said(DIFFERS) };
+  return notes.notFilled === null && notes.differs === null ? null : notes;
+}
+
 /**
  * Why a lead cannot get a new quotation, or null when it can. The backend allows qualified,
  * quoted, negotiation and won leads (a second unit on a deal already won) and answers

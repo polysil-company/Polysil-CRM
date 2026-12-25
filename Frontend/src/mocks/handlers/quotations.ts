@@ -25,6 +25,7 @@ import {
   type QuotationStatus,
   type QuotationWire,
 } from "@/features/quotations/api/quotations.schemas";
+import type { ApplicationDesignWire } from "@/features/subsidy/api/subsidy-applications.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { readMockRole } from "@/lib/dev/mock-settings";
 import { quotationApproverFor } from "@/mocks/data/approvals";
@@ -425,6 +426,8 @@ export function priceLines(
   lines: readonly LineIn[],
   /** QUOT-018 · Price every line from this list alone (FS-098). */
   chosenListId: string | null = null,
+  /** BE-054 · False on a `rates_only` preview: the pack size isn't checked. */
+  checkPacks = true,
 ):
   | { ok: true; lines: QuotationLineWire[] }
   | { ok: false; fields: Record<string, string>; code?: "product_not_priced" } {
@@ -445,6 +448,8 @@ export function priceLines(
       continue;
     }
     const decimals = (String(line.qty).split(".")[1] ?? "").length;
+    const packMultiple =
+      mockDb.products.find((item) => item.id === product.id)?.pack_multiple ?? null;
     if (!(line.qty > 0)) {
       fields[`lines[${String(index)}].qty`] = "must be greater than 0";
     } else if (decimals > product.uomDecimals) {
@@ -452,6 +457,9 @@ export function priceLines(
         product.uomDecimals === 0
           ? `${product.uom} takes whole numbers`
           : `${product.uom} takes at most ${String(product.uomDecimals)} decimals`;
+    } else if (checkPacks && packMultiple !== null && line.qty % Number(packMultiple) !== 0) {
+      fields[`lines[${String(index)}].qty`] =
+        `This product is sold in multiples of ${packMultiple} ${product.uom}.`;
     }
     const discounts = [line.discount_pct, line.discount2_pct, line.discount3_pct] as const;
     for (const [tier, pct] of discounts.entries()) {
@@ -877,6 +885,7 @@ const createQuotationSchema = z.object({
   freight: freightInSchema.nullish(),
   ...extraChargesInSchema,
   chosen_price_list_id: z.string().nullish(),
+  subsidy_application_id: z.string().nullish(),
 });
 
 type CreateQuotationBody = z.output<typeof createQuotationSchema>;
@@ -1029,6 +1038,182 @@ function createDealerQuotation(
   return HttpResponse.json({ data: quotation }, { status: 201 });
 }
 
+/** FS-110 · One unit of an item on the quotation's own price list; null when none prices it. */
+function listedFor(quotation: QuotationWire, productId: string): QuotationLineWire | null {
+  const priced = priceLines(
+    [
+      {
+        product_id: productId,
+        qty: 1,
+        discount_pct: 0,
+        discount2_pct: 0,
+        discount3_pct: 0,
+        gst_slab: null,
+      },
+    ],
+    quotation.chosen_price_list?.id ?? null,
+    false,
+  );
+  return priced.ok ? (priced.lines[0] ?? null) : null;
+}
+
+/** QUOT-014 · Calculates and stores a draft's subsidy; the refusal when it can't be (`set_block`). */
+function storeSubsidy(
+  quotation: QuotationWire,
+  body: { readonly category_code: string; readonly calculation: Record<string, unknown> },
+): Response | null {
+  const lead = mockDb.leads.find((item) => item.id === quotation.lead?.id);
+  if (lead === undefined) return errorResponse(404, "not_found", "No such lead.");
+  const scheme = schemeForLead(lead.territory.id);
+  if (scheme instanceof Response) return scheme;
+  if ("scheme" in body.calculation && body.calculation.scheme !== scheme.code) {
+    return validation({ "calculation.scheme": `This lead's scheme is ${scheme.code}.` });
+  }
+  // FS-110 Part A · a GGRC subsidy's lines are the price list's
+  if (scheme.code.toUpperCase() === "GGRC") {
+    const locked = rateLockRefusal(body.calculation, (id) => listedFor(quotation, id));
+    if (locked !== null) return locked;
+  }
+  const checked = checkCalculation({ ...body.calculation, scheme: scheme.code });
+  if ("fields" in checked) {
+    return validation(
+      Object.fromEntries(
+        Object.entries(checked.fields).map(([path, message]) => [`calculation.${path}`, message]),
+      ),
+    );
+  }
+  const calc = calculate(checked.body);
+  const everywhere = (code: string): boolean =>
+    calc.crops.every(
+      (crop) => crop.categories.find((row) => row.code === code)?.applicable === true,
+    );
+  const category = calc.crops[0]?.categories.find((row) => row.code === body.category_code);
+  if (category === undefined || !everywhere(category.code)) {
+    return validation({ category_code: "does not apply on every crop" });
+  }
+  const subsidy = calc.crops.reduce(
+    (sum, crop) =>
+      sum + Number(crop.categories.find((row) => row.code === category.code)?.subsidy ?? "0"),
+    0,
+  );
+  const total = Number(calc.total.blocks.total_incl_gst);
+  const flat = Number(calc.total.blocks.flat_inspection ?? "0");
+  const stateGst = Number(calc.total.blocks.gst_paid_by_state ?? "0");
+  quotation.subsidy = {
+    scheme: scheme.code,
+    system_type: checked.body.system_type,
+    category: { code: category.code, name: category.name, pct: category.pct },
+    total_cost: (total + flat).toFixed(2),
+    flat_charge: flat.toFixed(2),
+    subsidy: subsidy.toFixed(2),
+    farmer_share: Math.max(0, total + flat - subsidy - stateGst).toFixed(2),
+    gst_paid_by_state: stateGst.toFixed(2),
+    as_of: calc.masters.as_of,
+    formula_version: calc.masters.formula_version,
+  };
+  // the lines are what is sold; the calculation is what the scheme pays on (rule 4)
+  const lines = Number(quotation.totals.total);
+  quotation.warnings = [
+    ...quotation.warnings.filter((warning) => !warning.startsWith("calculation_total_differs")),
+    ...(lines <= 0 || Math.abs(total + flat - lines) > lines * 0.01
+      ? [
+          `calculation_total_differs: the calculation's total ${(total + flat).toFixed(2)} differs from the quotation's ${lines.toFixed(2)}`,
+        ]
+      : []),
+  ];
+  quotation.updated_at = new Date().toISOString();
+  mockDb.quotationSubsidyCalculations.set(quotation.id, calc);
+  recordQuotationEvent(quotation, "quotation.subsidy_set", { category: category.name });
+  return null;
+}
+
+/** BE-055 · 422 on `subsidy_application_id`: nothing is saved. Null when the lead may use it. */
+function applicationRefusal(
+  applicationId: string,
+  leadId: string,
+  salesType: string,
+): Response | null {
+  const refuse = (code: string, message: string): Response =>
+    errorResponse(422, code, message, { subsidy_application_id: message });
+  if (salesType !== "subsidised") {
+    return refuse("not_subsidised", "Only a subsidised quotation takes a subsidy application.");
+  }
+  const application = mockDb.subsidyApplications?.find((item) => item.id === applicationId);
+  if (application === undefined) {
+    return refuse("application_not_readable", "No such subsidy application.");
+  }
+  if (application.lead.id !== leadId) {
+    return refuse("application_of_another_lead", "The subsidy application is on another lead.");
+  }
+  if (application.status === "cancelled") {
+    return refuse("application_cancelled", "The subsidy application was cancelled.");
+  }
+  return null;
+}
+
+type DesignLines = ApplicationDesignWire["data"]["calculation"]["head_lines"];
+
+/**
+ * BE-055 · The application's design at the quotation's own prices, stored as its subsidy. A
+ * design that can't be calculated never costs the draft: the answer's warnings say why.
+ */
+async function fillFromApplication(
+  quotation: QuotationWire,
+  applicationId: string,
+): Promise<string[]> {
+  const application = mockDb.subsidyApplications?.find((item) => item.id === applicationId);
+  const design = mockDb.subsidyDesigns.get(applicationId);
+  if (application === undefined || design === undefined) {
+    return ["subsidy_not_filled: The application's design was saved in an older format."];
+  }
+  const locked = (design.scheme ?? "GGRC").toUpperCase() === "GGRC";
+  const faults: string[] = [];
+  const atList = (lines: DesignLines): DesignLines =>
+    lines?.map((line) => {
+      if (!locked) return line;
+      if (line.product_id == null) {
+        faults.push(`${line.description}: Pick the item from the price list.`);
+        return line;
+      }
+      const listed = listedFor(quotation, line.product_id);
+      if (listed === null) {
+        faults.push(
+          `${line.description}: No price on ${quotation.price_effective_date} in the price list.`,
+        );
+        return line;
+      }
+      return { ...line, rate: listed.rate };
+    });
+  const calculation = {
+    ...design,
+    head_lines: atList(design.head_lines),
+    crops: design.crops.map((crop) => ({ ...crop, lines: atList(crop.lines) })),
+  };
+  const [first] = faults;
+  if (first !== undefined) {
+    const more = faults.length - 1;
+    return [
+      `subsidy_not_filled: ${more === 0 ? first : `${first.replace(/\.$/, "")}, and ${String(more)} more.`}`,
+    ];
+  }
+  const refused = storeSubsidy(quotation, {
+    category_code: application.category.code,
+    calculation,
+  });
+  if (refused !== null) {
+    const answer = z
+      .object({ error: z.object({ message: z.string() }) })
+      .safeParse(await refused.json());
+    return [`subsidy_not_filled: ${answer.data?.error.message ?? "It can't be calculated."}`];
+  }
+  return quotation.subsidy?.subsidy === application.figures.subsidy &&
+    quotation.subsidy.farmer_share === application.figures.farmer_share
+    ? []
+    : [
+        "subsidy_differs_from_application: The subsidy or the farmer's share is not the application's. Check it before sending.",
+      ];
+}
+
 export const quotationHandlers = [
   http.get(buildApiUrl("/quotations"), async ({ request }) => {
     const { scenario, failure } = await applyScenario();
@@ -1119,6 +1304,7 @@ export const quotationHandlers = [
         partner_id: z.string().nullish(),
         as_of: z.string().nullish(),
         chosen_price_list_id: z.string().nullish(),
+        rates_only: z.boolean().default(false),
       })
       .safeParse(await request.json());
     if (!parsed.success) {
@@ -1133,7 +1319,7 @@ export const quotationHandlers = [
       salesType: parsed.data.sales_type ?? null,
     });
     if (listRefusal !== null) return listRefusal;
-    const domestic = priceLines(parsed.data.lines, chosenId);
+    const domestic = priceLines(parsed.data.lines, chosenId, !parsed.data.rates_only);
     if (!domestic.ok) {
       return pricingRefusal(domestic);
     }
@@ -1220,6 +1406,11 @@ export const quotationHandlers = [
         { sales_type: "not priced yet" },
       );
     }
+    // SUBS-023 · an application that can't be used refuses the whole save (BE-055)
+    const applicationId = body.subsidy_application_id ?? null;
+    const applicationRefused =
+      applicationId === null ? null : applicationRefusal(applicationId, lead.id, salesType);
+    if (applicationRefused !== null) return applicationRefused;
     // SO-010 · an export names the buyer's country, and its buyer has no GSTIN
     const exportRefusal = exportHeaderRefusal(salesType, body.export_country, body.party?.gstin);
     if (exportRefusal !== null) return exportRefusal;
@@ -1293,8 +1484,14 @@ export const quotationHandlers = [
     // A new quotation has no seeded history to derive; this event starts it.
     mockDb.quotationEvents.set(quotation.id, []);
     recordQuotationEvent(quotation, "quotation.created", {});
+    const filled =
+      applicationId === null ? [] : await fillFromApplication(quotation, applicationId);
     mockDb.quotationWrites.set(replay.key, { body: replay.serialized, quotationId: quotation.id });
-    return HttpResponse.json({ data: quotation }, { status: 201 });
+    // on this answer only: a later read of the quotation doesn't repeat them
+    return HttpResponse.json(
+      { data: { ...quotation, warnings: [...quotation.warnings, ...filled] } },
+      { status: 201 },
+    );
   }),
 
   http.patch(buildApiUrl("/quotations/:quotationId"), async ({ params, request }) => {
@@ -1694,86 +1891,8 @@ export const quotationHandlers = [
         sales_type: quotation.sales_type,
       });
     }
-    const lead = mockDb.leads.find((item) => item.id === quotation.lead?.id);
-    if (lead === undefined) return errorResponse(404, "not_found", "No such lead.");
-    const scheme = schemeForLead(lead.territory.id);
-    if (scheme instanceof Response) return scheme;
-    if ("scheme" in parsed.data.calculation && parsed.data.calculation.scheme !== scheme.code) {
-      return validation({ "calculation.scheme": `This lead's scheme is ${scheme.code}.` });
-    }
-    // FS-110 Part A · a GGRC subsidy's lines are the price list's
-    if (scheme.code.toUpperCase() === "GGRC") {
-      const chosenId = quotation.chosen_price_list?.id ?? null;
-      const locked = rateLockRefusal(parsed.data.calculation, (productId) => {
-        const priced = priceLines(
-          [
-            {
-              product_id: productId,
-              qty: 1,
-              discount_pct: 0,
-              discount2_pct: 0,
-              discount3_pct: 0,
-              gst_slab: null,
-            },
-          ],
-          chosenId,
-        );
-        return priced.ok ? (priced.lines[0] ?? null) : null;
-      });
-      if (locked !== null) return locked;
-    }
-    const checked = checkCalculation({ ...parsed.data.calculation, scheme: scheme.code });
-    if ("fields" in checked) {
-      return validation(
-        Object.fromEntries(
-          Object.entries(checked.fields).map(([path, message]) => [`calculation.${path}`, message]),
-        ),
-      );
-    }
-    const calc = calculate(checked.body);
-    const everywhere = (code: string): boolean =>
-      calc.crops.every(
-        (crop) => crop.categories.find((row) => row.code === code)?.applicable === true,
-      );
-    const category = calc.crops[0]?.categories.find(
-      (row) => row.code === parsed.data.category_code,
-    );
-    if (category === undefined || !everywhere(category.code)) {
-      return validation({ category_code: "does not apply on every crop" });
-    }
-    const subsidy = calc.crops.reduce(
-      (sum, crop) =>
-        sum + Number(crop.categories.find((row) => row.code === category.code)?.subsidy ?? "0"),
-      0,
-    );
-    const total = Number(calc.total.blocks.total_incl_gst);
-    const flat = Number(calc.total.blocks.flat_inspection ?? "0");
-    const stateGst = Number(calc.total.blocks.gst_paid_by_state ?? "0");
-    quotation.subsidy = {
-      scheme: scheme.code,
-      system_type: checked.body.system_type,
-      category: { code: category.code, name: category.name, pct: category.pct },
-      total_cost: (total + flat).toFixed(2),
-      flat_charge: flat.toFixed(2),
-      subsidy: subsidy.toFixed(2),
-      farmer_share: Math.max(0, total + flat - subsidy - stateGst).toFixed(2),
-      gst_paid_by_state: stateGst.toFixed(2),
-      as_of: calc.masters.as_of,
-      formula_version: calc.masters.formula_version,
-    };
-    // the lines are what is sold; the calculation is what the scheme pays on (rule 4)
-    const lines = Number(quotation.totals.total);
-    quotation.warnings = [
-      ...quotation.warnings.filter((warning) => !warning.startsWith("calculation_total_differs")),
-      ...(lines <= 0 || Math.abs(total + flat - lines) > lines * 0.01
-        ? [
-            `calculation_total_differs: the calculation's total ${(total + flat).toFixed(2)} differs from the quotation's ${lines.toFixed(2)}`,
-          ]
-        : []),
-    ];
-    quotation.updated_at = new Date().toISOString();
-    mockDb.quotationSubsidyCalculations.set(quotation.id, calc);
-    recordQuotationEvent(quotation, "quotation.subsidy_set", { category: category.name });
+    const refused = storeSubsidy(quotation, parsed.data);
+    if (refused !== null) return refused;
     mockDb.quotationWrites.set(replay.key, { body: replay.serialized, quotationId: quotation.id });
     return HttpResponse.json({ data: quotation });
   }),

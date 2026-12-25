@@ -3,6 +3,10 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 
 import { leadKeys } from "@/features/leads/api/leads.queries";
+import {
+  applicationSubsidyNotes,
+  type ApplicationSubsidyNotes,
+} from "@/features/quotations/lib/quotation-labels";
 
 import {
   createQuotation,
@@ -68,11 +72,18 @@ export function useCreateQuotation(): UseMutationResult<
   SaveInput<CreateQuotationRequest>
 > {
   const applySaved = useApplySaved();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationKey: [...quotationKeys.all, "create"],
     mutationFn: createQuotation,
     meta: { dataId: "QUOT-004" },
-    onSuccess: applySaved,
+    onSuccess: (quotation) => {
+      applySaved(quotation);
+      queryClient.setQueryData<ApplicationSubsidyNotes | null>(
+        quotationKeys.applicationNotes(quotation.id),
+        applicationSubsidyNotes(quotation.warnings),
+      );
+    },
   });
 }
 
@@ -132,6 +143,10 @@ export function useSetQuotationSubsidy(): UseMutationResult<
     meta: { dataId: "QUOT-014" },
     onSuccess: (quotation) => {
       applySaved(quotation);
+      queryClient.setQueryData<ApplicationSubsidyNotes | null>(
+        quotationKeys.applicationNotes(quotation.id),
+        null,
+      );
       void queryClient.invalidateQueries({
         queryKey: quotationKeys.subsidyCalculation(quotation.id),
       });

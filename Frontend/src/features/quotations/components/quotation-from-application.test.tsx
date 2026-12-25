@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type * as NextNavigation from "next/navigation";
+import { useEffect, useState } from "react";
+import type * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -18,6 +20,7 @@ import { server } from "@/mocks/node";
 import { renderWithProviders } from "@/test/render";
 
 import { NewQuotation } from "./quotation-builder-pages";
+import { QuotationDetail } from "./quotation-detail";
 import { QuotationSubsidyStep } from "./quotation-subsidy";
 
 const push = vi.fn();
@@ -26,9 +29,17 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push }),
 }));
 
+/** The backend refuses any other quantity of the item, except on a `rates_only` preview. */
+function sellInPacks(productId: string, multiple: string): void {
+  const product = mockDb.products.find((item) => item.id === productId);
+  if (product === undefined) throw new Error("No such product");
+  product.pack_multiple = multiple;
+}
+
 const SETTLE = { timeout: 5000 };
 const LONG = { timeout: 25_000 };
 const DESIGN_PATH = "/subsidy-applications/:applicationId/calculation-request";
+const pipe = MOCK_PRODUCTS[0];
 const lateral = MOCK_PRODUCTS[1];
 const filter = MOCK_PRODUCTS[3];
 
@@ -60,6 +71,31 @@ async function application(status: Application["status"] = "open"): Promise<Appl
   const found = page.items.find((item) => status !== "open" || item.systemType === "drip");
   if (found === undefined) throw new Error(`No ${status} application in the seed`);
   return found;
+}
+
+/** Drops the seeded design's typed line, so every item has a price and the subsidy can be filled. */
+function pickEveryItem(applicationId: string): void {
+  const stored = mockDb.subsidyDesigns.get(applicationId);
+  if (stored === undefined) throw new Error("No stored design");
+  mockDb.subsidyDesigns.set(applicationId, {
+    ...stored,
+    crops: stored.crops.map((crop) => ({
+      ...crop,
+      lines: crop.lines?.filter((line) => line.product_id != null),
+    })),
+  });
+}
+
+async function saveDraft(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  // the button names its last result for a moment after a refusal
+  const save = await screen.findByRole("button", { name: /Save draft/ }, SETTLE);
+  await waitFor(() => {
+    expect(save).toBeEnabled();
+  }, SETTLE);
+  await user.click(save);
+  await waitFor(() => {
+    expect(push).toHaveBeenCalled();
+  }, SETTLE);
 }
 
 function startAsAdmin(): void {
@@ -97,32 +133,77 @@ describe("[SUBS-023] The builder from an application", () => {
   beforeEach(startAsAdmin);
   afterEach(reset);
 
-  it("fills the items, names the typed one, then goes on to the subsidy", LONG, async () => {
-    if (lateral === undefined || filter === undefined) throw new Error("No products");
-    const { id, lead, number } = await application();
+  it(
+    "fills the items, names the typed one, then opens the subsidy step (BE-055)",
+    LONG,
+    async () => {
+      if (lateral === undefined || filter === undefined) throw new Error("No products");
+      const { id, lead, number } = await application();
+      const user = show(<NewQuotation leadId={lead.id} applicationId={id} />);
+
+      const first = await screen.findByRole("listitem", { name: "Item 1" }, SETTLE);
+      expect(within(first).getByLabelText("Quantity")).toHaveValue("1");
+      const second = screen.getByRole("listitem", { name: "Item 2" });
+      expect(within(second).getByLabelText("Quantity")).toHaveValue("6500");
+      expect(screen.queryByRole("listitem", { name: "Item 3" })).not.toBeInTheDocument();
+      expect(screen.getByText(number)).toBeInTheDocument();
+      expect(screen.getByText("63 mm PVC sub-main · 120 Mtr.")).toBeInTheDocument();
+
+      const save = screen.getByRole("button", { name: "Save draft" });
+      await waitFor(() => {
+        expect(save).toBeEnabled();
+      }, SETTLE);
+      await user.click(save);
+      await waitFor(() => {
+        expect(push).toHaveBeenCalled();
+      }, SETTLE);
+      const saved = mockDb.quotations.find(
+        (item) => item.lead?.id === lead.id && item.status === "draft",
+      );
+      expect(saved?.lines.map((line) => line.product_id)).toEqual([filter.id, lateral.id]);
+      // the typed item has no price-list product, so the save couldn't fill the subsidy in
+      expect(saved?.subsidy ?? null).toBeNull();
+      expect(push).toHaveBeenCalledWith(`/quotations/${saved?.id ?? ""}/subsidy?application=${id}`);
+    },
+  );
+
+  it("saves the quotation with its subsidy, and opens it (BE-055)", LONG, async () => {
+    const { id, lead } = await application();
+    pickEveryItem(id);
     const user = show(<NewQuotation leadId={lead.id} applicationId={id} />);
+    expect(await screen.findByText(/Saving calculates its subsidy too/, {}, SETTLE)).toBeVisible();
+    await saveDraft(user);
 
-    const first = await screen.findByRole("listitem", { name: "Item 1" }, SETTLE);
-    expect(within(first).getByLabelText("Quantity")).toHaveValue("1");
-    const second = screen.getByRole("listitem", { name: "Item 2" });
-    expect(within(second).getByLabelText("Quantity")).toHaveValue("6500");
-    expect(screen.queryByRole("listitem", { name: "Item 3" })).not.toBeInTheDocument();
-    expect(screen.getByText(number)).toBeInTheDocument();
-    expect(screen.getByText("63 mm PVC sub-main · 120 Mtr.")).toBeInTheDocument();
+    const saved = mockDb.quotations.find((item) => item.lead?.id === lead.id);
+    expect(push).toHaveBeenCalledWith(`/quotations/${saved?.id ?? ""}`);
+    expect(saved?.subsidy).toMatchObject({ scheme: "GGRC" });
+    expect(await screen.findByText("Draft saved with its subsidy")).toBeInTheDocument();
+  });
 
-    const save = screen.getByRole("button", { name: "Save draft" });
+  it("says why an application can't be used, and saves without it next", LONG, async () => {
+    const { id, lead } = await application();
+    pickEveryItem(id);
+    const user = show(<NewQuotation leadId={lead.id} applicationId={id} />);
+    const save = await screen.findByRole("button", { name: "Save draft" }, SETTLE);
     await waitFor(() => {
       expect(save).toBeEnabled();
     }, SETTLE);
+    const stored = mockDb.subsidyApplications?.find((item) => item.id === id);
+    if (stored === undefined) throw new Error("No stored application");
+    stored.status = "cancelled";
+    const before = mockDb.quotations.length;
     await user.click(save);
-    await waitFor(() => {
-      expect(push).toHaveBeenCalled();
-    }, SETTLE);
-    const saved = mockDb.quotations.find(
-      (item) => item.lead?.id === lead.id && item.status === "draft",
-    );
-    expect(saved?.lines.map((line) => line.product_id)).toEqual([filter.id, lateral.id]);
-    expect(push).toHaveBeenCalledWith(`/quotations/${saved?.id ?? ""}/subsidy?application=${id}`);
+
+    expect(
+      await screen.findByText(/It was cancelled. Save again to keep this quotation/, {}, SETTLE),
+    ).toBeInTheDocument();
+    expect(mockDb.quotations).toHaveLength(before);
+    expect(screen.queryByText(/Saving calculates its subsidy too/)).not.toBeInTheDocument();
+
+    await saveDraft(user);
+    const [saved] = mockDb.quotations;
+    expect(mockDb.quotations).toHaveLength(before + 1);
+    expect(push).toHaveBeenCalledWith(`/quotations/${saved?.id ?? ""}`);
   });
 
   it("opens empty and says so when the backend has no design to give", async () => {
@@ -230,6 +311,40 @@ describe("[SUBS-023] The subsidy step from an application", () => {
     expect(screen.getByRole("textbox", { name: /^Area/ })).not.toHaveValue("");
   });
 
+  it("fills a design with an item sold in packs (BE-054)", LONG, async () => {
+    if (pipe === undefined) throw new Error("No pipe");
+    sellInPacks(pipe.id, "6");
+    const source = await application();
+    const quotationId = await draftFor(source);
+    const stored = mockDb.subsidyDesigns.get(source.id);
+    const head = stored?.head_lines?.[0];
+    if (stored === undefined || head === undefined) throw new Error("No stored design");
+    mockDb.subsidyDesigns.set(source.id, {
+      ...stored,
+      head_lines: [{ ...head, product_id: pipe.id, qty: "100" }],
+    });
+    const user = show(<QuotationSubsidyStep quotationId={quotationId} applicationId={source.id} />);
+
+    const row = await screen.findByRole("listitem", { name: "Head unit item 1" }, SETTLE);
+    expect(within(row).getByRole("textbox", { name: /^Item/ })).toHaveValue(pipe.name);
+    expect(within(row).getByRole("textbox", { name: /^Rate/ })).toHaveValue("103.19");
+    expect(within(row).getByRole("textbox", { name: /^Quantity/ })).toHaveValue("100");
+
+    // and the subsidy saves: the calculator isn't held to whole packs, the quotation is
+    const typed = screen.getByRole("listitem", { name: "Field unit item 2" });
+    await user.click(within(typed).getByRole("button", { name: /^Remove/ }));
+    const form = await screen.findByRole("form", { name: "Save the subsidy" });
+    await waitFor(() => {
+      expect(
+        within(form).getByRole("radio", { name: new RegExp(source.category.name) }),
+      ).toBeChecked();
+    }, SETTLE);
+    await user.click(within(form).getByRole("button", { name: "Save the subsidy" }));
+    expect(
+      await screen.findByText("Subsidy saved", { selector: "[data-title]" }, SETTLE),
+    ).toBeVisible();
+  });
+
   it("leaves an item no list prices without a rate, and fills the rest", LONG, async () => {
     if (lateral === undefined || filter === undefined) throw new Error("No products");
     const source = await application();
@@ -250,5 +365,88 @@ describe("[SUBS-023] The subsidy step from an application", () => {
         name: /^Rate/,
       }),
     ).toHaveValue("14.50");
+  });
+});
+
+describe("[SUBS-023] What the save said about the subsidy (BE-055)", () => {
+  beforeEach(startAsAdmin);
+  afterEach(reset);
+
+  /** The builder's save, then the screen it opens, in one session. */
+  function BuilderThen({
+    leadId,
+    applicationId,
+    next,
+  }: {
+    leadId: string;
+    applicationId: string;
+    next: (quotationId: string) => React.JSX.Element;
+  }): React.JSX.Element {
+    const [savedId, setSavedId] = useState<string | null>(null);
+    useEffect(() => {
+      push.mockImplementation((href: string) => {
+        setSavedId(/^\/quotations\/([^/?]+)/.exec(href)?.[1] ?? null);
+      });
+    }, []);
+    return savedId === null ? (
+      <NewQuotation leadId={leadId} applicationId={applicationId} />
+    ) : (
+      next(savedId)
+    );
+  }
+
+  it("warns before sending when the figures aren't the application's", LONG, async () => {
+    const { id, lead } = await application();
+    pickEveryItem(id);
+    const user = show(
+      <BuilderThen
+        leadId={lead.id}
+        applicationId={id}
+        next={(quotationId) => <QuotationDetail quotationId={quotationId} />}
+      />,
+    );
+    await saveDraft(user);
+
+    // made at 12.50 a metre; the list says 14.50. A later read doesn't repeat it, so it is kept.
+    const saved = mockDb.quotations.find((item) => item.lead?.id === lead.id);
+    expect(saved?.warnings.join()).not.toContain("subsidy_differs_from_application");
+    expect(
+      await screen.findByText(/the farmer's share is not the application's/, {}, SETTLE),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The farmer pays")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+  });
+
+  it("gives the reason on the subsidy step, until the subsidy is saved", LONG, async () => {
+    const { id, lead } = await application();
+    const user = show(
+      <BuilderThen
+        leadId={lead.id}
+        applicationId={id}
+        next={(quotationId) => (
+          <>
+            <QuotationSubsidyStep quotationId={quotationId} applicationId={id} />
+            <QuotationDetail quotationId={quotationId} />
+          </>
+        )}
+      />,
+    );
+    await saveDraft(user);
+
+    const reason = /63 mm PVC sub-main: Pick the item from the price list/;
+    // on the step, and on the quotation for whoever goes back to it
+    await waitFor(() => {
+      expect(screen.getAllByText(reason)).toHaveLength(2);
+    }, SETTLE);
+    const typed = await screen.findByRole("listitem", { name: "Field unit item 2" }, SETTLE);
+    await user.click(within(typed).getByRole("button", { name: /^Remove/ }));
+    const form = await screen.findByRole("form", { name: "Save the subsidy" });
+    await waitFor(() => {
+      expect(within(form).getAllByRole("radio", { checked: true })).toHaveLength(1);
+    }, SETTLE);
+    await user.click(within(form).getByRole("button", { name: "Save the subsidy" }));
+    await waitFor(() => {
+      expect(screen.queryByText(reason)).not.toBeInTheDocument();
+    }, SETTLE);
   });
 });

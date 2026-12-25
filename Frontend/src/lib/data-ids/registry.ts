@@ -1814,9 +1814,9 @@ export const DATA_IDS = {
       "Create a quotation from a subsidy application: its items, design and category filled in",
     owner: "shared",
     status: "in-progress",
-    endpoints: ["GET /subsidy-applications/{id}/calculation-request"],
+    endpoints: ["GET /subsidy-applications/{id}/calculation-request", "POST /quotations"],
     notes:
-      "BE-053, not built yet: a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date; typed lines are named for the user to pick.",
+      "BE-053 (#304): a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date, with `rates_only` so items sold in packs aren't refused (BE-054); typed lines are named for the user to pick. The save sends `subsidy_application_id` (BE-055, FS-112): the answer has the subsidy, or a `subsidy_not_filled` warning that opens the subsidy step with the reason.",
   },
 
   "REPO-001": {

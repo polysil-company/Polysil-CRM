@@ -282,6 +282,11 @@ async def quote_lines(body: QuoteLinesRequest, db: DbSession) -> Envelope[QuoteL
     Installation's default slab is 18 %; fittings take the highest goods slab. Errors
     name the charge's field: `charge_not_allowed`, `charge_without_lines`,
     `charge_amount_invalid`.
+
+    **Reading a rate, not previewing a line:** send `rates_only: true` with a quantity
+    of 1. Some products are sold only in multiples (a pipe by six metres), and without
+    it a quantity of 1 is a 422 on `lines[i].qty`. The figures come back for the
+    quantity sent; take the rate, the unit and the list from them.
     """
     return Envelope(data=await service.quote_lines(db, body))
 
