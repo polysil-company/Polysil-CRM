@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import re
 import shlex
 import subprocess
 import sys
@@ -421,6 +422,19 @@ def load_states(env: dict[str, str]) -> None:
                             profile="tools"))
 
 
+def prod_dockerfile(docker: str, web_url: str) -> str:
+    """The frontend's Dockerfile with production's values in place of the test box's."""
+    docker = docker.replace("NEXT_PUBLIC_APP_ENV=staging", "NEXT_PUBLIC_APP_ENV=production")
+    # website pictures come from this site's own address, in the build and the runtime stage
+    media = "NEXT_PUBLIC_SITE_MEDIA_ORIGIN="
+    docker, n = re.subn(media + r"\S+", lambda _: media + web_url.rstrip("/"), docker)
+    assert n == 2, "the Dockerfile sets the picture host in both stages"
+    # the release's menu: only these screens, whatever the role (the frontend's NAV_ONLY)
+    anchor = "    NEXT_PUBLIC_API_BASE_URL=/api/v1"
+    assert docker.count(anchor) == 1, "the Dockerfile's build ENV block moved"
+    return docker.replace(anchor, f"    NEXT_PUBLIC_NAV_ONLY={','.join(RELEASED_NAV)} \\\n{anchor}")
+
+
 def frontend_sync(env: dict[str, str]) -> None:
     """Production: the shared repo's Frontend/ to the box, with the image's
     Dockerfile set to production, then build and start the frontend and Caddy."""
@@ -438,13 +452,7 @@ def frontend_sync(env: dict[str, str]) -> None:
             return info
         tar.add(FRONTEND_SRC, arcname=".", filter=keep)
         docker = (INFRA / "frontend" / "Dockerfile").read_text(encoding="utf-8")
-        docker = docker.replace("NEXT_PUBLIC_APP_ENV=staging", "NEXT_PUBLIC_APP_ENV=production")
-        # the release's menu: only these screens, whatever the role (the frontend's NAV_ONLY)
-        anchor = "    NEXT_PUBLIC_API_BASE_URL=/api/v1"
-        assert docker.count(anchor) == 1, "the Dockerfile's build ENV block moved"
-        nav_only = ",".join(RELEASED_NAV)
-        docker = docker.replace(anchor, f"    NEXT_PUBLIC_NAV_ONLY={nav_only} \\\n{anchor}")
-        data = docker.encode()
+        data = prod_dockerfile(docker, env["PUBLIC_WEB_URL"]).encode()
         info = tarfile.TarInfo("Dockerfile.polysil")
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
