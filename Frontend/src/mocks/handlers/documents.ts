@@ -5,6 +5,7 @@ import {
   DOCUMENT_MAX_BYTES,
   DOCUMENT_NAME_MAX,
   DOCUMENTS_PER_RECORD,
+  OFFICE_CONTENT_TYPES,
   RECORD_TYPES,
   type RecordDocumentWire,
   type RecordType,
@@ -34,6 +35,8 @@ import { errorResponse, readMultipart } from "./shared";
  * quotations, staff only; dispatches, Dispatch or the order's editor. A merged lead and a
  * voided dispatch take no more (`409 record_closed`). The uploader, or staff who may add to
  * the record, removes one; on a partner's invoice, any of the partner's own users. The mock reads the content type the browser names, not the bytes.
+ * A sales order also takes .docx and .xlsx (BE-056); one with "macro" in its name stands for a
+ * file that has them.
  */
 
 interface MockRecord {
@@ -143,6 +146,12 @@ function linkFor(documentId: string): string {
   } catch {
     return "/icon.png";
   }
+}
+
+/** The backend reads the content; the mock goes by the extension. */
+function officeType(filename: string): (typeof OFFICE_CONTENT_TYPES)[number] | null {
+  if (/\.docx$/i.test(filename)) return OFFICE_CONTENT_TYPES[0];
+  return /\.xlsx$/i.test(filename) ? OFFICE_CONTENT_TYPES[1] : null;
 }
 
 function notFound(): Response {
@@ -285,7 +294,28 @@ export const documentHandlers = [
       });
     }
     const heic = file.type === "" && /\.(heic|heif)$/i.test(file.name);
-    if (!heic && !DOCUMENT_CONTENT_TYPES.some((accepted) => accepted === file.type)) {
+    const office = type === "sales_order" ? officeType(file.name) : null;
+    if (office !== null && /macro/i.test(file.name)) {
+      return errorResponse(
+        422,
+        "attachment_macros",
+        "This file has macros. Open it, use Save As, choose .docx or .xlsx, and add it again.",
+        { file: "has macros" },
+      );
+    }
+    if (
+      !heic &&
+      office === null &&
+      !DOCUMENT_CONTENT_TYPES.some((accepted) => accepted === file.type)
+    ) {
+      if (type === "sales_order") {
+        return errorResponse(
+          422,
+          "attachment_type",
+          "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx) only.",
+          { file: "not an allowed type" },
+        );
+      }
       return errorResponse(422, "attachment_type", "JPEG, PNG, WebP, HEIC or PDF only.", {
         file: "not an allowed type",
       });
@@ -308,7 +338,7 @@ export const documentHandlers = [
     if (onRecord.length >= DOCUMENTS_PER_RECORD) {
       return errorResponse(422, "too_many_documents", "Up to 50 documents on one record.");
     }
-    const contentType = heic ? "image/heic" : file.type;
+    const contentType = heic ? "image/heic" : (office ?? file.type);
     const document: MockDocument = {
       id: mockUuid(MOCK_ID_SPACE.document, 0x1000 + mockDb.documents.length + 1),
       record_type: type,
@@ -320,7 +350,7 @@ export const documentHandlers = [
       filename: file.name,
       content_type: contentType,
       size_bytes: file.size,
-      preview: contentType !== "image/heic" && contentType !== "image/heif",
+      preview: office === null && contentType !== "image/heic" && contentType !== "image/heif",
       uploaded_by: me(),
       uploaded_at: new Date().toISOString(),
       fingerprint,

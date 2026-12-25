@@ -164,7 +164,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
-- [x] **BE-056** · Word and Excel files on a sales order · high · **frontend change needed**
+- [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · **screens built, to check on the test box**
 
 ---
 
@@ -1322,7 +1322,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-056 · Word and Excel files on a sales order
 
-- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it.**
+- **Status:** ✅ Done on the backend. The screens are built too (25 Dec, on mocks). **Still to do:** the test box check below.
 - **Asked:** 25 Dec 2026 · attach Word and Excel files to a sales order. A buyer's purchase order often arrives as one.
 - **Backend notes:** `POST /documents` with `record_type=sales_order` also takes `.docx` and `.xlsx`. Every other record keeps today's list. `docs/api/documents.md`.
 

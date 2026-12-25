@@ -301,16 +301,17 @@ Purchase orders, payment slips, invoices, transport receipts and photos, kept on
 
 Screens:
 
-- Desktop, light: [a lead's documents](screenshots/documents/lead-documents-desktop-light.jpg), [an order, with a dispatch's](screenshots/documents/order-documents-desktop-light.jpg), [a quotation's](screenshots/documents/quotation-documents-desktop-light.jpg), [attach: what's missing](screenshots/documents/attach-errors-desktop-light.jpg), [attach: ready](screenshots/documents/attach-ready-desktop-light.jpg), [remove](screenshots/documents/remove-desktop-light.jpg).
-- Phone, dark: [a lead's documents](screenshots/documents/lead-documents-phone-dark.jpg), [attach](screenshots/documents/attach-phone-dark.jpg).
+- Desktop, light: [a lead's documents](screenshots/documents/lead-documents-desktop-light.jpg), [an order, with a dispatch's](screenshots/documents/order-documents-desktop-light.jpg), [an order's Word and Excel files](screenshots/documents/order-office-files-desktop-light.jpg), [a quotation's](screenshots/documents/quotation-documents-desktop-light.jpg), [attach: what's missing](screenshots/documents/attach-errors-desktop-light.jpg), [attach: ready](screenshots/documents/attach-ready-desktop-light.jpg), [remove](screenshots/documents/remove-desktop-light.jpg).
+- Phone, dark: [a lead's documents](screenshots/documents/lead-documents-phone-dark.jpg), [attach](screenshots/documents/attach-phone-dark.jpg), [attach: a file with macros](screenshots/documents/attach-macros-phone-dark.jpg).
 
 - **DOC-001 · See a record's documents.**
   - The lead, quotation and order pages have a Documents card, and each dispatch on the order page has a Documents section.
   - Each row shows its name or type, the type, the file name and size, and who added it and when.
-  - **Open** uses a ten-minute link. A HEIC photo offers **Download**.
+  - **Open** uses a ten-minute link. A HEIC photo, a Word file and an Excel file offer **Download**.
   - On the lead, everything made from it shows too. Each row names its record (Quotation, Order, Dispatch, with the number), linked where the record has a page. 🧪 👀
 - **DOC-002 · Attach a file.**
   - Choose what it is, a name for "Other" (a note otherwise), and one JPEG, PNG, WebP, HEIC or PDF up to 10 MB.
+  - A sales order also takes Word (.docx) and Excel (.xlsx) (BE-056). An old .doc or .xls, or a file with macros, is refused with how to save it again. A dispatch on the same page takes photos and PDFs only. Checked on mocks on 25 December, not yet on the test box.
   - Anything missing or wrong is named before sending. The backend's refusals each get a sentence. The same file again says it's already attached.
   - Who: a lead's or order's editor (a dealer on its own); staff for quotations; Dispatch or the order's editor for a dispatch.
   - A merged lead and a voided dispatch take none. 🧪 👀

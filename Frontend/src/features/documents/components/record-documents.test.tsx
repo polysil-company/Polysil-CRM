@@ -141,9 +141,10 @@ describe("[DOC-002] Attach a file", () => {
 
   it("refuses a file that isn't a photo or a PDF before sending it", async () => {
     signInAs("admin");
-    const { orderId } = story();
+    const quotation = mockDb.quotations[0];
+    if (quotation === undefined) throw new Error("No quotation");
     const user = show({
-      scope: { kind: "record", recordType: "sales_order", recordId: orderId },
+      scope: { kind: "record", recordType: "quotation", recordId: quotation.id },
       canAdd: true,
     });
     await user.click(await screen.findByRole("button", { name: "Attach a file" }));
@@ -158,6 +159,45 @@ describe("[DOC-002] Attach a file", () => {
     expect(
       within(dialog).getByText("Only JPEG, PNG, WebP, HEIC or PDF files."),
     ).toBeInTheDocument();
+  });
+
+  it("[BE-056] attaches an Excel file to an order, and gives the backend's reason for one with macros", async () => {
+    signInAs("admin");
+    const { orderId } = story();
+    const user = show({
+      scope: { kind: "record", recordType: "sales_order", recordId: orderId },
+      canAdd: true,
+    });
+    await user.click(await screen.findByRole("button", { name: "Attach a file" }));
+    const dialog = await screen.findByRole("dialog", { name: "Attach a file" });
+    expect(
+      within(dialog).getByText(
+        "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx), up to 10 MB.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("combobox", { name: "What it is" }));
+    await user.click(await screen.findByRole("option", { name: "Purchase order" }));
+    const input = within(dialog).getByTestId("document-file-input");
+    await user.upload(input, new File(["x"], "po-macros.xlsx"));
+    await user.click(within(dialog).getByRole("button", { name: "Attach" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This file has macros. Open it, use Save As, choose .docx or .xlsx, and add it again.",
+    );
+
+    await user.upload(input, new File(["x"], "PO-5120.xlsx"));
+    await user.click(
+      await within(dialog).findByRole("button", { name: /^(Attach|Not attached)$/ }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    const row = (await screen.findAllByRole("listitem")).find((item) =>
+      item.textContent.includes("PO-5120.xlsx"),
+    );
+    if (row === undefined) throw new Error("No row");
+    expect(
+      await within(row).findByRole("link", { name: /^Download Purchase order/ }),
+    ).toBeVisible();
   });
 });
 
