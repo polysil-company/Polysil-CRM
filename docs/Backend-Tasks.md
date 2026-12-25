@@ -164,6 +164,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
+- [x] **BE-056** · Word and Excel files on a sales order · high · **frontend change needed**
 
 ---
 
@@ -1318,3 +1319,28 @@ in the same shape. Never renumber or reuse a number.
 - **Order of release:** the backend first. An older backend refuses the unknown field with a `422`.
 - **Expect this warning often:** `calculation_total_differs`. The application's cost has installation, insurance and training in it, and the quotation's items don't. The client is being asked how that should print.
 - **Done when:** on the test box, **Create quotation** on an application, then **Save**, opens a quotation that already has its subsidy and can be sent.
+
+### BE-056 · Word and Excel files on a sales order
+
+- **Status:** ✅ Done on the backend. **The screens need a small change before the client sees it.**
+- **Asked:** 25 Dec 2026 · attach Word and Excel files to a sales order. A buyer's purchase order often arrives as one.
+- **Backend notes:** `POST /documents` with `record_type=sales_order` also takes `.docx` and `.xlsx`. Every other record keeps today's list. `docs/api/documents.md`.
+
+  | `422` code | When |
+  |---|---|
+  | `attachment_macros` (new) | the file has macros |
+  | `attachment_type` | anything else that isn't taken: an old `.doc` or `.xls`, a password, a damaged file |
+
+  The `message` says what the user should do, for example "Open it, use Save As, choose .docx or .xlsx".
+
+  These files answer `preview: false`, and their link is a download.
+- **Frontend then** (`src/features/documents`):
+  1. Add the two types to the picker and to `acceptedType`, only when `recordType` is `sales_order`. A dispatch on the order page stays as today:
+     - `application/vnd.openxmlformats-officedocument.wordprocessingml.document`
+     - `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+  2. Judge by the extension when `file.type` is empty. A PC without Office often gives none.
+  3. On a sales order, show the backend's `message` for both codes. Today `document-refusals.ts` writes its own text for `attachment_type`.
+  4. Change the dialog's line on a sales order: "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx), up to 10 MB."
+  5. `preview: false` already shows **Download**. Check it on the order and on the lead's document list.
+- **Order of release:** the backend first, with its migration (113). An older backend refuses these files with `attachment_type`.
+- **Done when:** on the test box, a `.docx` and an `.xlsx` attach to a sales order and download from it, and a file with macros is refused with the reason shown.

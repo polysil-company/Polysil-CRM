@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.predicate import Caller
 from api.domain import complaints as files
+from api.domain import office_files
 from api.errors import (
     ConflictError,
     ForbiddenError,
@@ -33,6 +34,8 @@ from api.storage import Storage
 log = structlog.get_logger()
 
 MAX_PER_RECORD = 50
+# what a browser cannot show
+_DOWNLOAD_ONLY = ("image/heic", *office_files.CONTENT_TYPES)
 
 
 def _state(exc: DBAPIError) -> str | None:
@@ -53,6 +56,11 @@ def _raise_for(code: str | None, exc: Exception | None = None) -> None:
                                code="too_many_documents") from exc
 
 
+def _not_taken(why: office_files.OfficeFileError) -> ValidationFailed:
+    return ValidationFailed(str(why), code="attachment_macros" if why.reason == "macros" else "attachment_type",
+                            fields={"file": "has macros" if why.reason == "macros" else "not an allowed type"})
+
+
 def types(record_type: str | None = None) -> list[sch.RecordDocumentType]:
     keep = sch.DOC_TYPES_BY_RECORD[record_type] if record_type else tuple(sch.DOC_TYPE_LABELS)
     return [sch.RecordDocumentType(code=k, label=v, needs_name=k == "other")
@@ -70,7 +78,7 @@ async def _rows(db: AsyncSession, rows: Any, labels: dict[tuple[str, str], str] 
         record_label=(labels or {}).get((r.record_type, str(r.record_id))),
         doc_type=r.doc_type, doc_type_label=sch.DOC_TYPE_LABELS[r.doc_type], name=r.name,
         filename=r.filename, content_type=r.content_type, size_bytes=r.size_bytes,
-        preview=r.content_type != "image/heic", uploaded_by=names.user(r.uploaded_by, r.full_name),
+        preview=r.content_type not in _DOWNLOAD_ONLY, uploaded_by=names.user(r.uploaded_by, r.full_name),
         uploaded_at=r.uploaded_at.isoformat()) for r in rows]
 
 
@@ -89,7 +97,11 @@ async def add(db: AsyncSession, caller: Caller, *, record_type: str, record_id: 
     if name is not None and ("\x00" in name or len(name.strip()) > 80):
         raise ValidationFailed(fields={"name": "1 to 80 characters"})
     sniffed = files.sniff(data[:16])
-    if sniffed is None:
+    # FS-113: a sales order takes .docx and .xlsx too, which need a closer look below
+    office = sniffed is None and record_type == "sales_order" and office_files.is_zip(data[:16])
+    if sniffed is None and not office:
+        if record_type == "sales_order":
+            raise _not_taken(office_files.refusal(data[:16], filename))
         raise ValidationFailed("JPEG, PNG, WebP, HEIC or PDF only.", code="attachment_type",
                                fields={"file": "not an allowed type"})
     digest = hashlib.sha256(data).hexdigest()
@@ -98,6 +110,11 @@ async def add(db: AsyncSession, caller: Caller, *, record_type: str, record_id: 
     why = (await db.execute(text("SELECT record_document_refusal(:t, CAST(:r AS uuid))"),
                             {"t": record_type, "r": record_id})).scalar_one()
     _raise_for(why)
+    if sniffed is None:
+        try:
+            sniffed = await asyncio.to_thread(office_files.inspect, data)
+        except office_files.OfficeFileError as exc:
+            raise _not_taken(exc) from exc
     existing = (await db.execute(text(
         _SELECT + "WHERE d.record_type = :t AND d.record_id = CAST(:r AS uuid) AND d.doc_type = :k "
         "AND d.sha256 = :h AND d.deleted_at IS NULL"),
@@ -187,7 +204,7 @@ async def link(db: AsyncSession, document_id: str, storage: Storage) -> sch.Reco
     try:
         url, expires = storage.presign_get(
             r.storage_key, filename=_download_name(r.filename, r.content_type),
-            disposition="attachment" if r.content_type == "image/heic" else "inline")
+            disposition="attachment" if r.content_type in _DOWNLOAD_ONLY else "inline")
     except RuntimeError as exc:
         raise ServiceUnavailableError("Files cannot be opened right now.",
                                       code="storage_unavailable") from exc
