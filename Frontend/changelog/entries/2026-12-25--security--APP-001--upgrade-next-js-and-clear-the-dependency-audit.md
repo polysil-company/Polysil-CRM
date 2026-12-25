@@ -40,6 +40,6 @@ The other Next.js advisories need Server Actions, `use cache` or Edge routes. Th
 ## Tests
 
 - `npm audit --omit=dev`: 0 vulnerabilities, from 8.
-- Typecheck and `npm run knip`: clean.
+- Typecheck, lint, `npm run knip` and every unit test (1,858): clean.
 - The production build with the test box's settings. On that build, the image optimiser resizes a WebP and refuses an SVG, and `sharp` reports librsvg 2.63.4 (the fix is 2.63.2).
 - The home and sign-in pages of that build in the browser, on a phone and a desktop, in light and dark: no errors, no broken images.
