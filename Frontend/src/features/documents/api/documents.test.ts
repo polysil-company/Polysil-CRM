@@ -165,7 +165,7 @@ describe("[DOC-002] Attach a document", () => {
       idempotencyKey: key(),
     }).catch((error: unknown) => error);
     expect(readFieldErrors(unnamed)).toEqual({ name: "name the document" });
-    expect(documentRefusal(unnamed).name).toBe("Name the document.");
+    expect(documentRefusal(unnamed, "sales_order").name).toBe("Name the document.");
 
     const text = await uploadDocument({
       recordType: "sales_order",
@@ -175,7 +175,13 @@ describe("[DOC-002] Attach a document", () => {
       file: new File(["hello"], "notes.txt", { type: "text/plain" }),
       idempotencyKey: key(),
     }).catch((error: unknown) => error);
-    expect(documentRefusal(text).message).toBe("Only JPEG, PNG, WebP, HEIC or PDF files.");
+    // BE-056: on a sales order the backend's words, on any other record ours.
+    expect(documentRefusal(text, "sales_order").message).toBe(
+      "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx) only.",
+    );
+    expect(documentRefusal(text, "dispatch").message).toBe(
+      "Only JPEG, PNG, WebP, HEIC or PDF files.",
+    );
 
     const big = await uploadDocument({
       recordType: "sales_order",
@@ -185,7 +191,37 @@ describe("[DOC-002] Attach a document", () => {
       file: pdf("big.pdf", 10 * 1024 * 1024 + 1),
       idempotencyKey: key(),
     }).catch((error: unknown) => error);
-    expect(documentRefusal(big).message).toBe("Files up to 10 MB.");
+    expect(documentRefusal(big, "sales_order").message).toBe("Files up to 10 MB.");
+  });
+
+  it("[BE-056] takes Word and Excel on a sales order as downloads, and on no other record", async () => {
+    const { orderId, dispatchId } = story();
+    const word = new File(["x"], "po.docx", { type: "" });
+    const send = (recordType: "sales_order" | "dispatch", recordId: string, file: File) =>
+      uploadDocument({
+        recordType,
+        recordId,
+        docType: "purchase_order",
+        name: null,
+        file,
+        idempotencyKey: key(),
+      });
+    expect(await send("sales_order", orderId, word)).toMatchObject({
+      filename: "po.docx",
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      preview: false,
+    });
+    expect(await refusal(send("dispatch", dispatchId, word))).toEqual({
+      status: 422,
+      code: "attachment_type",
+    });
+    const macros = await send("sales_order", orderId, new File(["x"], "po-macros.xlsx")).catch(
+      (error: unknown) => error,
+    );
+    expect(isApiError(macros) && macros.code).toBe("attachment_macros");
+    expect(documentRefusal(macros, "sales_order").message).toBe(
+      "This file has macros. Open it, use Save As, choose .docx or .xlsx, and add it again.",
+    );
   });
 
   it("keeps quotations to staff, and a merged lead or a voided dispatch closed", async () => {
@@ -215,7 +251,7 @@ describe("[DOC-002] Attach a document", () => {
       file: new File([new Uint8Array(64)], "farm.jpg", { type: "image/jpeg" }),
       idempotencyKey: key(),
     }).catch((error: unknown) => error);
-    expect(documentRefusal(onMerged)).toMatchObject({ stale: true });
+    expect(documentRefusal(onMerged, "lead")).toMatchObject({ stale: true });
 
     for (const order of mockDb.orders) {
       for (const dispatch of order.dispatches) {
