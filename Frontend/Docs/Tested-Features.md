@@ -311,7 +311,7 @@ Screens:
   - On the lead, everything made from it shows too. Each row names its record (Quotation, Order, Dispatch, with the number), linked where the record has a page. 🧪 👀
 - **DOC-002 · Attach a file.**
   - Choose what it is, a name for "Other" (a note otherwise), and one JPEG, PNG, WebP, HEIC or PDF up to 10 MB.
-  - A sales order also takes Word (.docx) and Excel (.xlsx) (BE-056). An old .doc or .xls, or a file with macros, is refused with how to save it again. A dispatch on the same page takes photos and PDFs only. Checked on mocks on 25 December, not yet on the test box.
+  - A sales order also takes Word (.docx) and Excel (.xlsx) (BE-056). An old .doc or .xls, or a file with macros, is refused with how to save it again. A dispatch on the same page takes photos and PDFs only. The backend checked it on the test box on 25 December: both kinds attached to an order and downloaded from it and from its lead, and a file with macros refused with the reason shown.
   - Anything missing or wrong is named before sending. The backend's refusals each get a sentence. The same file again says it's already attached.
   - Who: a lead's or order's editor (a dealer on its own); staff for quotations; Dispatch or the order's editor for a dispatch.
   - A merged lead and a voided dispatch take none. 🧪 👀

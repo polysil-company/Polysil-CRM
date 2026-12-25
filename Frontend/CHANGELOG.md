@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-159 changes, newest first. Each title opens its entry.
+160 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
 | 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
 | 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
 | 2026-12-25 | [Upgrade Next.js and clear the dependency audit](changelog/entries/2026-12-25--security--APP-001--upgrade-next-js-and-clear-the-dependency-audit.md) | `security` | `APP-001` |
@@ -172,6 +173,31 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
 
 ## 25 December 2026
+
+### Word and Excel files are checked on the test box
+
+`docs` · `DOC-002` `DOC-001` `SITE-001` · Claude · [entry](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md)
+
+#### Before
+
+The records said that Word and Excel files on a sales order (BE-056) were checked on mocks only, and nothing about uploaded website pictures on production.
+
+#### Now
+
+- BE-056 is recorded as checked on the test box on 25 December, by the backend.
+- BE-049 records that uploaded pictures load on production at full size, and what is left for the smaller ones: `NEXT_PUBLIC_SITE_MEDIA_ORIGIN` in the build files.
+
+#### Discussion
+
+- Records only. No screen changes.
+
+#### Files changed
+
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`.
+
+#### Tests
+
+- None needed: no code changed. The results are the backend's, from the test box and production.
 
 ### Attach Word and Excel files to a sales order
 

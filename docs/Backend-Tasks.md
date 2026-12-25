@@ -164,7 +164,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-053** · The design a subsidy application was made from, so a quotation can be created from it · SUBS-023 · high
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
-- [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · **screens built, to check on the test box**
+- [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
 
 ---
 
@@ -1184,6 +1184,7 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** #280 (merged into `integration` 8 Dec 2026)
 - **Backend notes:** shipped as FS-097 (`backend/docs/handover/website-content.md`, migration 098, `docs/api/website.md`). The `website` module is granted to admin_sales and is in `seed_prod`'s released list. **Frontend (8 Dec, this PR):** aligned to the handover: the share picture goes through the Next.js image optimiser at 1200 px, and the optimiser keeps pictures 50 minutes (`minimumCacheTTL: 3000`) so it doesn't outlive the media links. The website stays on `unbuiltHandlers` until the dev API serves #280.
 - **Frontend then:** remove `websiteHandlers` from `unbuiltHandlers`, check the admin tab and both reads on staging, and set `SITE_MEDIA_ORIGIN` (`NEXT_PUBLIC_SITE_MEDIA_ORIGIN`) to the media host so the website serves optimised images.
+- **Checked 25 Dec:** uploaded pictures load on production, at full size (up to 8 MB). With `NEXT_PUBLIC_SITE_MEDIA_ORIGIN` set, the test box serves them at 60 to 350 KB. **Still to do:** it is read at build time, and `backend/infra/frontend/Dockerfile` and `deploy_staging.py` don't set it yet. Each site needs its own public address.
 
 ### BE-050 · Website sign-in for any mobile: a new number becomes a website lead
 
@@ -1322,7 +1323,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-056 · Word and Excel files on a sales order
 
-- **Status:** ✅ Done on the backend. The screens are built too (25 Dec, on mocks). **Still to do:** the test box check below.
+- **Status:** ✅ Done on the backend. The screens are in #315. Checked on the test box on 25 Dec: both kinds attach to an order and download from it and from its lead, and a file with macros is refused with the reason shown.
 - **Asked:** 25 Dec 2026 · attach Word and Excel files to a sales order. A buyer's purchase order often arrives as one.
 - **Backend notes:** `POST /documents` with `record_type=sales_order` also takes `.docx` and `.xlsx`. Every other record keeps today's list. `docs/api/documents.md`.
 
