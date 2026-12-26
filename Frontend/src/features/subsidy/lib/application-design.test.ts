@@ -137,3 +137,26 @@ describe("[SUBS-023] The calculator from an application", () => {
     );
   });
 });
+
+describe("[SUBS-025] A design's sections", () => {
+  it("keeps each field item's section, and leaves out one that has none", () => {
+    const design = application();
+    const [crop] = design.design.crops;
+    if (crop === undefined) throw new Error("No crop");
+    const [first, second] = crop.lines;
+    if (first === undefined || second === undefined) throw new Error("No lines");
+    const draft = draftOfDesign(
+      {
+        ...design,
+        design: {
+          ...design.design,
+          crops: [{ ...crop, lines: [{ ...first, section: "distribution" }, second] }],
+        },
+      },
+      "drip",
+      null,
+    );
+    expect(draft.crops[0]?.lines[0]?.section).toBe("distribution");
+    expect(draft.crops[0]?.lines[1]).not.toHaveProperty("section");
+  });
+});

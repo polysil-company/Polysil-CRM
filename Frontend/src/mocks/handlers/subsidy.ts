@@ -87,6 +87,8 @@ const lineSchema = z.strictObject({
   qty: decimal(3),
   // SUBS-021: the catalogue row a BOQ template filled it from. The backend refuses unknown keys.
   product_id: z.uuid().optional(),
+  // SUBS-025: which group of Rajasthan's printed quotation the item is in; no figure reads it.
+  section: z.enum(["carrier", "distribution", "other"]).optional(),
 });
 
 const requestSchema = z.object({

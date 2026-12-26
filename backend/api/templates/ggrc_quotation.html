@@ -1,0 +1,125 @@
+{% set cols = n if n > 1 else 0 %}
+{% macro amt(v) %}{{ money(v) if v else '-' }}{% endmacro %}
+{% macro header(title) %}
+  <div class="top"><div class="co">POLYSIL IRRIGATION SYSTEMS LIMITED</div><img class="logo" src="{{ logo }}" alt="Polysil"></div>
+  <h1>{{ title }}</h1>
+  <table class="hd">
+    <tr><td class="k">Registration No.</td><td>{{ h.reg_no }}</td><td class="k">No.</td><td>{{ h.number }}</td><td class="k">Date</td><td>{{ date }}</td></tr>
+    <tr><td class="k">Type of Application</td><td></td><td class="k">System</td><td>{{ system }}</td><td class="k">Survey / Block No.</td><td>{{ h.survey_no }}</td></tr>
+    <tr><td class="k">Name of the Farmer</td><td colspan="3">{{ h.name }}</td><td class="k">Farmer category</td><td>{{ h.category }}</td></tr>
+    <tr><td class="k">Village</td><td>{{ h.village }}</td><td class="k">Taluka</td><td>{{ h.taluka }}</td><td class="k">District</td><td>{{ h.district }}</td></tr>
+    <tr><td class="k">Other group members' Reg. Nos.</td><td colspan="3"></td><td class="k">Total area sharing the water source (Ha)</td><td>{{ plain(water_area) }}</td></tr>
+  </table>
+  {% for note in notes %}<p class="note">{{ note }}</p>{% endfor %}
+  <table class="crops">
+    <tr><td class="k">Crop</td>{% for c in s.crops %}<td>{{ c.label }}</td>{% endfor %}{% if cols %}<th>Total</th>{% endif %}</tr>
+    <tr><td class="k">Area under MIS (Ha)</td>{% for c in s.crops %}<td>{{ plain(c.area) }}</td>{% endfor %}{% if cols %}<td>{{ plain(s.total_area) }}</td>{% endif %}</tr>
+    <tr><td class="k">Crop spacing (m)</td>{% for c in s.crops %}<td>{{ c.crop_spacing }}</td>{% endfor %}{% if cols %}<td></td>{% endif %}</tr>
+    <tr><td class="k">Lateral spacing (m)</td>{% for c in s.crops %}<td>{{ c.lateral_spacing }}</td>{% endfor %}{% if cols %}<td></td>{% endif %}</tr>
+  </table>
+{% endmacro %}
+{% macro moneyrow(r) %}
+  <tr{% if r.strong %} class="strong"{% endif %}><td></td><td>{{ r.label }}</td><td></td><td></td>
+    {% if cols %}{% for i in range(n) %}<td></td><td class="n">{{ money(r.crops[i]) if r.crops else '' }}</td>{% endfor %}{% endif %}
+    <td></td><td class="n">{{ money(r.total) }}</td></tr>
+{% endmacro %}
+{% macro itemrow(r, at) %}
+  <tr><td>{{ at }}</td><td>{{ r.description }}</td><td>{{ r.uom }}</td><td class="n">{{ rate(r.rate) }}</td>
+    {% if cols %}{% for i in range(n) %}{% set c = r.cells[i] if r.cells else none %}<td class="n">{{ plain(c[0]) if c else '' }}</td><td class="n">{{ money(c[1]) if c else '' }}</td>{% endfor %}{% endif %}
+    <td class="n">{{ plain(r.qty) }}</td><td class="n">{{ money(r.amount) }}</td></tr>
+{% endmacro %}
+{% macro arearow(r) %}
+  <tr><td></td><td>{{ r.label }}</td><td>Ha</td><td class="n">{{ rate(r.rate) }}</td>
+    {% if cols %}{% for i in range(n) %}<td class="n">{{ plain(s.crops[i].area) }}</td><td class="n">{{ money(r.amounts[i]) }}</td>{% endfor %}{% endif %}
+    <td class="n">{{ plain(s.total_area) }}</td><td class="n">{{ money(r.total) }}</td></tr>
+{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GGRC quotation {{ h.number }}</title>
+<style>
+  /* FS-114: the client's GGRC workbooks, "Quo Summary" and "Q A". Every value is escaped. */
+{% include "_state_sheet_style.html" %}
+</style>
+</head>
+<body>
+{% if mark %}<div class="mark">{{ mark }}</div>{% endif %}
+
+{% if part != "quotation-a" %}
+<section class="part fit">
+  {{ header("Quotation Summary" ~ ("" if s.system == "sprinkler" else " (A+B+C)")) }}
+  <table>
+    <colgroup><col style="width:9mm"><col>{% for _ in range((2 if not cols else n + 2)) %}<col style="width:{{ 27 if cols else 34 }}mm">{% endfor %}</colgroup>
+    <thead><tr><th></th><th>Content</th><th class="n">Cost / Ha (Rs.)</th>
+      {% if cols %}{% for c in s.crops %}<th class="n">{{ c.label }}</th>{% endfor %}{% endif %}<th class="n">Total Amount (Rs.)</th></tr></thead>
+    <tbody>
+    {% for r in s.summary %}
+      <tr{% if r.strong %} class="strong"{% endif %}><td>{{ r.letter }}</td><td>{{ r.label }}</td><td class="n">{{ rate(r.per_ha) }}</td>
+        {% if cols %}{% for v in r.crops %}<td class="n">{{ money(v) }}</td>{% endfor %}{% endif %}<td class="n">{{ money(r.total) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="keep">
+  <table>
+    <thead><tr><th>Subsidy and farmer share (Rs.)</th><th>Category</th><th class="n">Total cost with GST</th><th class="n">GGRC subsidy</th><th class="n">GGRC farmer share</th>
+      {% if s.show_sump %}<th class="n">Sump, paid by the farmer separately</th>{% endif %}{% if s.show_rounding %}<th class="n">Rounding</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for r in (s.shares | list + [s.share_total] if cols else s.shares) %}
+      <tr{% if cols and loop.last %} class="strong"{% endif %}><td>{{ r.label or "Farmer" }}</td><td>{{ r.category }}</td><td class="n">{{ money(r.total) }}</td><td class="n">{{ money(r.subsidy) }}</td><td class="n">{{ money(r.farmer_share) }}</td>
+        {% if s.show_sump %}<td class="n">{{ amt(r.sump) }}</td>{% endif %}{% if s.show_rounding %}<td class="n">{{ amt(r.rounding) }}</td>{% endif %}</tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div>MIS unit cost exceeds due to the following reasons:</div>
+  <ol class="reasons">
+    <li>Water source is far away from the field where installation is to be done, requiring excess length of PVC / HDPE pipe (average more than 156 m per Ha, main and submain together) for carrying water to the MIS installation site.</li>
+    <li>Established orchard / plantation with crop spacing 8 m x 8 m and above, requiring double lateral per row due to the higher water requirement of the crop.</li>
+    <li>Selection of components from the approved price list with higher dimensions than those considered for working out the cost per Ha, as the design requires.</li>
+    <li>Selection of components from the approved price list other than those considered for working out the unit cost per Ha, as the design requires.</li>
+  </ol>
+  <div class="sign">
+    <div>Above cost is acceptable to me<div class="line">Name and signature of farmer</div></div>
+    <div><br><div class="line">Witness</div></div>
+    <div>For Polysil Irrigation Systems Limited<div class="line">Authorised signatory</div></div>
+  </div>
+  </div>
+</section>
+{% endif %}
+
+{% if part != "summary" %}
+{% set span = 6 + 2 * cols %}
+<section class="part fit">
+  {{ header("Quotation A") }}
+  <table>
+    <colgroup><col style="width:7mm"><col><col style="width:12mm"><col style="width:18mm">{% for _ in range(cols) %}<col style="width:15mm"><col style="width:21mm">{% endfor %}<col style="width:15mm"><col style="width:23mm"></colgroup>
+    <thead>
+      <tr><th>Sr.</th><th>Description of product</th><th>Unit</th><th class="n">Rate</th>
+        {% if cols %}{% for c in s.crops %}<th class="n">Qty.<br>{{ c.label }}</th><th class="n">Amount<br>{{ c.label }}</th>{% endfor %}<th class="n">Total qty.</th><th class="n">Total amount (Rs.)</th>
+        {% else %}<th class="n">Qty.</th><th class="n">Amount (Rs.)</th>{% endif %}</tr>
+    </thead>
+    <tbody>
+    {% if a.has_head %}
+      <tr class="band"><td colspan="{{ span }}">Head unit</td></tr>
+      {% for r in a.head %}{{ itemrow(r, loop.index) }}{% else %}<tr><td></td><td colspan="{{ span - 1 }}">No items</td></tr>{% endfor %}
+      {% for r in a.head_sums %}{{ moneyrow(r) }}{% endfor %}
+      {{ moneyrow(a.head_share) }}
+    {% endif %}
+      <tr class="band"><td colspan="{{ span }}">Field unit including secondary transportation</td></tr>
+      {% for r in a.field %}{{ itemrow(r, loop.index + a.head | length) }}{% else %}<tr><td></td><td colspan="{{ span - 1 }}">No items</td></tr>{% endfor %}
+      {% for r in a.field_sums %}{{ moneyrow(r) }}{% endfor %}
+    {% if a.has_head %}
+      {{ moneyrow(a.a_plus_b) }}
+      {% if a.education %}{{ moneyrow(a.education) }}{% endif %}
+      {% if a.installation %}{{ arearow(a.installation) }}{% for r in a.installation_sums %}{{ moneyrow(r) }}{% endfor %}{% endif %}
+      {% if a.sump %}{{ arearow(a.sump) }}{% endif %}
+    {% endif %}
+    </tbody>
+  </table>
+  <p class="note">Each amount is rounded to paise by itself, so a column can differ from its total by a few paise.</p>
+  <div class="keep sign"><div></div><div>For Polysil Irrigation Systems Limited<div class="line">Authorised signatory</div></div></div>
+</section>
+{% endif %}
+</body>
+</html>

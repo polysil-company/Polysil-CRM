@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { calculateResponseSchema, NOZZLES, type CalculateRequest } from "./subsidy.schemas";
+import {
+  calculateResponseSchema,
+  FIELD_SECTIONS,
+  NOZZLES,
+  type CalculateRequest,
+} from "./subsidy.schemas";
 
 /**
  * SUBS-004 … SUBS-008 · Subsidy applications, as the backend serves them
@@ -179,8 +184,13 @@ const designLineSchema = z
     rate: decimal,
     qty: decimal,
     product_id: z.string().nullish(),
+    section: z.enum(FIELD_SECTIONS).nullish(),
   })
-  .transform(({ product_id: productId, ...line }) => ({ ...line, productId: productId ?? null }));
+  .transform(({ product_id: productId, section, ...line }) => ({
+    ...line,
+    productId: productId ?? null,
+    section: section ?? null,
+  }));
 
 export type DesignLine = z.output<typeof designLineSchema>;
 

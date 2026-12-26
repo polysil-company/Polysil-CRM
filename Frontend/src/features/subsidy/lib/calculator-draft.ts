@@ -1,5 +1,6 @@
 import type {
   CalculateRequest,
+  FieldSection,
   SubsidyCalculation,
   Nozzle,
   SchemeInput,
@@ -29,6 +30,8 @@ export interface DraftLine {
    * so the backend can check its block and eligibility. Editing the item's name drops it.
    */
   readonly productId?: string;
+  /** SUBS-025 · The group a Rajasthan field item prints in; absent until chosen. */
+  readonly section?: FieldSection;
   /** SUBS-021 · What the fill said about the rate or quantity; typing that field clears it. */
   readonly notes?: readonly LineNote[];
 }
@@ -175,6 +178,22 @@ export function isBlankLine(line: DraftLine): boolean {
   );
 }
 
+/** SUBS-025 · The scheme whose printed quotation groups its field items (BE-058). */
+const SECTIONED_SCHEME = "RJ";
+
+/** Whether a design's field items take a section: Rajasthan's drip and mini sprinkler. */
+export function takesSections(scheme: string | null, systemType: SystemType): boolean {
+  return scheme === SECTIONED_SCHEME && systemType !== "sprinkler";
+}
+
+/**
+ * A field item with a quantity and no section yet. It isn't refused, but one such item makes the
+ * sheet print them all as one group, so the form asks for it.
+ */
+export function needsSection(line: DraftLine): boolean {
+  return line.section === undefined && Number(line.qty.trim()) > 0;
+}
+
 /** FS-110 · A locked line names no item yet. */
 export const PICK_FROM_PRICE_LIST = "Pick the item from the price list.";
 /** FS-110 · A locked line's item has no price on the price date, so it can't be used. */
@@ -185,6 +204,7 @@ function lineProblems(
   path: string,
   problems: Record<string, string>,
   locked: boolean,
+  sectioned: boolean,
 ): SubsidyLineRequest[] {
   const out: SubsidyLineRequest[] = [];
   lines
@@ -216,6 +236,7 @@ function lineProblems(
         rate: line.rate.trim(),
         qty: line.qty.trim(),
         ...(line.productId === undefined ? {} : { product_id: line.productId }),
+        ...(sectioned && line.section !== undefined ? { section: line.section } : {}),
       });
     });
   return out;
@@ -236,6 +257,7 @@ export function planCalculation(
   const problems: Record<string, string> = {};
   const missing: string[] = [];
   const isSprinkler = draft.systemType === "sprinkler";
+  const sectioned = takesSections(scheme, draft.systemType);
 
   const crops: SubsidyCropRequest[] = draft.crops
     .slice(0, system.cropCountMax)
@@ -266,12 +288,14 @@ export function planCalculation(
         area: crop.area.trim(),
         crop_spacing: crop.cropSpacing.trim(),
         lateral_spacing: crop.lateralSpacing.trim(),
-        lines: isSprinkler ? [] : lineProblems(crop.lines, `${at}.lines`, problems, locked),
+        lines: isSprinkler
+          ? []
+          : lineProblems(crop.lines, `${at}.lines`, problems, locked, sectioned),
       };
     });
 
   const headLines = system.hasHeadUnit
-    ? lineProblems(draft.headLines, "head_lines", problems, locked)
+    ? lineProblems(draft.headLines, "head_lines", problems, locked, false)
     : [];
 
   const optionalMoney = (value: string, field: string): string | undefined => {

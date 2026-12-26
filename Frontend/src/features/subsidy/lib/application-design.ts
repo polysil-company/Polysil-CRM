@@ -93,6 +93,7 @@ function toDraftLine(line: DesignLine, prices: ListPrices | null): DraftLine {
     uom: line.uom,
     rate: tidyRate(line.rate),
     qty: line.qty,
+    ...(line.section === null ? {} : { section: line.section }),
   };
   if (line.productId === null) {
     return prices === null

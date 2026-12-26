@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-160 changes, newest first. Each title opens its entry.
+161 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-27 | [Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md) | `feature` | `SUBS-024` `SUBS-025` |
 | 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
 | 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
 | 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
@@ -171,6 +172,51 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 27 December 2026
+
+### Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section
+
+`feature` · `SUBS-024` `SUBS-025` · Claude · [entry](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md)
+
+#### Before
+
+- The office printed each state's Quotation Summary (with the subsidy and the farmer's share) and Quotation A (the head and field items) from its own Excel. The app had no print of either.
+- Rajasthan's printed quotation lists its field items in three groups, each with a sub-total. The design had no place to say which group an item belongs to.
+
+#### Now
+
+- **Print** on a subsidy application, and on a quotation with a subsidy, drafts too, for Gujarat (GGRC), Uttar Pradesh (UP) and Rajasthan (RJ). Not for another scheme, and not for dealers.
+- Three choices: **Everything** (both sheets in one PDF), **Quotation Summary** and **Quotation A**. The button says "Preparing…" while the PDF is made, then the file is saved under the backend's name. When it can't be made, the backend's own reason shows.
+- On a Rajasthan drip or mini sprinkler design, each field item takes a **Section**: Water carrier, Water distribution or Other.
+- An item with a quantity and no section is marked, and a line says the printed quotation will list them all as one group until every item has one. The design can still be calculated and saved.
+- A quotation filled from an application keeps each item's section. Lines from a BOQ template come without one, so the form asks.
+- On a phone, the bin on an item's row is at the right again. It sat to the left of the item's name.
+
+#### Discussion
+
+- The answer is the PDF itself, fetched with the sign-in token like the PIMS sheet, not a link. All three states print from one address, `subsidy-quotation.pdf`; the record's scheme picks the sheet.
+- The backend prints the calculation saved with the record. It marks a draft, rejected, expired or replaced quotation and a cancelled application across the page.
+- The section changes no figure, so a missing one is asked for, not refused. It is sent only under RJ, never on head unit items or a sprinkler.
+- **Order of release:** the backend's #319, #320 and #321 first, no migration.
+- Not yet checked on the test box.
+
+#### Files changed
+
+- `src/features/subsidy/api/subsidy-print.api.ts`, `components/subsidy-print-menu.tsx`: the downloads and the menu.
+- `application-actions.tsx`, `quotation-actions.tsx`: where the menu shows.
+- `src/features/subsidy/lib/calculator-draft.ts`, `lib/application-design.ts`, `api/*.schemas.ts`: the section, from the form to the request and back.
+- `src/features/subsidy/components/calculator-inputs.tsx`, `subsidy-calculator.tsx`: the choice on each row.
+- `src/mocks/handlers`: the prints with their refusals, and the section.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, `Docs/Data-IDs.md`, six screenshots. BE-049 and BE-056 now say they are in production.
+
+#### Tests
+
+- `subsidy-print-menu.test.tsx`: each choice, the three states, who doesn't see it, the reasons on 422 and 503, and the wait.
+- `field-sections.test.tsx`: when the section is sent, when it is asked for, and choosing it on the form.
+- `application-design.test.ts`: a filled quotation keeps the sections.
+- Stories for the menu and for the rows with and without sections.
+- In the browser on mocks, on a phone and a desktop, in light and dark.
 
 ## 25 December 2026
 

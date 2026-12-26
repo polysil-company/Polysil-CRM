@@ -16,6 +16,7 @@ from api.config import get_settings
 from api.deps import CallerDep, Claims, DbSession, IdemKey, require
 from api.idempotency import payload_digest, run_idempotent
 from api.routers.exporting import EXPORT_RESPONSE, ExportFormat, export, filters_of
+from api.routers.subsidy_applications import PRINT_RESPONSES, print_response
 from api.schemas.auth import Envelope, ErrorResponse
 from api.schemas.leads import UUID_RE, TimelinePage
 from api.schemas.quotations import (
@@ -33,7 +34,7 @@ from api.schemas.quotations import (
     SendRequest,
     TransitionRequest,
 )
-from api.services import exports
+from api.services import exports, ggrc_print
 from api.services import quotations as service
 from api.storage import get_storage
 
@@ -255,6 +256,24 @@ async def subsidy_calculation(quotation_id: QuotationId, db: DbSession) -> Envel
     from api.services import quotation_subsidy
     await service.get_quotation(db, quotation_id, get_settings())      # 404 out of scope
     return Envelope(data=await quotation_subsidy.calculation(db, quotation_id))
+
+
+@router.get("/{quotation_id}/ggrc-quotation.pdf", response_class=Response, deprecated=True,
+            include_in_schema=False, dependencies=[Depends(require("quotations", "view"))])
+@router.get("/{quotation_id}/subsidy-quotation.pdf", response_class=Response,
+            responses={**_ERRORS, **PRINT_RESPONSES},
+            dependencies=[Depends(require("quotations", "view"))])
+async def subsidy_quotation(quotation_id: QuotationId, db: DbSession, caller: CallerDep,
+                         part: ggrc_print.Part = "all") -> Response:
+    """The state's own printed sheets of a subsidised quotation, for Gujarat (GGRC),
+    Uttar Pradesh (UP) and Rajasthan (RJ): the Quotation Summary with the subsidy and the
+    farmer's share, and Quotation A with the items. Rajasthan's drip and mini sprinkler have
+    their own form: `quotation-a` is the itemised quotation, `summary` the subsidy and
+    farmer share page. `part` picks one; `all` when absent. Fetch it with the
+    bearer token and save the file. Staff only: a dealer gets 403. A draft, rejected,
+    expired or replaced quotation is marked. `422 subsidy_missing` when no subsidy is saved, `422
+    print_not_for_scheme` for a state whose sheets are not built yet."""
+    return print_response(await ggrc_print.for_quotation(db, caller, quotation_id, part))
 
 
 @router.post("/{quotation_id}/send", response_model=Envelope[Quotation],
