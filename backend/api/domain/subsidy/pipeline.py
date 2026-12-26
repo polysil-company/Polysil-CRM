@@ -136,7 +136,9 @@ def _jantri(c: CropInput, q: QuotationInput, masters: Masters, policy: SystemPol
     assert isinstance(masters.regular, Matrix2D)
     # Rule 6: the inter-crop's standard when there is one, else the crop's; then the larger of
     # that and the designed spacing ('New Subsidy Calculation C1'!C55:C56).
-    standard = masters.standard_spacing(c.inter_crop if c.inter_crop else c.crop)
+    # FS-056 rule 16b: a state with no crop table takes the crop's name as written.
+    named = masters.standard_spacings or policy.spacing_rule == "max_of_standard_and_design"
+    standard = masters.standard_spacing(c.inter_crop if c.inter_crop else c.crop) if named else ZERO
     if policy.spacing_rule == "max_of_standard_and_design":
         spacing = max(standard, c.lateral_spacing)
     else:

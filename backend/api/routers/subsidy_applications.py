@@ -296,16 +296,20 @@ def print_response(made: ggrc_print.Printed) -> Response:
                     headers={"Content-Disposition": f'attachment; filename="{made.filename}"'})
 
 
-@router.get("/{app_id}/ggrc-quotation.pdf", response_class=Response,
+@router.get("/{app_id}/ggrc-quotation.pdf", response_class=Response, deprecated=True,
+            include_in_schema=False, dependencies=[Depends(require("subsidy", "view"))])
+@router.get("/{app_id}/subsidy-quotation.pdf", response_class=Response,
             responses={**_ERRORS, **PRINT_RESPONSES},
             dependencies=[Depends(require("subsidy", "view"))])
-async def ggrc_quotation(app_id: Id, db: DbSession, caller: CallerDep,
+async def subsidy_quotation(app_id: Id, db: DbSession, caller: CallerDep,
                          part: ggrc_print.Part = "all") -> Response:
-    """The printed GGRC sheets (FS-114): the Quotation Summary with the subsidy and the
-    farmer's share, and Quotation A with the head and field items. `part` picks one;
-    `all` when absent. Fetch it with the bearer token and save the file. The figures are
+    """The state's own printed sheets, for Gujarat (GGRC), Uttar Pradesh (UP) and Rajasthan
+    (RJ): the Quotation Summary with the subsidy and the farmer's share, and Quotation A
+    with the items. Rajasthan's drip and mini sprinkler have their own form: `quotation-a`
+    is the itemised quotation, `summary` the subsidy and farmer share page. `part` picks
+    one; `all` when absent. Fetch it with the bearer token and save the file. The figures are
     the stored calculation's. A cancelled application is marked. `422
-    print_not_for_scheme` for another state's scheme."""
+    print_not_for_scheme` for a state whose sheets are not built yet."""
     return print_response(await ggrc_print.for_application(db, caller, app_id, part))
 
 

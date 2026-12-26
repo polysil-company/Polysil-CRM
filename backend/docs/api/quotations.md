@@ -289,37 +289,6 @@ anything but a draft with `409 quotation_not_draft`.
 
 ---
 
-## `GET /api/v1/quotations/{quotation_id}/ggrc-quotation.pdf`
-
-**Ggrc Quotation**
-
-The printed GGRC sheets (FS-114) of a subsidised quotation: the Quotation Summary
-with the subsidy and the farmer's share, and Quotation A with the head and field
-items. `part` picks one; `all` when absent. Fetch it with the bearer token and save
-the file. Staff only: a dealer gets 403. A draft, rejected, expired or replaced
-quotation is marked. `422 subsidy_missing` when no subsidy is saved, `422
-print_not_for_scheme` for another state's scheme.
-
-**Parameters**
-
-| Name | In | Type | Required | Notes |
-|---|---|---|---|---|
-| `quotation_id` | path | string | yes |  |
-| `part` | query | `all` \| `summary` \| `quotation-a` |  |  |
-
-**Responses**
-
-| Status | Body | Meaning |
-|---|---|---|
-| `200` | - | The printed sheets. |
-| `401` | `ErrorResponse` | Not signed in. |
-| `403` | `ErrorResponse` | The action is not in your permissions. |
-| `404` | `ErrorResponse` | Not in your scope. |
-| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
-| `503` | `ErrorResponse` | `busy`: two PDFs are being made already, try again. `pdf_unavailable`: no renderer. |
-
----
-
 ## `PUT /api/v1/quotations/{quotation_id}/lines`
 
 **Replace Lines**
@@ -568,6 +537,39 @@ to recalculate. `409 quotation_not_draft`; `422 not_subsidised`, `category_code`
 | `404` | `ErrorResponse` | Not in your scope. |
 | `409` | `ErrorResponse` | Key reused, the status moved on, prices changed since the preview (`rate_changed`), or the quotation is not a draft. |
 | `422` | `ErrorResponse` | A field failed validation; see `fields`. |
+
+---
+
+## `GET /api/v1/quotations/{quotation_id}/subsidy-quotation.pdf`
+
+**Subsidy Quotation**
+
+The state's own printed sheets of a subsidised quotation, for Gujarat (GGRC),
+Uttar Pradesh (UP) and Rajasthan (RJ): the Quotation Summary with the subsidy and the
+farmer's share, and Quotation A with the items. Rajasthan's drip and mini sprinkler have
+their own form: `quotation-a` is the itemised quotation, `summary` the subsidy and
+farmer share page. `part` picks one; `all` when absent. Fetch it with the
+bearer token and save the file. Staff only: a dealer gets 403. A draft, rejected,
+expired or replaced quotation is marked. `422 subsidy_missing` when no subsidy is saved, `422
+print_not_for_scheme` for a state whose sheets are not built yet.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `quotation_id` | path | string | yes |  |
+| `part` | query | `all` \| `summary` \| `quotation-a` |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | - | The printed sheets. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | The action is not in your permissions. |
+| `404` | `ErrorResponse` | Not in your scope. |
+| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
+| `503` | `ErrorResponse` | `busy`: two PDFs are being made already, try again. `pdf_unavailable`: no renderer. |
 
 ---
 
@@ -851,6 +853,7 @@ Every version of the number, oldest first. Any version's id works.
 | `rate` | number \| string | yes | Rate per unit in rupees, at most four decimals. |
 | `qty` | number \| string | yes | Quantity, at most three decimals. |
 | `product_id` | string \| null |  | The catalogue row this line is, when the designer picked it from the product list. Optional, and additive: the rate and description still come from this request, because a subsidy quotation is costed at the scheme's figures rather than at ours. What it buys is the two checks the catalogue makes possible - a head-unit item cannot appear in a crop block, and an item marked not subsidy-eligible cannot appear at all. |
+| `section` | `carrier` \| `distribution` \| `other` \| null |  | RJ drip and mini sprinkler: the part of the printed quotation this field item belongs to. `carrier`: B, water carrier system. `distribution`: C, water distribution system. `other`: D, fittings and accessories. The calculation does not read it. Send it on every field item, or the sheet prints them as one group. |
 
 **`OrgUnitRef`**
 

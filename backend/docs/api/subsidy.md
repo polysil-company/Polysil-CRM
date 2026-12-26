@@ -353,7 +353,7 @@ treated as no crop at all.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `regular` | string | yes | The unit cost per hectare, four decimals. For AP drip, the portal's guided cost: a total, not per hectare (FS-063). |
+| `regular` | string | yes | The scheme's unit cost for this area, four decimals. For AP drip, the portal's guided cost (FS-063). |
 | `regular_with_sump` | string | yes | Plus the sump rate times the area (rule 9). |
 | `regular_for_cap` | string | yes | What the subsidy is actually capped on: the figure above, pro-rated for a Mini Sprinkler block below 0.2 Ha. Equal to `regular_with_sump` everywhere else. This is the unit cost the scheme's own sheet prints. |
 | `seven_year` | string \| null | yes | Null when the area is outside the window. |
@@ -369,6 +369,7 @@ treated as no crop at all.
 | `rate` | number \| string | yes | Rate per unit in rupees, at most four decimals. |
 | `qty` | number \| string | yes | Quantity, at most three decimals. |
 | `product_id` | string \| null |  | The catalogue row this line is, when the designer picked it from the product list. Optional, and additive: the rate and description still come from this request, because a subsidy quotation is costed at the scheme's figures rather than at ours. What it buys is the two checks the catalogue makes possible - a head-unit item cannot appear in a crop block, and an item marked not subsidy-eligible cannot appear at all. |
+| `section` | `carrier` \| `distribution` \| `other` \| null |  | RJ drip and mini sprinkler: the part of the printed quotation this field item belongs to. `carrier`: B, water carrier system. `distribution`: C, water distribution system. `other`: D, fittings and accessories. The calculation does not read it. Send it on every field item, or the sheet prints them as one group. |
 
 **`MastersOut`**
 

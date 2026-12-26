@@ -165,7 +165,8 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
-- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat) · high · backend done 27 Dec, the buttons are next
+- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · high · backend done 27 Dec, the buttons are next
+- [ ] **BE-058** · Pick the section of a field item on a Rajasthan design · medium · backend done 27 Dec, the field is next
 
 ---
 
@@ -1347,25 +1348,27 @@ in the same shape. Never renumber or reuse a number.
 - **Order of release:** the backend first, with its migration (113). An older backend refuses these files with `attachment_type`.
 - **Done when:** on the test box, a `.docx` and an `.xlsx` attach to a sales order and download from it, and a file with macros is refused with the reason shown.
 
-### BE-057 · Print Quotation A and the Quotation Summary (Gujarat)
+### BE-057 · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan)
 
 - **Status:** ✅ Done on the backend. The buttons are next.
-- **Asked:** 24 and 25 Dec 2026 · the client: print Quotation A (head and field entry), the Quotation Summary, and the subsidy and farmer share details, as their GGRC Excel does.
+- **Asked:** 24 and 25 Dec 2026 · the client: print Quotation A (head and field entry), the Quotation Summary, and the subsidy and farmer share details, as their GGRC Excel does. 27 Dec: Uttar Pradesh too, with its own two sheets. Rajasthan too, in its own form.
 - **Backend notes:** two routes, one PDF. `docs/api/subsidy-applications.md`, `docs/api/quotations.md`.
 
   | From | Route |
   |---|---|
-  | a subsidy application | `GET /subsidy-applications/{id}/ggrc-quotation.pdf` |
-  | a quotation | `GET /quotations/{id}/ggrc-quotation.pdf` |
+  | a subsidy application | `GET /subsidy-applications/{id}/subsidy-quotation.pdf` |
+  | a quotation | `GET /quotations/{id}/subsidy-quotation.pdf` |
 
-  `?part=summary` or `?part=quotation-a` gives one sheet. Without it, both.
+  One address for every state: the record's scheme picks the sheet. (`ggrc-quotation.pdf`, the first name, still answers the same. Use the new one.)
+
+  `?part=summary` or `?part=quotation-a` gives one sheet. Without it, both. Rajasthan's drip and mini sprinkler: `quotation-a` is the itemised quotation, `summary` the subsidy and farmer share page. The same three menu items work.
 
   The answer is the PDF itself, not a link. Fetch it with the bearer token and save the blob, as the PIMS sheet. The file name is in `Content-Disposition`.
 
   | Status | `code` | When |
   |---|---|---|
   | 403 | `insufficient_permission` | a dealer |
-  | 422 | `print_not_for_scheme` | the scheme is not GGRC |
+  | 422 | `print_not_for_scheme` | the state has no print yet: today every scheme except GGRC, UP and RJ |
   | 422 | `subsidy_missing` | the quotation has no subsidy saved |
   | 422 | `calculation_incomplete` | an old calculation that cannot be printed: calculate again |
   | 503 | `busy` | two PDFs are being made already: try again in a moment |
@@ -1373,9 +1376,30 @@ in the same shape. Never renumber or reuse a number.
 
   A draft, rejected, expired or replaced quotation and a cancelled application print with that word across the page.
 - **Frontend then:**
-  1. On a subsidy application with `scheme` GGRC: a **Print** menu with Everything, Quotation Summary, Quotation A. Beside the PIMS download.
-  2. On a quotation whose `subsidy.scheme` is GGRC: the same menu, beside the quotation PDF. A draft can print too.
+  1. On a subsidy application with `scheme` GGRC, UP or RJ: a **Print** menu with Everything, Quotation Summary, Quotation A. Beside the PIMS download.
+  2. On a quotation whose `subsidy.scheme` is GGRC, UP or RJ: the same menu, beside the quotation PDF. A draft can print too.
   3. Hide it for every other scheme, and for dealers.
   4. Show the backend's `message` on 422 and 503. Disable the button while the file is being made: it takes a few seconds.
 - **Order of release:** the backend first. No migration.
-- **Done when:** on the test box, each menu item saves a PDF from a GGRC application and from a GGRC quotation, and the menu is not shown to a dealer.
+- **Done when:** on the test box, each menu item saves a PDF from an application and from a quotation, for GGRC, UP and RJ, and the menu is not shown to a dealer.
+
+### BE-058 · Pick the section of a field item on a Rajasthan design
+
+- **Status:** ✅ Done on the backend. The field on the design form is next.
+- **Asked:** 27 Dec 2026 · the client's Rajasthan sheet lists the field items in three groups, each with its own sub-total. The record had no place for the group.
+- **Backend notes:** one optional field on a line of `crops[].lines`: `section`.
+
+  | Value | Group on the printed sheet |
+  |---|---|
+  | `carrier` | B. Water carrier system |
+  | `distribution` | C. Water distribution system |
+  | `other` | D. Other: fittings and accessories |
+
+  Accepted by `POST /subsidy/calculate`, by a subsidy application and by a quotation's subsidy. It changes no figure. Any other value is a 422.
+- **Frontend then:**
+  1. On a design with scheme RJ and system drip or mini sprinkler: a **Section** choice on each field item. Not on head unit items, and not for another state.
+  2. Send it on every field item that has a quantity. If one is missing, the sheet prints all of them as one group.
+  3. When a form is filled from `GET .../calculation-request`, keep the `section` of each line and send it back.
+  4. A line that comes from a BOQ template has no section yet: ask for it.
+- **Order of release:** the backend first. No migration.
+- **Done when:** on the test box, a Rajasthan drip design with a section on every item prints with sub-totals A, B, C and D.
