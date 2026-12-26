@@ -165,6 +165,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
+- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat) · high · backend done 27 Dec, the buttons are next
 
 ---
 
@@ -1345,3 +1346,36 @@ in the same shape. Never renumber or reuse a number.
   5. `preview: false` already shows **Download**. Check it on the order and on the lead's document list.
 - **Order of release:** the backend first, with its migration (113). An older backend refuses these files with `attachment_type`.
 - **Done when:** on the test box, a `.docx` and an `.xlsx` attach to a sales order and download from it, and a file with macros is refused with the reason shown.
+
+### BE-057 · Print Quotation A and the Quotation Summary (Gujarat)
+
+- **Status:** ✅ Done on the backend. The buttons are next.
+- **Asked:** 24 and 25 Dec 2026 · the client: print Quotation A (head and field entry), the Quotation Summary, and the subsidy and farmer share details, as their GGRC Excel does.
+- **Backend notes:** two routes, one PDF. `docs/api/subsidy-applications.md`, `docs/api/quotations.md`.
+
+  | From | Route |
+  |---|---|
+  | a subsidy application | `GET /subsidy-applications/{id}/ggrc-quotation.pdf` |
+  | a quotation | `GET /quotations/{id}/ggrc-quotation.pdf` |
+
+  `?part=summary` or `?part=quotation-a` gives one sheet. Without it, both.
+
+  The answer is the PDF itself, not a link. Fetch it with the bearer token and save the blob, as the PIMS sheet. The file name is in `Content-Disposition`.
+
+  | Status | `code` | When |
+  |---|---|---|
+  | 403 | `insufficient_permission` | a dealer |
+  | 422 | `print_not_for_scheme` | the scheme is not GGRC |
+  | 422 | `subsidy_missing` | the quotation has no subsidy saved |
+  | 422 | `calculation_incomplete` | an old calculation that cannot be printed: calculate again |
+  | 503 | `busy` | two PDFs are being made already: try again in a moment |
+  | 503 | `pdf_unavailable` | the PDF maker is not there |
+
+  A draft, rejected, expired or replaced quotation and a cancelled application print with that word across the page.
+- **Frontend then:**
+  1. On a subsidy application with `scheme` GGRC: a **Print** menu with Everything, Quotation Summary, Quotation A. Beside the PIMS download.
+  2. On a quotation whose `subsidy.scheme` is GGRC: the same menu, beside the quotation PDF. A draft can print too.
+  3. Hide it for every other scheme, and for dealers.
+  4. Show the backend's `message` on 422 and 503. Disable the button while the file is being made: it takes a few seconds.
+- **Order of release:** the backend first. No migration.
+- **Done when:** on the test box, each menu item saves a PDF from a GGRC application and from a GGRC quotation, and the menu is not shown to a dealer.

@@ -157,9 +157,9 @@ _BLOCK_KEYS = ("head_unit", "field_unit", "a_plus_b", "cgst_ab", "sgst_ab", "ins
                "total_incl_gst")
 
 
-def _blocks(total: str, education: str = "0") -> dict[str, str]:
+def _blocks(total: str, education: str = "0", installation: str = "0") -> dict[str, str]:
     out = dict.fromkeys(_BLOCK_KEYS, "0")
-    out.update(total_incl_gst=total, education=education)
+    out.update(total_incl_gst=total, education=education, installation=installation)
     return out
 
 
@@ -191,7 +191,7 @@ def _fake_response(req: CalculateRequest) -> CalculateResponse:
             _crop("0.75", [_category("small_farmer", "30000.50", "7500.25"),
                            _category("general", "0", "0", False, "over the cap for this crop")]),
         ],
-        "total": {"blocks": _blocks("95000.75", education="500.00")},
+        "total": {"blocks": _blocks("95000.75", education="500.00", installation="4500.00")},
         "sprinkler": None, "warnings": []})
 
 
@@ -697,6 +697,24 @@ async def test_the_pims_sheet_has_a_row_per_line_of_the_calculation(
     assert (field[1], field[2], field[3]) == ("COTTON", office.item_code, "16 mm lateral")
     assert Decimal(str(field[8])) == Decimal("1250")
     assert len(body) == 5
+
+
+async def test_the_pims_sheet_lists_no_installation_the_calculation_lacks(
+        client: httpx.AsyncClient, office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ISS-263: a sprinkler's calculation ignores the installation rate it was sent."""
+    from openpyxl import load_workbook
+
+    async def calculate(db: AsyncSession, req: CalculateRequest) -> CalculateResponse:
+        out = _fake_response(req)
+        out.total.blocks.installation = "0.00"
+        return out
+    monkeypatch.setattr(service.engine, "calculate", calculate)
+    fo = await _as(client, office, "field_officer")
+    app = await _app(client, office, fo)
+    r = await client.get(f"{APPS}/{app['id']}/pims.xlsx", headers=fo)
+    ws = load_workbook(io.BytesIO(r.content)).active
+    assert ws is not None
+    assert [row[2].value for row in ws.iter_rows(min_row=2) if row[0].value == "Installation"] == []
 
 
 # ── scope (the `subsidy` ScopeSpec) ──────────────────────────────────────────

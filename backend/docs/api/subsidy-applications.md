@@ -338,6 +338,37 @@ A ten-minute link to the file. Never fetch it with the bearer token.
 
 ---
 
+## `GET /api/v1/subsidy-applications/{app_id}/ggrc-quotation.pdf`
+
+**Ggrc Quotation**
+
+The printed GGRC sheets (FS-114): the Quotation Summary with the subsidy and the
+farmer's share, and Quotation A with the head and field items. `part` picks one;
+`all` when absent. Fetch it with the bearer token and save the file. The figures are
+the stored calculation's. A cancelled application is marked. `422
+print_not_for_scheme` for another state's scheme.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `app_id` | path | string | yes |  |
+| `part` | query | `all` \| `summary` \| `quotation-a` |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | - | The printed sheets. |
+| `400` | `ErrorResponse` | `idempotency_key_required`: a write sent without an Idempotency-Key. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | No subsidy permission: every dealer, and staff without the module. |
+| `404` | `ErrorResponse` | Not an application (or a lead) in your scope. |
+| `422` | `ErrorResponse` | A field needs correcting; see `fields`. |
+| `503` | `ErrorResponse` | `busy`: two PDFs are being made already, try again. `pdf_unavailable`: no renderer. |
+
+---
+
 ## `GET /api/v1/subsidy-applications/{app_id}/pims.xlsx`
 
 **Pims**
