@@ -1,9 +1,9 @@
-"""A state's Quotation Summary and Quotation A as a PDF: Gujarat (FS-114), UP (FS-115).
+"""A state's own quotation sheets as a PDF: Gujarat (FS-114), UP (FS-115), RJ (FS-116).
 
 Made when asked, from the calculation stored with a subsidy application or with a
-quotation, and not stored. The rows come from `ggrc_print.py` and `up_print.py` in
-`api/domain/subsidy/`, by the record's scheme; here the record is read, under the caller's
-own access, and rendered in a thread.
+quotation, and not stored. The rows come from `ggrc_print.py`, `up_print.py` and
+`rj_print.py` in `api/domain/subsidy/`, by the record's scheme; here the record is read,
+under the caller's own access, and rendered in a thread.
 
 - The renderer and a free slot are checked before any read; `render_limited` keeps two
   renders at once in a process, because the request holds its pooled connection (E-22).
@@ -28,7 +28,7 @@ from api.config import get_settings
 from api.doc_templates import _money as money
 from api.doc_templates import _plain as plain
 from api.domain.quotations import is_expired
-from api.domain.subsidy import up_print
+from api.domain.subsidy import rj_print, up_print
 from api.domain.subsidy.ggrc_print import SYSTEM_NAMES, PrintError, Rates, build
 from api.errors import ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationFailed
 from api.pdf import (
@@ -46,7 +46,7 @@ from api.services.complaint_pdf import clean_name
 from api.services.subsidy import STATE_DEFAULTS, _parameters
 
 Part = Literal["all", "summary", "quotation-a"]
-SCHEMES = ("GGRC", "UP")      # by exact code: another state's scheme is refused
+SCHEMES = ("GGRC", "UP", "RJ")      # by exact code: another state's scheme is refused
 _NAMES = {"summary": "Quotation-Summary", "quotation-a": "Quotation-A"}
 _UNSAFE = re.compile(r"[^A-Za-z0-9]+")
 
@@ -101,17 +101,29 @@ def rate(value: Decimal) -> str:
     return f"{sign}{money(whole).split('.')[0]}.{paise.rstrip('0').ljust(2, '0')}"
 
 
+def whole(value: Decimal) -> str:
+    """Whole rupees in Indian grouping. The builder has already rounded the figure."""
+    return money(value).split(".")[0]
+
+
 def day(value: dt.date) -> str:
     return value.strftime("%d-%m-%Y")
 
 
 def page(*, request: dict[str, Any], calculation: dict[str, Any], category_code: str,
          header: Header, rates: Rates, as_of: dt.date, part: Part, mark: str = "",
-         notes: tuple[str, ...] = (), scheme: str = "GGRC") -> str:
+         notes: tuple[str, ...] = (), scheme: str = "GGRC",
+         held_subsidy: Decimal | None = None) -> str:
     shared = {"h": header, "date": day(as_of), "part": part, "mark": mark, "notes": notes,
+              "scheme": scheme,
               "logo": logo(), "money": money, "plain": plain, "rate": rate}
     try:
-        if scheme == "UP":
+        if scheme == "RJ" and calculation.get("system_type") != "sprinkler":
+            rj = rj_print.build(request, calculation, category_code=category_code, rates=rates,
+                                held_subsidy=held_subsidy)
+            return env.get_template("rj_quotation.html").render(
+                s=rj, system=SYSTEM_NAMES.get(rj.system, rj.system), whole=whole, **shared)
+        if scheme in ("UP", "RJ"):        # RJ's sprinkler workbook is UP's sheet
             up = up_print.build(request, calculation, category_code=category_code, rates=rates)
             return env.get_template("up_quotation.html").render(
                 s=up, a=up.quotation_a, system=SYSTEM_NAMES.get(up.system, up.system), **shared)
@@ -158,9 +170,9 @@ def _printable(scheme: str) -> str:
 
 
 async def _dealer(db: AsyncSession, r: Any, scheme: str) -> str:
-    """UP's sheet names the dealer. `people` answers when the reader's own partner scope
+    """UP's and RJ's sheets name the dealer. `people` answers when the reader's own partner scope
     does not reach the name; a dealer it cannot name leaves the box empty (GAP-700)."""
-    if scheme != "UP" or r.partner_id is None:
+    if scheme == "GGRC" or r.partner_id is None:
         return ""
     names = await people.resolve(db, [r], partners=[("partner_id", "partner_name")])
     ref = names.partner(r.partner_id, r.partner_name, None)
@@ -189,7 +201,10 @@ async def _rates(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -> 
         return None if scheme == "GGRC" else STATE_DEFAULTS.get(key, Decimal(0))
     return Rates(material_half=p("gst_material_half"), service_half=p("gst_service_half"),
                  insurance=p("insurance_rate"), inspection=p("inspection_rate"),
-                 inspection_floor=p("inspection_floor"))
+                 inspection_floor=p("inspection_floor"),
+                 # the engine's own default, as `services/subsidy.py` has it
+                 gst=held.get("gst_inclusive_rate", (Decimal("0.05"),))[0]
+                 if scheme == "RJ" else None)
 
 
 async def _render(html: str, name: str) -> Printed:
@@ -240,7 +255,7 @@ async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, par
         "q.lead_id, q.place_of_supply_territory_id AS place_id, q.price_effective_date, "
         "q.valid_until, q.superseded_by_id, sb.version AS replaced_by, b.scheme_code, "
         "b.system_type::text AS system_type, b.category_code::text AS category_code, "
-        "b.category_name, b.calculation_request, b.calculation, b.as_of, "
+        "b.category_name, b.calculation_request, b.calculation, b.as_of, b.subsidy, "
         "q.partner_id, cp.name AS partner_name "
         "FROM quotation q LEFT JOIN quotation sb ON sb.id = q.superseded_by_id "
         "LEFT JOIN channel_partner cp ON cp.id = q.partner_id "
@@ -280,5 +295,5 @@ async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, par
         mark=quotation_mark(r.status, replaced=r.superseded_by_id is not None,
                             replaced_by=r.replaced_by, valid_until=r.valid_until,
                             today=today_ist()),
-        notes=tuple(notes), scheme=scheme)
+        notes=tuple(notes), scheme=scheme, held_subsidy=r.subsidy)
     return await _render(html, filename(part, r.quote_no, r.version, scheme))

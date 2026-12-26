@@ -36,6 +36,7 @@ class Rates:
     insurance: Decimal | None = None
     inspection: Decimal | None = None
     inspection_floor: Decimal | None = None
+    gst: Decimal | None = None      # RJ: the whole GST rate on the items
 
 
 @dataclass(frozen=True)
