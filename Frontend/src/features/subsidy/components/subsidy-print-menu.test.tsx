@@ -8,8 +8,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { getQuotation } from "@/features/quotations/api/quotations.api";
 import { QuotationActions } from "@/features/quotations/components/quotation-actions";
 import { useSession } from "@/features/session/hooks/use-session";
-import { downloadGgrcPrint } from "@/features/subsidy/api/ggrc-print.api";
 import { listApplications } from "@/features/subsidy/api/subsidy-applications.api";
+import { downloadSubsidyPrint } from "@/features/subsidy/api/subsidy-print.api";
 import type * as SaveFile from "@/lib/api/save-file";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
@@ -101,7 +101,7 @@ async function quotationWith(
   };
 }
 
-describe("[SUBS-024] Print the GGRC sheets", () => {
+describe("[SUBS-024] Print a state's sheets", () => {
   beforeEach(reset);
   afterEach(reset);
 
@@ -126,27 +126,47 @@ describe("[SUBS-024] Print the GGRC sheets", () => {
     }
   });
 
-  it("isn't offered on another scheme's application", async () => {
+  it.each(["UP", "RJ"])(
+    "prints an application under %s too, named for its scheme",
+    async (scheme) => {
+      signInAs("employee");
+      const id = await applicationId();
+      const application = mockDb.subsidyApplications?.find((row) => row.id === id);
+      if (application === undefined) throw new Error("No application");
+      application.scheme = scheme;
+      const user = show(<ApplicationDetail applicationId={id} />);
+      await user.click(await screen.findByRole("button", { name: "Print" }));
+      await user.click(await screen.findByRole("menuitem", { name: /^Everything/ }));
+      await waitFor(() => {
+        expect(saveFile).toHaveBeenCalledTimes(1);
+      });
+      expect(saveFile.mock.calls[0]?.[0].filename).toMatch(new RegExp(`^${scheme}-Quotation-`));
+      // The PIMS sheet stays Gujarat's.
+      expect(screen.queryByRole("button", { name: "PIMS sheet" })).not.toBeInTheDocument();
+    },
+  );
+
+  it("isn't offered under a scheme without printed sheets", async () => {
     signInAs("employee");
     const id = await applicationId();
     const application = mockDb.subsidyApplications?.find((row) => row.id === id);
     if (application === undefined) throw new Error("No application");
-    application.scheme = "UPMIS";
+    application.scheme = "CG";
     show(<ApplicationDetail applicationId={id} />);
     expect(await screen.findByRole("button", { name: "Record stage" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Print" })).not.toBeInTheDocument();
   });
 
-  it("is on a quotation with a GGRC subsidy, a draft included, and asks for its sheets", async () => {
+  it.each(["GGRC", "UP", "RJ"])("is on a draft quotation with a %s subsidy", async (scheme) => {
     signInAs("admin");
     const asked: string[] = [];
     server.use(
-      http.get(buildApiUrl("/quotations/:id/ggrc-quotation.pdf"), ({ request, params }) => {
+      http.get(buildApiUrl("/quotations/:id/subsidy-quotation.pdf"), ({ request, params }) => {
         asked.push(`${String(params.id)}${new URL(request.url).search}`);
         return new HttpResponse("%PDF-1.4", { headers: { "content-type": "application/pdf" } });
       }),
     );
-    const quotation = await quotationWith("GGRC");
+    const quotation = await quotationWith(scheme);
     const user = show(<QuotationActions quotation={quotation} />);
     await user.click(await screen.findByRole("button", { name: "Print" }));
     await user.click(await screen.findByRole("menuitem", { name: /^Quotation Summary/ }));
@@ -161,7 +181,7 @@ describe("[SUBS-024] Print the GGRC sheets", () => {
 
   it.each([
     ["without a subsidy", "admin", null],
-    ["of another scheme", "admin", "UPMIS"],
+    ["of a scheme without printed sheets", "admin", "CG"],
     ["opened by a dealer", "dealer", "GGRC"],
   ] as const)("isn't on a quotation %s", async (_what, role, scheme) => {
     const quotation = await quotationWith(scheme, "sent");
@@ -188,7 +208,7 @@ describe("[SUBS-024] Print the GGRC sheets", () => {
     signInAs("employee");
     const id = await applicationId();
     server.use(
-      http.get(buildApiUrl("/subsidy-applications/:id/ggrc-quotation.pdf"), () =>
+      http.get(buildApiUrl("/subsidy-applications/:id/subsidy-quotation.pdf"), () =>
         HttpResponse.json({ error: { code, message } }, { status }),
       ),
     );
@@ -204,7 +224,7 @@ describe("[SUBS-024] Print the GGRC sheets", () => {
     const id = await applicationId();
     let answer: () => void = () => undefined;
     server.use(
-      http.get(buildApiUrl("/subsidy-applications/:id/ggrc-quotation.pdf"), async () => {
+      http.get(buildApiUrl("/subsidy-applications/:id/subsidy-quotation.pdf"), async () => {
         await new Promise<void>((resolve) => {
           answer = resolve;
         });
@@ -228,11 +248,11 @@ describe("[SUBS-024] Print the GGRC sheets", () => {
     const row = mockDb.quotations[0];
     if (row === undefined) throw new Error("No quotation");
     const source = { kind: "quotation", id: row.id } as const;
-    await expect(downloadGgrcPrint(source, "all")).rejects.toMatchObject({
+    await expect(downloadSubsidyPrint(source, "all")).rejects.toMatchObject({
       status: 422,
       code: "subsidy_missing",
     });
     writeMockRole("dealer");
-    await expect(downloadGgrcPrint(source, "all")).rejects.toMatchObject({ status: 403 });
+    await expect(downloadSubsidyPrint(source, "all")).rejects.toMatchObject({ status: 403 });
   });
 });

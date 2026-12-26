@@ -2,7 +2,6 @@ import { http, HttpResponse } from "msw";
 import { z } from "zod";
 
 import type { LeadWire } from "@/features/leads/api/leads.schemas";
-import { GGRC_SCHEME } from "@/features/subsidy/api/ggrc-print.api";
 import {
   APPLICATION_DOCUMENT_MAX_BYTES,
   APPLICATION_DOCUMENT_TYPES,
@@ -14,6 +13,7 @@ import {
   type DocumentTypeWire,
   type StageEntryWire,
 } from "@/features/subsidy/api/subsidy-applications.schemas";
+import { PRINTED_SCHEMES } from "@/features/subsidy/api/subsidy-print.api";
 import { buildApiUrl } from "@/lib/api/url";
 import { can } from "@/lib/auth/permissions";
 import { readMockRole } from "@/lib/dev/mock-settings";
@@ -47,13 +47,13 @@ import { mockScheme, schemeReady } from "./subsidy-readiness";
  * writes a stage-16 amount or a stage-17 date.
  */
 
-/** SUBS-024 · The printed GGRC sheets (BE-057), named as the backend names them. */
-export function mockGgrcPrint(request: Request, scheme: string, number: string): Response {
-  if (scheme !== GGRC_SCHEME) {
+/** SUBS-024 · The state's printed sheets (BE-057), named as the backend names them. */
+export function mockSubsidyPrint(request: Request, scheme: string, number: string): Response {
+  if (!PRINTED_SCHEMES.has(scheme)) {
     return errorResponse(
       422,
       "print_not_for_scheme",
-      "This print is Gujarat's (GGRC) format only.",
+      "This state's printed sheets are not built yet.",
       { scheme },
     );
   }
@@ -63,7 +63,7 @@ export function mockGgrcPrint(request: Request, scheme: string, number: string):
       ? "Quotation-Summary"
       : part === "quotation-a"
         ? "Quotation-A"
-        : "GGRC-Quotation";
+        : `${scheme}-Quotation`;
   return mockPdf(`${name}-${number.replaceAll(/[^A-Za-z0-9]+/g, "-")}.pdf`);
 }
 
@@ -1070,12 +1070,12 @@ export const subsidyApplicationHandlers = [
     );
   }),
 
-  http.get(base("/:applicationId/ggrc-quotation.pdf"), async ({ params, request }) => {
+  http.get(base("/:applicationId/subsidy-quotation.pdf"), async ({ params, request }) => {
     const { failure } = await applyScenario();
     if (failure) return failure;
     if (!caller().view) return forbidden();
     const application = findApplication(params.applicationId);
     if (application instanceof Response) return application;
-    return mockGgrcPrint(request, application.scheme, application.application_no);
+    return mockSubsidyPrint(request, application.scheme, application.application_no);
   }),
 ];

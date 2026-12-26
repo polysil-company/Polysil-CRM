@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import type { DownloadedFile } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/errors";
 
-import { GgrcPrintMenu } from "./ggrc-print-menu";
+import { SubsidyPrintMenu } from "./subsidy-print-menu";
 
 function saved(): Promise<DownloadedFile> {
   return Promise.resolve({
@@ -20,7 +20,7 @@ function busy(): Promise<DownloadedFile> {
       dataId: "SUBS-024",
       requestId: "3f1c2a90-0000-4000-8000-000000000503",
       method: "GET",
-      path: "/quotations/1/ggrc-quotation.pdf",
+      path: "/quotations/1/subsidy-quotation.pdf",
       status: 503,
       code: "busy",
     }),
@@ -28,10 +28,10 @@ function busy(): Promise<DownloadedFile> {
 }
 
 const meta = {
-  title: "Features/Subsidy/GgrcPrintMenu",
-  component: GgrcPrintMenu,
+  title: "Features/Subsidy/SubsidyPrintMenu",
+  component: SubsidyPrintMenu,
   args: { download: saved },
-} satisfies Meta<typeof GgrcPrintMenu>;
+} satisfies Meta<typeof SubsidyPrintMenu>;
 
 export default meta;
 

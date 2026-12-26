@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
-import type { GgrcPrintPart } from "@/features/subsidy/api/ggrc-print.api";
+import type { SubsidyPrintPart } from "@/features/subsidy/api/subsidy-print.api";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import type { DownloadedFile } from "@/lib/api/client";
 import { toUserFacingError } from "@/lib/api/error-messages";
@@ -21,12 +21,12 @@ import { saveFile } from "@/lib/api/save-file";
 import { createLogger } from "@/lib/logger";
 
 const log = createLogger({
-  file: "features/subsidy/components/ggrc-print-menu.tsx",
+  file: "features/subsidy/components/subsidy-print-menu.tsx",
   dataId: "SUBS-024",
 });
 
 const PARTS: readonly {
-  readonly part: GgrcPrintPart;
+  readonly part: SubsidyPrintPart;
   readonly label: string;
   readonly holds: string;
   readonly fallbackName: string;
@@ -35,7 +35,7 @@ const PARTS: readonly {
     part: "all",
     label: "Everything",
     holds: "Both sheets in one PDF",
-    fallbackName: "GGRC-Quotation.pdf",
+    fallbackName: "Subsidy-Quotation.pdf",
   },
   {
     part: "summary",
@@ -59,17 +59,18 @@ function reasonOf(error: unknown): string {
   return toUserFacingError(error).description;
 }
 
-export interface GgrcPrintMenuProps {
+export interface SubsidyPrintMenuProps {
   /** Fetches the PDF for the sheets chosen; the backend names it. */
-  download: (part: GgrcPrintPart) => Promise<DownloadedFile>;
+  download: (part: SubsidyPrintPart) => Promise<DownloadedFile>;
 }
 
 /**
- * SUBS-024 · Print Gujarat's (GGRC) sheets as the office's Excel does: the Quotation Summary,
- * Quotation A, or both, saved as a PDF. The page shows it for a GGRC record, and to staff only.
- * Making the PDF takes a few seconds; the button waits meanwhile.
+ * SUBS-024 · Print the state's sheets as the office's Excel does: the Quotation Summary,
+ * Quotation A, or both, saved as a PDF. The page shows it for a scheme that has them
+ * (`PRINTED_SCHEMES`), and to staff only. Making the PDF takes a few seconds; the button waits
+ * meanwhile.
  */
-export function GgrcPrintMenu({ download }: GgrcPrintMenuProps): React.JSX.Element {
+export function SubsidyPrintMenu({ download }: SubsidyPrintMenuProps): React.JSX.Element {
   const run = useAsyncAction({
     action: async (choice: (typeof PARTS)[number]) => ({
       file: await download(choice.part),

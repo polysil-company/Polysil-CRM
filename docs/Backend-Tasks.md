@@ -165,8 +165,8 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
-- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · high · backend done 27 Dec, the buttons are next
-- [ ] **BE-058** · Pick the section of a field item on a Rajasthan design · medium · backend done 27 Dec, the field is next
+- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · backend done 27 Dec, the Print menu is built, to check on the test box
+- [ ] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · backend done 27 Dec, the field is built, to check on the test box
 
 ---
 
@@ -1350,7 +1350,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-057 · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan)
 
-- **Status:** ✅ Done on the backend. The buttons are next.
+- **Status:** ✅ Done on the backend. The Print menu is built (SUBS-024). To check on the test box.
 - **Asked:** 24 and 25 Dec 2026 · the client: print Quotation A (head and field entry), the Quotation Summary, and the subsidy and farmer share details, as their GGRC Excel does. 27 Dec: Uttar Pradesh too, with its own two sheets. Rajasthan too, in its own form.
 - **Backend notes:** two routes, one PDF. `docs/api/subsidy-applications.md`, `docs/api/quotations.md`.
 
@@ -1385,7 +1385,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-058 · Pick the section of a field item on a Rajasthan design
 
-- **Status:** ✅ Done on the backend. The field on the design form is next.
+- **Status:** ✅ Done on the backend. The field is on the design form (SUBS-025). To check on the test box.
 - **Asked:** 27 Dec 2026 · the client's Rajasthan sheet lists the field items in three groups, each with its own sub-total. The record had no place for the group.
 - **Backend notes:** one optional field on a line of `crops[].lines`: `section`.
 

@@ -146,6 +146,10 @@ export type SubsidyCategory = z.output<typeof subsidyCategoriesSchema>[number];
 // ── the calculation (SUBS-002) ───────────────────────────────────────────────────
 
 /** One bill-of-quantities row, as the designer typed it. Rate ≤ 4 decimals, qty ≤ 3. */
+/** SUBS-025 · The groups of Rajasthan's printed quotation: B, C and D (BE-058). */
+export const FIELD_SECTIONS = ["carrier", "distribution", "other"] as const;
+export type FieldSection = (typeof FIELD_SECTIONS)[number];
+
 export interface SubsidyLineRequest {
   readonly description: string;
   readonly uom: string;
@@ -153,6 +157,8 @@ export interface SubsidyLineRequest {
   readonly qty: string;
   /** SUBS-021 · The catalogue product, when a BOQ template filled the line. Optional. */
   readonly product_id?: string;
+  /** SUBS-025 · Rajasthan's field items only. It groups the printed sheet; no figure reads it. */
+  readonly section?: FieldSection;
 }
 
 export interface SubsidyCropRequest {

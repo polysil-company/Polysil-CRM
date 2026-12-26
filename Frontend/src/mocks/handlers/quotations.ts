@@ -62,7 +62,7 @@ import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
 import { calculate, checkCalculation } from "./subsidy";
-import { mockGgrcPrint, schemeForLead } from "./subsidy-applications";
+import { mockSubsidyPrint, schemeForLead } from "./subsidy-applications";
 
 /**
  * QUOT-001 … QUOT-003 · The backend's quotation reads (backend/docs/api/quotations.md): the
@@ -2331,7 +2331,7 @@ export const quotationHandlers = [
 
   /** SUBS-024 · Staff only; a draft prints too (BE-057). */
   http.get(
-    buildApiUrl("/quotations/:quotationId/ggrc-quotation.pdf"),
+    buildApiUrl("/quotations/:quotationId/subsidy-quotation.pdf"),
     async ({ params, request }) => {
       const { failure } = await applyScenario();
       if (failure) return failure;
@@ -2346,7 +2346,7 @@ export const quotationHandlers = [
           subsidy: "required",
         });
       }
-      return mockGgrcPrint(
+      return mockSubsidyPrint(
         request,
         scheme,
         `${quotation.quote_no ?? "draft"}-v${String(quotation.version)}`,
