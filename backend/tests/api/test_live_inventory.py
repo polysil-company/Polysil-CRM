@@ -54,13 +54,14 @@ PLACEHOLDERS = {"@district_id", "@state_id", "@today", "@yesterday", "@user_id",
 
 def _routes() -> dict[str, Any]:
     """Every schema route by full path. FastAPI 0.141 nests included routers lazily,
-    so `app.routes` holds `_IncludedRouter` branches; `effective_candidates()` gives
-    each branch's routes with the mounted path and the full dependency tree."""
+    so `app.routes` holds `_IncludedRouter` branches; `effective_route_contexts()` gives
+    each branch's routes with the mounted path and the full dependency tree. (0.168.5
+    made `effective_candidates()` hold routes without either.)"""
 
     def flat(routes: list[Any]) -> Iterator[Any]:
         for r in routes:
-            if hasattr(r, "effective_candidates"):
-                yield from flat(r.effective_candidates())
+            if hasattr(r, "effective_route_contexts"):
+                yield from flat(list(r.effective_route_contexts()))
             elif getattr(r, "dependant", None) is not None and r.include_in_schema:
                 yield r
 
