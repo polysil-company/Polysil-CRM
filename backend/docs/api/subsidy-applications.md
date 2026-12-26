@@ -475,10 +475,11 @@ itself once every stage-16 amount has its stage-17 received date. `422` on
 
 **Subsidy Quotation**
 
-The state's own printed sheets, for Gujarat (GGRC) and Uttar Pradesh (UP): the
-Quotation Summary with the subsidy and the farmer's share, and Quotation A with the
-items. `part` picks one;
-`all` when absent. Fetch it with the bearer token and save the file. The figures are
+The state's own printed sheets, for Gujarat (GGRC), Uttar Pradesh (UP) and Rajasthan
+(RJ): the Quotation Summary with the subsidy and the farmer's share, and Quotation A
+with the items. Rajasthan's drip and mini sprinkler have their own form: `quotation-a`
+is the itemised quotation, `summary` the subsidy and farmer share page. `part` picks
+one; `all` when absent. Fetch it with the bearer token and save the file. The figures are
 the stored calculation's. A cancelled application is marked. `422
 print_not_for_scheme` for a state whose sheets are not built yet.
 
@@ -826,6 +827,7 @@ Build "Record stage" from this; the stages are data, not code.
 | `rate` | number \| string | yes | Rate per unit in rupees, at most four decimals. |
 | `qty` | number \| string | yes | Quantity, at most three decimals. |
 | `product_id` | string \| null |  | The catalogue row this line is, when the designer picked it from the product list. Optional, and additive: the rate and description still come from this request, because a subsidy quotation is costed at the scheme's figures rather than at ours. What it buys is the two checks the catalogue makes possible - a head-unit item cannot appear in a crop block, and an item marked not subsidy-eligible cannot appear at all. |
+| `section` | `carrier` \| `distribution` \| `other` \| null |  | RJ drip and mini sprinkler: the part of the printed quotation this field item belongs to. `carrier`: B, water carrier system. `distribution`: C, water distribution system. `other`: D, fittings and accessories. The calculation does not read it. Send it on every field item, or the sheet prints them as one group. |
 
 **`Ref`**
 

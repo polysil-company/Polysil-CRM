@@ -265,9 +265,11 @@ async def subsidy_calculation(quotation_id: QuotationId, db: DbSession) -> Envel
             dependencies=[Depends(require("quotations", "view"))])
 async def subsidy_quotation(quotation_id: QuotationId, db: DbSession, caller: CallerDep,
                          part: ggrc_print.Part = "all") -> Response:
-    """The state's own printed sheets of a subsidised quotation, for Gujarat (GGRC) and
-    Uttar Pradesh (UP): the Quotation Summary with the subsidy and the farmer's share, and
-    Quotation A with the items. `part` picks one; `all` when absent. Fetch it with the
+    """The state's own printed sheets of a subsidised quotation, for Gujarat (GGRC),
+    Uttar Pradesh (UP) and Rajasthan (RJ): the Quotation Summary with the subsidy and the
+    farmer's share, and Quotation A with the items. Rajasthan's drip and mini sprinkler have
+    their own form: `quotation-a` is the itemised quotation, `summary` the subsidy and
+    farmer share page. `part` picks one; `all` when absent. Fetch it with the
     bearer token and save the file. Staff only: a dealer gets 403. A draft, rejected,
     expired or replaced quotation is marked. `422 subsidy_missing` when no subsidy is saved, `422
     print_not_for_scheme` for a state whose sheets are not built yet."""

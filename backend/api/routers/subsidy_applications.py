@@ -303,10 +303,11 @@ def print_response(made: ggrc_print.Printed) -> Response:
             dependencies=[Depends(require("subsidy", "view"))])
 async def subsidy_quotation(app_id: Id, db: DbSession, caller: CallerDep,
                          part: ggrc_print.Part = "all") -> Response:
-    """The state's own printed sheets, for Gujarat (GGRC) and Uttar Pradesh (UP): the
-    Quotation Summary with the subsidy and the farmer's share, and Quotation A with the
-    items. `part` picks one;
-    `all` when absent. Fetch it with the bearer token and save the file. The figures are
+    """The state's own printed sheets, for Gujarat (GGRC), Uttar Pradesh (UP) and Rajasthan
+    (RJ): the Quotation Summary with the subsidy and the farmer's share, and Quotation A
+    with the items. Rajasthan's drip and mini sprinkler have their own form: `quotation-a`
+    is the itemised quotation, `summary` the subsidy and farmer share page. `part` picks
+    one; `all` when absent. Fetch it with the bearer token and save the file. The figures are
     the stored calculation's. A cancelled application is marked. `422
     print_not_for_scheme` for a state whose sheets are not built yet."""
     return print_response(await ggrc_print.for_application(db, caller, app_id, part))

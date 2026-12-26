@@ -1924,8 +1924,8 @@ def f_subsidy_applications() -> None:
         ("d3", "GET /{id}/pims.xlsx: one row per line\n"
                "education CR 01, installation BQ 01, head, field", BLUE),
         ("d4", "POST /{id}/cancel {reason}\nthe lead can be forwarded again", GREY),
-        ("d5", "GET /{id}/subsidy-quotation.pdf: GGRC and UP, staff only\n"
-               "summary + Quotation A from the STORED figures", BLUE),
+        ("d5", "GET /{id}/subsidy-quotation.pdf: GGRC, UP, RJ, staff only\n"
+               "each state's own sheet, from the STORED figures", BLUE),
     ]
     prev = None
     for i, (eid, lbl, colour) in enumerate(side):

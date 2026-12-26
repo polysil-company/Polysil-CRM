@@ -33,8 +33,8 @@ D = Decimal
 RATES = Rates(D("0.025"), D("0.09"), D("0.00169"), D("0.004"), D("200"))
 
 
-def _parts() -> Masters:
-    """Invented sprinkler rates and quantities: UP's own are the company's."""
+def _parts(state: str = "UP") -> Masters:
+    """Invented sprinkler rates and quantities: the real ones are the company's."""
     sizes = [("pipe", "100"), ("coupler", "50"), ("pcn", "40"), ("bend", "30"), ("tee", "35"), ("end_plug", "10"),
              ("riser", "5")]
     rates = [ComponentRate(code, f"{code} {mm}mm", "No.", D(rate), mm, None)
@@ -46,7 +46,7 @@ def _parts() -> Masters:
               "pcn": (1, 1, 1), "bend": (1, 1, 1), "tee": (1, 1, 1), "end_plug": (1, 2, 2)}
     rows = {code: dict(zip(areas, map(D, n), strict=True)) for code, n in counts.items()}
     rows["transport"] = {a: a for a in areas}
-    return replace(sm.masters("UP/sprinkler"), quantities=QuantityMatrix(areas, rows),
+    return replace(sm.masters(f"{state}/sprinkler"), quantities=QuantityMatrix(areas, rows),
                    component_rates=tuple(rates))
 
 
@@ -64,7 +64,7 @@ def _stored(req: CalculateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
         group_total_area=req.group_total_area,
         installation_rate_per_ha=req.installation_rate_per_ha, nozzle=req.nozzle,
         pipe_size_mm=req.pipe_size_mm)
-    result = sm.run(f"UP/{req.system_type}", q, m=_parts() if sprinkler else None)
+    result = sm.run(f"{req.scheme}/{req.system_type}", q, m=_parts(req.scheme) if sprinkler else None)
     ids: Any = SimpleNamespace(formula_version="test", regular_matrix_id=None,
                                seven_year_matrix_id=None, quantity_matrix_id=None)
     return req.model_dump(mode="json"), _shape(req, result, ids, AS_OF).model_dump(mode="json")

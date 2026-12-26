@@ -66,6 +66,13 @@ class Line(BaseModel):
                     "scheme's figures rather than at ours. What it buys is the two checks "
                     "the catalogue makes possible - a head-unit item cannot appear in a crop "
                     "block, and an item marked not subsidy-eligible cannot appear at all.")
+    section: Literal["carrier", "distribution", "other"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+        description="RJ drip and mini sprinkler: the part of the printed quotation this field "
+                    "item belongs to. `carrier`: B, water carrier system. `distribution`: C, "
+                    "water distribution system. `other`: D, fittings and accessories. The "
+                    "calculation does not read it. Send it on every field item, or the sheet "
+                    "prints them as one group.")
 
     @field_validator("rate")
     @classmethod
