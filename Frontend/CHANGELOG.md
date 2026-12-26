@@ -7,12 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-162 changes, newest first. Each title opens its entry.
+161 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
-| 2026-12-27 | [Print the GGRC Quotation Summary and Quotation A](changelog/entries/2026-12-27--feature--SUBS-024--print-the-ggrc-quotation-summary-and-quotation-a.md) | `feature` | `SUBS-024` |
-| 2026-12-27 | [Print Uttar Pradesh's and Rajasthan's sheets, and choose an item's section on a Rajasthan design](changelog/entries/2026-12-27--feature--SUBS-025--print-up-and-rajasthan-and-choose-an-items-section.md) | `feature` | `SUBS-025` `SUBS-024` |
+| 2026-12-27 | [Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md) | `feature` | `SUBS-024` `SUBS-025` |
 | 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
 | 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
 | 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
@@ -176,54 +175,19 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## 27 December 2026
 
-### Print the GGRC Quotation Summary and Quotation A
+### Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section
 
-`feature` · `SUBS-024` · Claude · [entry](changelog/entries/2026-12-27--feature--SUBS-024--print-the-ggrc-quotation-summary-and-quotation-a.md)
-
-#### Before
-
-The office printed Gujarat's Quotation Summary (with the subsidy and the farmer's share) and Quotation A (the head and field items) from its own Excel. The app had no print of either.
-
-#### Now
-
-- **Print** on a GGRC subsidy application, beside the PIMS sheet, and on a quotation with a GGRC subsidy, beside its PDF. A draft quotation prints too.
-- Three choices: **Everything** (both sheets in one PDF), **Quotation Summary** and **Quotation A**.
-- The button says "Preparing…" while the PDF is made, then the file is saved under the backend's name.
-- When it can't be made, the backend's own reason shows, for example "The stored calculation cannot be printed. Calculate it again."
-- Not shown for another scheme, on a quotation without a subsidy, or to dealers.
-
-#### Discussion
-
-- The answer is the PDF itself, fetched with the sign-in token like the PIMS sheet, not a link.
-- The backend prints the calculation saved with the record. It marks a draft, rejected, expired or replaced quotation and a cancelled application across the page.
-- **Order of release:** the backend's #319 first, no migration. An older backend answers 404.
-- Not yet checked on the test box.
-
-#### Files changed
-
-- `src/features/subsidy/api/ggrc-print.api.ts`: the two downloads.
-- `src/features/subsidy/components/ggrc-print-menu.tsx` and its stories: the menu.
-- `application-actions.tsx`, `quotation-actions.tsx`: where it shows.
-- `src/mocks/handlers`: both routes with their refusals; `mockPdf` moved to `shared.ts`.
-- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, `Docs/Data-IDs.md`, four screenshots. BE-049 and BE-056 now say they are in production.
-
-#### Tests
-
-- `ggrc-print-menu.test.tsx`: each choice from an application, a draft quotation, who doesn't see it, the reasons on 422 and 503, and the wait.
-- In the browser on mocks, on a phone and a desktop, in light and dark: all three choices from an application and from a draft quotation.
-
-### Print Uttar Pradesh's and Rajasthan's sheets, and choose an item's section on a Rajasthan design
-
-`feature` · `SUBS-025` `SUBS-024` · Claude · [entry](changelog/entries/2026-12-27--feature--SUBS-025--print-up-and-rajasthan-and-choose-an-items-section.md)
+`feature` · `SUBS-024` `SUBS-025` · Claude · [entry](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md)
 
 #### Before
 
-- **Print** was for Gujarat (GGRC) only.
+- The office printed each state's Quotation Summary (with the subsidy and the farmer's share) and Quotation A (the head and field items) from its own Excel. The app had no print of either.
 - Rajasthan's printed quotation lists its field items in three groups, each with a sub-total. The design had no place to say which group an item belongs to.
 
 #### Now
 
-- **Print**, with Everything, Quotation Summary and Quotation A, also shows for Uttar Pradesh (UP) and Rajasthan (RJ), on a subsidy application and on a quotation with a subsidy. Still staff only.
+- **Print** on a subsidy application, and on a quotation with a subsidy, drafts too, for Gujarat (GGRC), Uttar Pradesh (UP) and Rajasthan (RJ). Not for another scheme, and not for dealers.
+- Three choices: **Everything** (both sheets in one PDF), **Quotation Summary** and **Quotation A**. The button says "Preparing…" while the PDF is made, then the file is saved under the backend's name. When it can't be made, the backend's own reason shows.
 - On a Rajasthan drip or mini sprinkler design, each field item takes a **Section**: Water carrier, Water distribution or Other.
 - An item with a quantity and no section is marked, and a line says the printed quotation will list them all as one group until every item has one. The design can still be calculated and saved.
 - A quotation filled from an application keeps each item's section. Lines from a BOQ template come without one, so the form asks.
@@ -231,26 +195,27 @@ The office printed Gujarat's Quotation Summary (with the subsidy and the farmer'
 
 #### Discussion
 
-- All three states print from one address, `subsidy-quotation.pdf`; the record's scheme picks the sheet. `ggrc-quotation.pdf` still answers, but the app no longer calls it.
-- The section changes no figure, so a missing one is asked for, not refused.
-- It is sent only under RJ, never on head unit items or a sprinkler.
-- **Order of release:** the backend's #320 and #321 first, no migration.
+- The answer is the PDF itself, fetched with the sign-in token like the PIMS sheet, not a link. All three states print from one address, `subsidy-quotation.pdf`; the record's scheme picks the sheet.
+- The backend prints the calculation saved with the record. It marks a draft, rejected, expired or replaced quotation and a cancelled application across the page.
+- The section changes no figure, so a missing one is asked for, not refused. It is sent only under RJ, never on head unit items or a sprinkler.
+- **Order of release:** the backend's #319, #320 and #321 first, no migration.
 - Not yet checked on the test box.
 
 #### Files changed
 
-- `src/features/subsidy/api/subsidy-print.api.ts`, `components/subsidy-print-menu.tsx`: renamed from `ggrc-print`, for the three states.
+- `src/features/subsidy/api/subsidy-print.api.ts`, `components/subsidy-print-menu.tsx`: the downloads and the menu.
+- `application-actions.tsx`, `quotation-actions.tsx`: where the menu shows.
 - `src/features/subsidy/lib/calculator-draft.ts`, `lib/application-design.ts`, `api/*.schemas.ts`: the section, from the form to the request and back.
 - `src/features/subsidy/components/calculator-inputs.tsx`, `subsidy-calculator.tsx`: the choice on each row.
-- `src/mocks/handlers`: the new address and the section.
-- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, `Docs/Data-IDs.md`, two screenshots.
+- `src/mocks/handlers`: the prints with their refusals, and the section.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, `Docs/Data-IDs.md`, six screenshots. BE-049 and BE-056 now say they are in production.
 
 #### Tests
 
+- `subsidy-print-menu.test.tsx`: each choice, the three states, who doesn't see it, the reasons on 422 and 503, and the wait.
 - `field-sections.test.tsx`: when the section is sent, when it is asked for, and choosing it on the form.
 - `application-design.test.ts`: a filled quotation keeps the sections.
-- `subsidy-print-menu.test.tsx`: UP and RJ print; a state without sheets has no menu.
-- `lines-editor.stories.tsx`: the rows with and without sections.
+- Stories for the menu and for the rows with and without sections.
 - In the browser on mocks, on a phone and a desktop, in light and dark.
 
 ## 25 December 2026
