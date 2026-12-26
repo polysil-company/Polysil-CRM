@@ -40,35 +40,7 @@
 <title>GGRC quotation {{ h.number }}</title>
 <style>
   /* FS-114: the client's GGRC workbooks, "Quo Summary" and "Q A". Every value is escaped. */
-  @page { size: A4 portrait; margin: 10mm 9mm 12mm 9mm;
-          @bottom-left { content: "{{ h.number | replace('\\', '') | replace('"', '') }}"; font-size: 7.5pt; color: #555; font-family: "Noto Sans", "DejaVu Sans", sans-serif; }
-          @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 7.5pt; color: #555;
-                          font-family: "Noto Sans", "DejaVu Sans", sans-serif; } }
-  body { font-family: "Noto Sans", "Noto Sans Gujarati", "Noto Sans Devanagari", "DejaVu Sans", sans-serif;
-         font-size: 8pt; color: #111; margin: 0; }
-  .part + .part { page-break-before: always; }
-  .top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1.5px solid #111; padding-bottom: 1mm; }
-  .co { font-size: 12pt; font-weight: 700; }
-  .logo { height: 9mm; }
-  h1 { text-align: center; font-size: 11.5pt; margin: 2mm 0; }
-  table { border-collapse: collapse; width: 100%; table-layout: fixed; margin-bottom: 2mm; }
-  td, th { border: 0.6px solid #777; padding: 0.6mm 1.1mm; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
-  th { background: #e9eef2; font-weight: 600; }
-  thead { display: table-header-group; }
-  tr { page-break-inside: avoid; }
-  .k { background: #f6f6f6; color: #333; }
-  .n { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
-  .strong td { font-weight: 700; background: #f3f5f7; }
-  .band td { font-weight: 700; background: #e9eef2; }
-  .note { font-size: 7.5pt; color: #444; margin: 0 0 1.5mm; }
-  .keep { page-break-inside: avoid; }
-  /* the summary of two crops, its notes and the signatures stay on one page */
-  .fit td, .fit th { padding-top: 0.3mm; padding-bottom: 0.3mm; line-height: 1.22; }
-  .reasons { font-size: 7.2pt; margin: 1mm 0 0; padding-left: 5mm; }
-  .sign { display: flex; justify-content: space-between; margin-top: 3mm; }
-  .sign .line { margin-top: 9mm; border-top: 0.6px solid #111; padding-top: 0.8mm; min-width: 55mm; }
-  .mark { position: fixed; top: 105mm; left: 0; right: 0; text-align: center; font-size: 58pt; font-weight: 700;
-          color: rgba(190, 40, 30, 0.16); transform: rotate(-32deg); }
+{% include "_state_sheet_style.html" %}
 </style>
 </head>
 <body>

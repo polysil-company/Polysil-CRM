@@ -353,7 +353,7 @@ treated as no crop at all.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
-| `regular` | string | yes | The unit cost per hectare, four decimals. For AP drip, the portal's guided cost: a total, not per hectare (FS-063). |
+| `regular` | string | yes | The scheme's unit cost for this area, four decimals. For AP drip, the portal's guided cost (FS-063). |
 | `regular_with_sump` | string | yes | Plus the sump rate times the area (rule 9). |
 | `regular_for_cap` | string | yes | What the subsidy is actually capped on: the figure above, pro-rated for a Mini Sprinkler block below 0.2 Ha. Equal to `regular_with_sump` everywhere else. This is the unit cost the scheme's own sheet prints. |
 | `seven_year` | string \| null | yes | Null when the area is outside the window. |
