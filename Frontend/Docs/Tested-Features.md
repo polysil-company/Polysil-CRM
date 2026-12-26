@@ -444,6 +444,7 @@ axe found nothing on any of them. Not yet checked on the dev API. Screens: [work
   - "Files can't be stored right now" covers a `503`.
   - 🧪 👀
 - **SUBS-008 · PIMS sheet:** a download from the application, GGRC applications only (GAP-363). 🧪 👀
+- **SUBS-024 · Print the GGRC sheets** (BE-057; [changelog](../changelog/entries/2026-12-27--feature--SUBS-024--print-the-ggrc-quotation-summary-and-quotation-a.md); screens: [an application](screenshots/subsidy/ggrc-print-application-desktop-light.jpg), [phone, dark](screenshots/subsidy/ggrc-print-application-phone-dark.jpg), [a draft quotation](screenshots/quotations/ggrc-print-quotation-desktop-light.jpg), [phone, dark](screenshots/quotations/ggrc-print-quotation-phone-dark.jpg)). **Print** offers Everything, Quotation Summary and Quotation A on a GGRC application and on a quotation with a GGRC subsidy, drafts too, and saves the PDF under the backend's name. The button waits while the PDF is made. When it can't be made, the backend's reason shows. Not shown for another scheme, without a subsidy, or to a dealer. 🧪 👀
 
 
 Subsidy reports (PR #79, stacked on #78; [changelog](../changelog/entries/2026-10-09--feature--SUBS-009--subsidy-reports.md)). Walked through in the mock as a State Manager:

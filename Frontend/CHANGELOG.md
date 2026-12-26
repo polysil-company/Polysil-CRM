@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-160 changes, newest first. Each title opens its entry.
+161 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-27 | [Print the GGRC Quotation Summary and Quotation A](changelog/entries/2026-12-27--feature--SUBS-024--print-the-ggrc-quotation-summary-and-quotation-a.md) | `feature` | `SUBS-024` |
 | 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
 | 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
 | 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
@@ -171,6 +172,44 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 27 December 2026
+
+### Print the GGRC Quotation Summary and Quotation A
+
+`feature` · `SUBS-024` · Claude · [entry](changelog/entries/2026-12-27--feature--SUBS-024--print-the-ggrc-quotation-summary-and-quotation-a.md)
+
+#### Before
+
+The office printed Gujarat's Quotation Summary (with the subsidy and the farmer's share) and Quotation A (the head and field items) from its own Excel. The app had no print of either.
+
+#### Now
+
+- **Print** on a GGRC subsidy application, beside the PIMS sheet, and on a quotation with a GGRC subsidy, beside its PDF. A draft quotation prints too.
+- Three choices: **Everything** (both sheets in one PDF), **Quotation Summary** and **Quotation A**.
+- The button says "Preparing…" while the PDF is made, then the file is saved under the backend's name.
+- When it can't be made, the backend's own reason shows, for example "The stored calculation cannot be printed. Calculate it again."
+- Not shown for another scheme, on a quotation without a subsidy, or to dealers.
+
+#### Discussion
+
+- The answer is the PDF itself, fetched with the sign-in token like the PIMS sheet, not a link.
+- The backend prints the calculation saved with the record. It marks a draft, rejected, expired or replaced quotation and a cancelled application across the page.
+- **Order of release:** the backend's #319 first, no migration. An older backend answers 404.
+- Not yet checked on the test box.
+
+#### Files changed
+
+- `src/features/subsidy/api/ggrc-print.api.ts`: the two downloads.
+- `src/features/subsidy/components/ggrc-print-menu.tsx` and its stories: the menu.
+- `application-actions.tsx`, `quotation-actions.tsx`: where it shows.
+- `src/mocks/handlers`: both routes with their refusals; `mockPdf` moved to `shared.ts`.
+- `docs/Backend-Tasks.md`, `Docs/Plan.md`, `Docs/Tested-Features.md`, `Docs/Data-IDs.md`, four screenshots. BE-049 and BE-056 now say they are in production.
+
+#### Tests
+
+- `ggrc-print-menu.test.tsx`: each choice from an application, a draft quotation, who doesn't see it, the reasons on 422 and 503, and the wait.
+- In the browser on mocks, on a phone and a desktop, in light and dark: all three choices from an application and from a draft quotation.
 
 ## 25 December 2026
 

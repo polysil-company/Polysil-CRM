@@ -62,7 +62,7 @@ import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
 import { calculate, checkCalculation } from "./subsidy";
-import { schemeForLead } from "./subsidy-applications";
+import { mockGgrcPrint, schemeForLead } from "./subsidy-applications";
 
 /**
  * QUOT-001 … QUOT-003 · The backend's quotation reads (backend/docs/api/quotations.md): the
@@ -2328,6 +2328,31 @@ export const quotationHandlers = [
     }
     return HttpResponse.json({ data: quotation });
   }),
+
+  /** SUBS-024 · Staff only; a draft prints too (BE-057). */
+  http.get(
+    buildApiUrl("/quotations/:quotationId/ggrc-quotation.pdf"),
+    async ({ params, request }) => {
+      const { failure } = await applyScenario();
+      if (failure) return failure;
+      if (mockMeFor(readMockRole()).data.user_type !== "staff") {
+        return errorResponse(403, "insufficient_permission", "The office prints this sheet.");
+      }
+      const quotation = mockDb.quotations.find((item) => item.id === params.quotationId);
+      if (quotation === undefined) return errorResponse(404, "not_found", "No such quotation.");
+      const scheme = quotation.subsidy?.scheme;
+      if (scheme === undefined) {
+        return errorResponse(422, "subsidy_missing", "This quotation has no subsidy saved.", {
+          subsidy: "required",
+        });
+      }
+      return mockGgrcPrint(
+        request,
+        scheme,
+        `${quotation.quote_no ?? "draft"}-v${String(quotation.version)}`,
+      );
+    },
+  ),
 
   http.get(buildApiUrl("/quotations/:quotationId/pdf"), async ({ params }) => {
     const { failure } = await applyScenario();

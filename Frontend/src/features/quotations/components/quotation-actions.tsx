@@ -29,7 +29,9 @@ import { PlaceOrder } from "@/features/orders/components/place-order";
 import type { Quotation } from "@/features/quotations/api/quotations.schemas";
 import { QUOTATION_STATUS_LABELS } from "@/features/quotations/lib/quotation-labels";
 import { ANSWER_LABELS, quotationActions } from "@/features/quotations/lib/quotation-lifecycle";
-import { useCan } from "@/features/session/hooks/use-session";
+import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
+import { downloadGgrcPrint, GGRC_SCHEME } from "@/features/subsidy/api/ggrc-print.api";
+import { GgrcPrintMenu } from "@/features/subsidy/components/ggrc-print-menu";
 import { todayInIndia } from "@/lib/format";
 
 import { QuotationActionDialog, type QuotationDialog } from "./quotation-action-dialog";
@@ -44,11 +46,13 @@ export interface QuotationActionsProps {
  * permissions. A draft is edited and sent — or, above the owner's discount limit, sent for
  * approval first. A sent quotation records the customer's answer and can be revised; an
  * accepted one is placed as an order (SO-003). A superseded version offers none: its notice
- * links to the version that replaced it.
+ * links to the version that replaced it. SUBS-024 · With a GGRC subsidy saved, staff print its
+ * Quotation Summary and Quotation A, whatever the status: the backend marks a draft or an old one.
  */
 export function QuotationActions({ quotation }: QuotationActionsProps): React.JSX.Element | null {
   const canEdit = useCan("quotations", "edit");
   const canDelete = useCan("quotations", "delete");
+  const isStaff = useIsStaff();
   const [dialog, setDialog] = useState<QuotationDialog | null>(null);
   const actions = quotationActions(quotation, { edit: canEdit, delete: canDelete }, todayInIndia());
   const sent = quotation.status !== "draft";
@@ -58,6 +62,11 @@ export function QuotationActions({ quotation }: QuotationActionsProps): React.JS
     <div className="flex flex-wrap items-center gap-2">
       {sent && quotation.pdfState !== null ? (
         <QuotationPdfButton quotationId={quotation.id} pdfState={quotation.pdfState} />
+      ) : null}
+      {isStaff && quotation.subsidy?.scheme === GGRC_SCHEME ? (
+        <GgrcPrintMenu
+          download={(part) => downloadGgrcPrint({ kind: "quotation", id: quotation.id }, part)}
+        />
       ) : null}
 
       {actions.draft?.edit === true ? (

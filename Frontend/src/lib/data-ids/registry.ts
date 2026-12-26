@@ -1818,6 +1818,19 @@ export const DATA_IDS = {
     notes:
       "BE-053 (#304): a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date, with `rates_only` so items sold in packs aren't refused (BE-054); typed lines are named for the user to pick. The save sends `subsidy_application_id` (BE-055, FS-112): the answer has the subsidy, or a `subsidy_not_filled` warning that opens the subsidy step with the reason.",
   },
+  "SUBS-024": {
+    domain: "SUBS",
+    title:
+      "Print the GGRC Quotation Summary and Quotation A, from a subsidy application or a quotation",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /subsidy-applications/{id}/ggrc-quotation.pdf",
+      "GET /quotations/{id}/ggrc-quotation.pdf",
+    ],
+    notes:
+      "FS-114 / BE-057 (#319). ?part=summary|quotation-a, both without it. The PDF itself, not a link: fetched with the token and saved. Staff only (403). 422 print_not_for_scheme, subsidy_missing, calculation_incomplete; 503 busy, pdf_unavailable: show the message.",
+  },
 
   "REPO-001": {
     domain: "REPO",

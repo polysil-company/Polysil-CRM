@@ -73,6 +73,16 @@ export function mockWorkbook(
   });
 }
 
+/** A stand-in for a printed sheet: a PDF header and the name the backend would give. */
+export function mockPdf(filename: string): Response {
+  return new HttpResponse("%PDF-1.4\n% Polysil mock data sheet\n", {
+    headers: {
+      "content-type": "application/pdf",
+      "content-disposition": `attachment; filename="${filename}"`,
+    },
+  });
+}
+
 /** A file part of a multipart body, as the mock reads it. */
 export interface MockUploadedFile {
   readonly name: string;

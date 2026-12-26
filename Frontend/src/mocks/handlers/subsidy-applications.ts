@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import { z } from "zod";
 
 import type { LeadWire } from "@/features/leads/api/leads.schemas";
+import { GGRC_SCHEME } from "@/features/subsidy/api/ggrc-print.api";
 import {
   APPLICATION_DOCUMENT_MAX_BYTES,
   APPLICATION_DOCUMENT_TYPES,
@@ -34,7 +35,7 @@ import { mockDb } from "@/mocks/db";
 import { askPartnerToConfirmWin, recordLeadEvent } from "./lead-events";
 import { rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
-import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
+import { decodeCursor, encodeCursor, errorResponse, mockPdf, mockWorkbook } from "./shared";
 import { calculate, checkCalculation, type CalculateBody } from "./subsidy";
 import { mockScheme, schemeReady } from "./subsidy-readiness";
 
@@ -45,6 +46,26 @@ import { mockScheme, schemeReady } from "./subsidy-readiness";
  * SUBS-015 · Reopen a closed one (`subsidy.approve`); it closes again only on an entry that
  * writes a stage-16 amount or a stage-17 date.
  */
+
+/** SUBS-024 · The printed GGRC sheets (BE-057), named as the backend names them. */
+export function mockGgrcPrint(request: Request, scheme: string, number: string): Response {
+  if (scheme !== GGRC_SCHEME) {
+    return errorResponse(
+      422,
+      "print_not_for_scheme",
+      "This print is Gujarat's (GGRC) format only.",
+      { scheme },
+    );
+  }
+  const part = new URL(request.url).searchParams.get("part");
+  const name =
+    part === "summary"
+      ? "Quotation-Summary"
+      : part === "quotation-a"
+        ? "Quotation-A"
+        : "GGRC-Quotation";
+  return mockPdf(`${name}-${number.replaceAll(/[^A-Za-z0-9]+/g, "-")}.pdf`);
+}
 
 const SYSTEMS = ["drip", "mini_sprinkler", "sprinkler"] as const;
 const FORWARDABLE: readonly LeadWire["stage"][] = ["qualified", "quoted", "negotiation", "won"];
@@ -1047,5 +1068,14 @@ export const subsidyApplicationHandlers = [
       ],
       [],
     );
+  }),
+
+  http.get(base("/:applicationId/ggrc-quotation.pdf"), async ({ params, request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!caller().view) return forbidden();
+    const application = findApplication(params.applicationId);
+    if (application instanceof Response) return application;
+    return mockGgrcPrint(request, application.scheme, application.application_no);
   }),
 ];

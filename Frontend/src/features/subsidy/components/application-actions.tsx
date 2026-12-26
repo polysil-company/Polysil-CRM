@@ -37,7 +37,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/features/session/hooks/use-session";
+import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
+import { downloadGgrcPrint, GGRC_SCHEME } from "@/features/subsidy/api/ggrc-print.api";
 import { downloadPims } from "@/features/subsidy/api/subsidy-applications.api";
 import {
   useCancelApplication,
@@ -71,13 +72,12 @@ import { todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
 
+import { GgrcPrintMenu } from "./ggrc-print-menu";
+
 const log = createLogger({
   file: "features/subsidy/components/application-actions.tsx",
   dataId: "SUBS-006",
 });
-
-/** The scheme whose portal takes the PIMS sheet. */
-const PIMS_SCHEME = "GGRC";
 
 type Refusal = { readonly title: string; readonly message: string } | null;
 
@@ -113,7 +113,8 @@ function RefusalNote({ refusal }: { refusal: Refusal }): React.JSX.Element | nul
  * SUBS-006, SUBS-008, SUBS-015 · What can be done to an application: record a stage and cancel
  * (for whoever may change applications, while it is open), reopen a closed one (for those who
  * approve subsidy files), and download the PIMS sheet (anyone who can see it). SUBS-023 · Whoever
- * may make quotations starts one with the application's items, unless it is cancelled.
+ * may make quotations starts one with the application's items, unless it is cancelled. SUBS-024 ·
+ * Staff print a GGRC application's Quotation Summary and Quotation A.
  */
 export function ApplicationActions({
   application,
@@ -127,9 +128,10 @@ export function ApplicationActions({
 }): React.JSX.Element {
   const [dialog, setDialog] = useState<"stage" | "cancel" | "reopen" | null>(null);
   const canQuote = useCan("quotations", "create");
+  const isStaff = useIsStaff();
   const open = application.status === "open";
-  // The PIMS sheet is GGRC's portal format; other schemes have none yet (backend GAP-363).
-  const hasPims = application.scheme === PIMS_SCHEME;
+  // The PIMS sheet and the printed sheets are GGRC's; other schemes have none (backend GAP-363).
+  const isGgrc = application.scheme === GGRC_SCHEME;
   const pims = useAsyncAction({
     action: () => downloadPims(application.id),
     logger: log,
@@ -152,7 +154,7 @@ export function ApplicationActions({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {hasPims ? (
+      {isGgrc ? (
         <Button
           variant="outline"
           state={pims.state}
@@ -166,6 +168,11 @@ export function ApplicationActions({
           <Icon icon={Download04Icon} />
           PIMS sheet
         </Button>
+      ) : null}
+      {isGgrc && isStaff ? (
+        <GgrcPrintMenu
+          download={(part) => downloadGgrcPrint({ kind: "application", id: application.id }, part)}
+        />
       ) : null}
       {canQuote && application.status !== "cancelled" ? (
         <Link
