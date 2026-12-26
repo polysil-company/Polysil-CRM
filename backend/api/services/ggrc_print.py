@@ -1,8 +1,9 @@
-"""The GGRC Quotation Summary and Quotation A as a PDF (FS-114).
+"""A state's Quotation Summary and Quotation A as a PDF: Gujarat (FS-114), UP (FS-115).
 
 Made when asked, from the calculation stored with a subsidy application or with a
-quotation, and not stored. The rows come from `api/domain/subsidy/ggrc_print.py`; here
-the record is read, under the caller's own access, and rendered in a thread.
+quotation, and not stored. The rows come from `ggrc_print.py` and `up_print.py` in
+`api/domain/subsidy/`, by the record's scheme; here the record is read, under the caller's
+own access, and rendered in a thread.
 
 - The renderer and a free slot are checked before any read; `render_limited` keeps two
   renders at once in a process, because the request holds its pooled connection (E-22).
@@ -27,6 +28,7 @@ from api.config import get_settings
 from api.doc_templates import _money as money
 from api.doc_templates import _plain as plain
 from api.domain.quotations import is_expired
+from api.domain.subsidy import up_print
 from api.domain.subsidy.ggrc_print import SYSTEM_NAMES, PrintError, Rates, build
 from api.errors import ForbiddenError, NotFoundError, ServiceUnavailableError, ValidationFailed
 from api.pdf import (
@@ -38,13 +40,14 @@ from api.pdf import (
     renderer_available,
     slot_free,
 )
+from api.services import people
 from api.services.clock import today_ist
 from api.services.complaint_pdf import clean_name
-from api.services.subsidy import _parameters
+from api.services.subsidy import STATE_DEFAULTS, _parameters
 
 Part = Literal["all", "summary", "quotation-a"]
-SCHEME = "GGRC"
-_NAMES = {"all": "GGRC-Quotation", "summary": "Quotation-Summary", "quotation-a": "Quotation-A"}
+SCHEMES = ("GGRC", "UP")      # by exact code: another state's scheme is refused
+_NAMES = {"summary": "Quotation-Summary", "quotation-a": "Quotation-A"}
 _UNSAFE = re.compile(r"[^A-Za-z0-9]+")
 
 
@@ -58,6 +61,8 @@ class Header:
     district: str = ""
     survey_no: str = ""
     category: str = ""
+    state: str = ""
+    dealer: str = ""
 
 
 @dataclass(frozen=True)
@@ -81,9 +86,10 @@ def quotation_mark(status: str, *, replaced: bool, replaced_by: int | None,
     return ""
 
 
-def filename(part: Part, number: str | None, version: int | None = None) -> str:
+def filename(part: Part, number: str | None, version: int | None = None,
+             scheme: str = "GGRC") -> str:
     safe = _UNSAFE.sub("-", number or "").strip("-") or "draft"
-    return f"{_NAMES[part]}-{safe}" + (f"-v{version}" if version else "")
+    return f"{_NAMES.get(part, f'{scheme}-Quotation')}-{safe}" + (f"-v{version}" if version else "")
 
 
 def rate(value: Decimal) -> str:
@@ -101,8 +107,14 @@ def day(value: dt.date) -> str:
 
 def page(*, request: dict[str, Any], calculation: dict[str, Any], category_code: str,
          header: Header, rates: Rates, as_of: dt.date, part: Part, mark: str = "",
-         notes: tuple[str, ...] = ()) -> str:
+         notes: tuple[str, ...] = (), scheme: str = "GGRC") -> str:
+    shared = {"h": header, "date": day(as_of), "part": part, "mark": mark, "notes": notes,
+              "logo": logo(), "money": money, "plain": plain, "rate": rate}
     try:
+        if scheme == "UP":
+            up = up_print.build(request, calculation, category_code=category_code, rates=rates)
+            return env.get_template("up_quotation.html").render(
+                s=up, a=up.quotation_a, system=SYSTEM_NAMES.get(up.system, up.system), **shared)
         sheet = build(request, calculation, category_code=category_code, rates=rates)
     except PrintError as exc:
         raise ValidationFailed("The stored calculation cannot be printed. Calculate it again.",
@@ -110,11 +122,10 @@ def page(*, request: dict[str, Any], calculation: dict[str, Any], category_code:
                                fields={"calculation": str(exc)}) from exc
     group = request.get("group_total_area")
     return env.get_template("ggrc_quotation.html").render(
-        h=header, s=sheet, a=sheet.quotation_a, n=len(sheet.crops),
+        s=sheet, a=sheet.quotation_a, n=len(sheet.crops),
         system=SYSTEM_NAMES.get(sheet.system, sheet.system),
         water_area=Decimal(str(group)) if group else sheet.total_area,
-        date=day(as_of), part=part, mark=mark, notes=notes, logo=logo(), money=money, plain=plain,
-        rate=rate)
+        **shared)
 
 
 # ── the reads ────────────────────────────────────────────────────────────────
@@ -138,10 +149,22 @@ def _staff(caller: Caller) -> None:
         raise ForbiddenError("The office prints this sheet.")
 
 
-def _ggrc(scheme: str) -> None:
-    if scheme.upper() != SCHEME:
-        raise ValidationFailed("This print is Gujarat's (GGRC) format only.",
-                               code="print_not_for_scheme", fields={"scheme": scheme.upper()})
+def _printable(scheme: str) -> str:
+    code = scheme.upper()
+    if code not in SCHEMES:
+        raise ValidationFailed("This state's printed sheets are not built yet.",
+                               code="print_not_for_scheme", fields={"scheme": code})
+    return code
+
+
+async def _dealer(db: AsyncSession, r: Any, scheme: str) -> str:
+    """UP's sheet names the dealer. `people` answers when the reader's own partner scope
+    does not reach the name; a dealer it cannot name leaves the box empty (GAP-700)."""
+    if scheme != "UP" or r.partner_id is None:
+        return ""
+    names = await people.resolve(db, [r], partners=[("partner_id", "partner_name")])
+    ref = names.partner(r.partner_id, r.partner_name, None)
+    return _clean(ref.name) if ref else ""
 
 
 async def _places(db: AsyncSession, territory_id: Any) -> dict[str, str]:
@@ -153,14 +176,17 @@ async def _places(db: AsyncSession, territory_id: Any) -> dict[str, str]:
     return {r.level: r.name for r in rows}
 
 
-async def _rates(db: AsyncSession, system: str, as_of: dt.date) -> Rates:
-    """One read of the scheme's parameters. A missing one prints no percentage."""
+async def _rates(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -> Rates:
+    """One read of the scheme's parameters. A missing one prints no percentage on GGRC's
+    sheet; for another state it is the default its calculation used."""
     sid: Any = (await db.execute(text("SELECT id FROM subsidy_scheme WHERE code = :c"),
-                            {"c": SCHEME})).scalar_one()
+                            {"c": scheme})).scalar_one()
     held = await _parameters(db, str(sid), system, as_of)
 
     def p(key: str) -> Decimal | None:
-        return held[key][0] if key in held else None
+        if key in held:
+            return held[key][0]
+        return None if scheme == "GGRC" else STATE_DEFAULTS.get(key, Decimal(0))
     return Rates(material_half=p("gst_material_half"), service_half=p("gst_service_half"),
                  insurance=p("insurance_rate"), inspection=p("inspection_rate"),
                  inspection_floor=p("inspection_floor"))
@@ -184,12 +210,13 @@ async def for_application(db: AsyncSession, caller: Caller, app_id: str, part: P
         "SELECT a.application_no, a.reg_no, a.farmer_name, a.village, a.survey_no, a.territory_id, "
         "a.status::text AS status, a.system_type::text AS system_type, "
         "a.category_code::text AS category_code, a.category_name, a.calculation_request, "
-        "a.calculation, a.as_of, s.code::text AS scheme "
+        "a.calculation, a.as_of, a.partner_id, cp.name AS partner_name, s.code::text AS scheme "
         "FROM subsidy_application a JOIN subsidy_scheme s ON s.id = a.scheme_id "
+        "LEFT JOIN channel_partner cp ON cp.id = a.partner_id "
         "WHERE a.id = CAST(:a AS uuid)"), {"a": app_id})).one_or_none()
     if r is None:
         raise NotFoundError("No such application.")
-    _ggrc(r.scheme)
+    scheme = _printable(r.scheme)
     place = await _places(db, r.territory_id)
     html = page(
         request=_json(r.calculation_request), calculation=_json(r.calculation),
@@ -197,10 +224,11 @@ async def for_application(db: AsyncSession, caller: Caller, app_id: str, part: P
         header=Header(reg_no=_clean(r.reg_no), number=r.application_no, name=_clean(r.farmer_name),
                       village=_clean(r.village) or place.get("village", ""),
                       taluka=place.get("taluka", ""), district=place.get("district", ""),
-                      survey_no=_clean(r.survey_no), category=r.category_name),
-        rates=await _rates(db, r.system_type, r.as_of), as_of=r.as_of, part=part,
-        mark="CANCELLED" if r.status == "cancelled" else "")
-    return await _render(html, filename(part, r.application_no))
+                      survey_no=_clean(r.survey_no), category=r.category_name,
+                      state=place.get("state", ""), dealer=await _dealer(db, r, scheme)),
+        rates=await _rates(db, scheme, r.system_type, r.as_of), as_of=r.as_of, part=part,
+        mark="CANCELLED" if r.status == "cancelled" else "", scheme=scheme)
+    return await _render(html, filename(part, r.application_no, scheme=scheme))
 
 
 async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, part: Part) -> Printed:
@@ -212,8 +240,10 @@ async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, par
         "q.lead_id, q.place_of_supply_territory_id AS place_id, q.price_effective_date, "
         "q.valid_until, q.superseded_by_id, sb.version AS replaced_by, b.scheme_code, "
         "b.system_type::text AS system_type, b.category_code::text AS category_code, "
-        "b.category_name, b.calculation_request, b.calculation, b.as_of "
+        "b.category_name, b.calculation_request, b.calculation, b.as_of, "
+        "q.partner_id, cp.name AS partner_name "
         "FROM quotation q LEFT JOIN quotation sb ON sb.id = q.superseded_by_id "
+        "LEFT JOIN channel_partner cp ON cp.id = q.partner_id "
         "LEFT JOIN quotation_subsidy b ON b.quotation_id = q.id "
         "WHERE q.id = CAST(:q AS uuid) AND q.deleted_at IS NULL"),
         {"q": quotation_id})).one_or_none()
@@ -222,7 +252,7 @@ async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, par
     if r.scheme_code is None:
         raise ValidationFailed("This quotation has no subsidy saved.", code="subsidy_missing",
                                fields={"subsidy": "required"})
-    _ggrc(r.scheme_code)
+    scheme = _printable(r.scheme_code)
     app = None
     if r.lead_id is not None:
         # under the caller's own access: without the subsidy module the boxes stay blank
@@ -244,10 +274,11 @@ async def for_quotation(db: AsyncSession, caller: Caller, quotation_id: str, par
                       name=_clean(r.party_name),
                       village=(_clean(app.village) if app else "") or place.get("village", ""),
                       taluka=place.get("taluka", ""), district=place.get("district", ""),
-                      survey_no=_clean(app.survey_no) if app else "", category=r.category_name),
-        rates=await _rates(db, r.system_type, r.as_of), as_of=r.as_of, part=part,
+                      survey_no=_clean(app.survey_no) if app else "", category=r.category_name,
+                      state=place.get("state", ""), dealer=await _dealer(db, r, scheme)),
+        rates=await _rates(db, scheme, r.system_type, r.as_of), as_of=r.as_of, part=part,
         mark=quotation_mark(r.status, replaced=r.superseded_by_id is not None,
                             replaced_by=r.replaced_by, valid_until=r.valid_until,
                             today=today_ist()),
-        notes=tuple(notes))
-    return await _render(html, filename(part, r.quote_no, r.version))
+        notes=tuple(notes), scheme=scheme)
+    return await _render(html, filename(part, r.quote_no, r.version, scheme))

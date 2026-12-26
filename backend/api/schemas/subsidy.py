@@ -209,8 +209,8 @@ class Blocks(BaseModel):
 
 
 class JantriOut(BaseModel):
-    regular: str = Field(description="The unit cost per hectare, four decimals. For AP drip, "
-                                     "the portal's guided cost: a total, not per hectare (FS-063).")
+    regular: str = Field(description="The scheme's unit cost for this area, four decimals. "
+                                     "For AP drip, the portal's guided cost (FS-063).")
     regular_with_sump: str = Field(description="Plus the sump rate times the area (rule 9).")
     regular_for_cap: str = Field(
         description="What the subsidy is actually capped on: the figure above, pro-rated for a "

@@ -1924,7 +1924,7 @@ def f_subsidy_applications() -> None:
         ("d3", "GET /{id}/pims.xlsx: one row per line\n"
                "education CR 01, installation BQ 01, head, field", BLUE),
         ("d4", "POST /{id}/cancel {reason}\nthe lead can be forwarded again", GREY),
-        ("d5", "GET /{id}/ggrc-quotation.pdf (FS-114), staff only\n"
+        ("d5", "GET /{id}/subsidy-quotation.pdf: GGRC and UP, staff only\n"
                "summary + Quotation A from the STORED figures", BLUE),
     ]
     prev = None
