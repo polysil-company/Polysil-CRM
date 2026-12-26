@@ -13,6 +13,7 @@ import {
   type DocumentTypeWire,
   type StageEntryWire,
 } from "@/features/subsidy/api/subsidy-applications.schemas";
+import { PRINTED_SCHEMES } from "@/features/subsidy/api/subsidy-print.api";
 import { buildApiUrl } from "@/lib/api/url";
 import { can } from "@/lib/auth/permissions";
 import { readMockRole } from "@/lib/dev/mock-settings";
@@ -34,7 +35,7 @@ import { mockDb } from "@/mocks/db";
 import { askPartnerToConfirmWin, recordLeadEvent } from "./lead-events";
 import { rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
-import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
+import { decodeCursor, encodeCursor, errorResponse, mockPdf, mockWorkbook } from "./shared";
 import { calculate, checkCalculation, type CalculateBody } from "./subsidy";
 import { mockScheme, schemeReady } from "./subsidy-readiness";
 
@@ -45,6 +46,26 @@ import { mockScheme, schemeReady } from "./subsidy-readiness";
  * SUBS-015 · Reopen a closed one (`subsidy.approve`); it closes again only on an entry that
  * writes a stage-16 amount or a stage-17 date.
  */
+
+/** SUBS-024 · The state's printed sheets (BE-057), named as the backend names them. */
+export function mockSubsidyPrint(request: Request, scheme: string, number: string): Response {
+  if (!PRINTED_SCHEMES.has(scheme)) {
+    return errorResponse(
+      422,
+      "print_not_for_scheme",
+      "This state's printed sheets are not built yet.",
+      { scheme },
+    );
+  }
+  const part = new URL(request.url).searchParams.get("part");
+  const name =
+    part === "summary"
+      ? "Quotation-Summary"
+      : part === "quotation-a"
+        ? "Quotation-A"
+        : `${scheme}-Quotation`;
+  return mockPdf(`${name}-${number.replaceAll(/[^A-Za-z0-9]+/g, "-")}.pdf`);
+}
 
 const SYSTEMS = ["drip", "mini_sprinkler", "sprinkler"] as const;
 const FORWARDABLE: readonly LeadWire["stage"][] = ["qualified", "quoted", "negotiation", "won"];
@@ -1047,5 +1068,14 @@ export const subsidyApplicationHandlers = [
       ],
       [],
     );
+  }),
+
+  http.get(base("/:applicationId/subsidy-quotation.pdf"), async ({ params, request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!caller().view) return forbidden();
+    const application = findApplication(params.applicationId);
+    if (application instanceof Response) return application;
+    return mockSubsidyPrint(request, application.scheme, application.application_no);
   }),
 ];

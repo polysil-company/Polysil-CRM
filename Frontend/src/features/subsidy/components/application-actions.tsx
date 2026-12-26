@@ -37,7 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { useCan } from "@/features/session/hooks/use-session";
+import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
 import { downloadPims } from "@/features/subsidy/api/subsidy-applications.api";
 import {
   useCancelApplication,
@@ -54,6 +54,7 @@ import {
   type Application,
   type StageField,
 } from "@/features/subsidy/api/subsidy-applications.schemas";
+import { downloadSubsidyPrint, PRINTED_SCHEMES } from "@/features/subsidy/api/subsidy-print.api";
 import { formatBusinessDay } from "@/features/subsidy/lib/application-labels";
 import {
   changedValues,
@@ -70,6 +71,8 @@ import { saveFile } from "@/lib/api/save-file";
 import { todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
+
+import { SubsidyPrintMenu } from "./subsidy-print-menu";
 
 const log = createLogger({
   file: "features/subsidy/components/application-actions.tsx",
@@ -113,7 +116,8 @@ function RefusalNote({ refusal }: { refusal: Refusal }): React.JSX.Element | nul
  * SUBS-006, SUBS-008, SUBS-015 · What can be done to an application: record a stage and cancel
  * (for whoever may change applications, while it is open), reopen a closed one (for those who
  * approve subsidy files), and download the PIMS sheet (anyone who can see it). SUBS-023 · Whoever
- * may make quotations starts one with the application's items, unless it is cancelled.
+ * may make quotations starts one with the application's items, unless it is cancelled. SUBS-024 ·
+ * Staff print its Quotation Summary and Quotation A, where the state has them.
  */
 export function ApplicationActions({
   application,
@@ -127,6 +131,7 @@ export function ApplicationActions({
 }): React.JSX.Element {
   const [dialog, setDialog] = useState<"stage" | "cancel" | "reopen" | null>(null);
   const canQuote = useCan("quotations", "create");
+  const isStaff = useIsStaff();
   const open = application.status === "open";
   // The PIMS sheet is GGRC's portal format; other schemes have none yet (backend GAP-363).
   const hasPims = application.scheme === PIMS_SCHEME;
@@ -166,6 +171,13 @@ export function ApplicationActions({
           <Icon icon={Download04Icon} />
           PIMS sheet
         </Button>
+      ) : null}
+      {isStaff && PRINTED_SCHEMES.has(application.scheme) ? (
+        <SubsidyPrintMenu
+          download={(part) =>
+            downloadSubsidyPrint({ kind: "application", id: application.id }, part)
+          }
+        />
       ) : null}
       {canQuote && application.status !== "cancelled" ? (
         <Link

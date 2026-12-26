@@ -1818,6 +1818,32 @@ export const DATA_IDS = {
     notes:
       "BE-053 (#304): a 404 opens the builder empty and says so. Under GGRC the rates are read again from the price list on the quotation's price date, with `rates_only` so items sold in packs aren't refused (BE-054); typed lines are named for the user to pick. The save sends `subsidy_application_id` (BE-055, FS-112): the answer has the subsidy, or a `subsidy_not_filled` warning that opens the subsidy step with the reason.",
   },
+  "SUBS-024": {
+    domain: "SUBS",
+    title:
+      "Print a state's Quotation Summary and Quotation A (GGRC, UP, RJ), from a subsidy application or a quotation",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /subsidy-applications/{id}/subsidy-quotation.pdf",
+      "GET /quotations/{id}/subsidy-quotation.pdf",
+    ],
+    notes:
+      "FS-114…116 / BE-057 (#319, #320, #321). One address; the record's scheme picks the sheet. ?part=summary|quotation-a, both without it. The PDF itself, not a link: fetched with the token and saved. Staff only (403). 422 print_not_for_scheme, subsidy_missing, calculation_incomplete; 503 busy, pdf_unavailable: show the message.",
+  },
+  "SUBS-025": {
+    domain: "SUBS",
+    title: "The section of each field item on a Rajasthan drip or mini sprinkler design",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "POST /subsidy/calculate",
+      "POST /subsidy-applications",
+      "PUT /quotations/{id}/subsidy",
+    ],
+    notes:
+      "FS-116 / BE-058 (#321). `section` carrier|distribution|other on crops[].lines; changes no figure. One item with a quantity and no section prints them all as one group. Kept when a design fills a quotation; a BOQ template's lines come without one.",
+  },
 
   "REPO-001": {
     domain: "REPO",

@@ -26,10 +26,12 @@ import { quotePreviewQueryOptions } from "@/features/quotations/api/quotations.q
 import { TextField } from "@/features/quotations/components/builder-parts";
 import type { BoqTemplateProduct } from "@/features/subsidy/api/boq-templates.schemas";
 import {
+  FIELD_SECTIONS,
   GRAVEL_FILTER_SIZES,
   HYDROCYCLONE_SIZES,
   NOZZLES,
   PIPE_SIZES,
+  type FieldSection,
   type Nozzle,
   type SchemeInput,
   type SubsidyCrop,
@@ -39,6 +41,7 @@ import {
   emptyLine,
   isBlankLine,
   linePaths,
+  needsSection,
   type CalculatorDraft,
   type DraftCrop,
   type DraftLine,
@@ -72,6 +75,14 @@ const LINE_FIELD_LABELS: Readonly<Record<LineField, string>> = {
   qty: "Quantity",
 };
 
+/** SUBS-025 · The printed sheet's groups, in its order. */
+const SECTION_LABELS: Readonly<Record<FieldSection, string>> = {
+  carrier: "Water carrier",
+  distribution: "Water distribution",
+  other: "Other",
+};
+const SECTION_ITEMS = FIELD_SECTIONS.map((value) => ({ value, label: SECTION_LABELS[value] }));
+
 /** The first problem among a group of field paths, for a message under the group. */
 function firstProblem(problems: DraftProblems, paths: readonly string[]): string | undefined {
   for (const path of paths) {
@@ -98,13 +109,16 @@ export interface LinesEditorProps {
    * picked, and its rate and unit come from this price source, read only.
    */
   priceSource?: PriceSource | undefined;
+  /** SUBS-025 · Each item takes a section: Rajasthan's field items. */
+  sectioned?: boolean | undefined;
 }
 
 /**
  * SUBS-002 · Bill-of-quantities rows as the designer types them: item, unit, rate, quantity.
  * A row left blank is not sent. The rate is the scheme's, not our price list's (GAP-080) —
  * except where FS-110 locks it: on a GGRC calculation that will be saved, the designer picks
- * each item from the price list and types only the quantity.
+ * each item from the price list and types only the quantity. SUBS-025 · On Rajasthan's field
+ * items it also asks which section of the printed quotation each belongs to.
  */
 export function LinesEditor({
   idPrefix,
@@ -114,6 +128,7 @@ export function LinesEditor({
   problems,
   onChange,
   priceSource,
+  sectioned = false,
 }: LinesEditorProps): React.JSX.Element {
   const queryClient = useQueryClient();
   const [pricing, setPricing] = useState<string | null>(null);
@@ -134,6 +149,7 @@ export function LinesEditor({
         uom: product.uom,
         qty: line.qty,
         productId: product.id,
+        ...(line.section === undefined ? {} : { section: line.section }),
       };
       try {
         const preview = await queryClient.fetchQuery(
@@ -184,7 +200,10 @@ export function LinesEditor({
     <div className="flex flex-col gap-2">
       <div
         aria-hidden
-        className="hidden grid-cols-12 gap-2 px-1 text-xs text-muted-foreground md:grid"
+        className={cn(
+          "hidden grid-cols-12 gap-2 px-1 text-xs text-muted-foreground md:grid",
+          sectioned && "px-2",
+        )}
       >
         <span className="col-span-5">Item</span>
         <span className="col-span-2">Unit</span>
@@ -201,6 +220,7 @@ export function LinesEditor({
               : firstProblem(problems, [
                   `${path}.product_id`,
                   ...LINE_FIELDS.map((field) => `${path}.${field}`),
+                  `${path}.section`,
                 ]);
           const messageId = `${idPrefix}-${line.key}-message`;
           return (
@@ -208,7 +228,8 @@ export function LinesEditor({
               key={line.key}
               aria-label={`${rowName} ${String(number)}`}
               className={cn(
-                "grid grid-cols-12 gap-2 rounded-lg border border-border p-2 md:border-0 md:p-0",
+                "grid grid-cols-12 gap-2 rounded-lg border border-border p-2",
+                !sectioned && "md:border-0 md:p-0",
                 message !== undefined && "border-danger",
               )}
             >
@@ -287,7 +308,20 @@ export function LinesEditor({
                   </div>
                 );
               })}
-              <div className="col-span-2 row-start-1 flex items-end justify-end md:col-span-1 md:col-start-12 md:items-center">
+              {sectioned ? (
+                <SectionSelect
+                  id={`${idPrefix}-${line.key}-section`}
+                  itemName={`${rowName.toLowerCase()} ${String(number)}`}
+                  value={line.section ?? null}
+                  wanted={needsSection(line)}
+                  invalid={path !== undefined && problems[`${path}.section`] !== undefined}
+                  describedBy={message === undefined ? undefined : messageId}
+                  onChange={(section) => {
+                    change({ ...line, section });
+                  }}
+                />
+              ) : null}
+              <div className="col-span-2 col-start-11 row-start-1 flex items-end justify-end md:col-span-1 md:col-start-12 md:items-center">
                 <Button
                   type="button"
                   variant="ghost"
@@ -318,6 +352,11 @@ export function LinesEditor({
           );
         })}
       </ul>
+      {sectioned && lines.some(needsSection) ? (
+        <p role="note" className="text-xs text-warning">
+          Choose a section for every item. Until then the printed quotation lists them as one group.
+        </p>
+      ) : null}
       <Button
         type="button"
         variant="outline"
@@ -330,6 +369,58 @@ export function LinesEditor({
         <Icon icon={Add01Icon} />
         Add {rowName.toLowerCase()}
       </Button>
+    </div>
+  );
+}
+
+/** SUBS-025 · Which part of Rajasthan's printed quotation a field item belongs to. */
+function SectionSelect({
+  id,
+  itemName,
+  value,
+  wanted,
+  invalid,
+  describedBy,
+  onChange,
+}: {
+  id: string;
+  /** "field unit item 2" — names the choice for assistive technology. */
+  itemName: string;
+  value: FieldSection | null;
+  /** The item has a quantity and no section yet. */
+  wanted: boolean;
+  invalid: boolean;
+  describedBy: string | undefined;
+  onChange: (next: FieldSection) => void;
+}): React.JSX.Element {
+  return (
+    <div className="col-span-12 flex min-w-0 flex-col gap-1 md:col-span-5">
+      <label htmlFor={id} className="text-xs text-muted-foreground md:sr-only">
+        Section <span className="sr-only">of {itemName}</span>
+      </label>
+      <Select
+        items={SECTION_ITEMS}
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) onChange(next);
+        }}
+      >
+        <SelectTrigger
+          id={id}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          className={cn("w-full", wanted && "border-warning bg-warning-soft")}
+        >
+          <SelectValue placeholder="Choose the section" />
+        </SelectTrigger>
+        <SelectContent>
+          {SECTION_ITEMS.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -347,6 +438,8 @@ export interface CropBlockCardProps {
   onRemove?: (() => void) | undefined;
   /** FS-110 · Lines come from this price source (GGRC, to be saved). */
   priceSource?: PriceSource | undefined;
+  /** SUBS-025 · The field items take a section (Rajasthan's drip and mini sprinkler). */
+  sectioned?: boolean | undefined;
 }
 
 function standardOf(catalogue: readonly SubsidyCrop[], name: string | null): string | null {
@@ -367,6 +460,7 @@ export function CropBlockCard({
   onChange,
   onRemove,
   priceSource,
+  sectioned,
 }: CropBlockCardProps): React.JSX.Element {
   const at = `crops[${String(index)}]`;
   const id = `crop-${String(index)}`;
@@ -535,6 +629,7 @@ export function CropBlockCard({
               problems={problems}
               onChange={setter("lines")}
               priceSource={priceSource}
+              sectioned={sectioned}
             />
           </div>
         )}

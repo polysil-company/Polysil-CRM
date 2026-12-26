@@ -33,7 +33,7 @@ import { mockDb } from "@/mocks/db";
 import { addMockPartner, gstinLookup } from "./partners";
 import { applyScenario } from "./scenario";
 import { mockDepositFor, mockSettings } from "./settings";
-import { errorResponse, readMultipart } from "./shared";
+import { errorResponse, mockPdf, readMultipart } from "./shared";
 
 /**
  * CHNL-007 · Dealer applications for the mock backend, following `dealer_applications.py`:
@@ -342,16 +342,6 @@ const EMPTY_DATA_SHEET = {
   technicians: null,
   appointment_place: null,
 } as const;
-
-/** FS-071 · A stand-in for a printed sheet: a PDF header and the name the backend would give. */
-function mockPdf(filename: string): Response {
-  return new HttpResponse("%PDF-1.4\n% Polysil mock data sheet\n", {
-    headers: {
-      "content-type": "application/pdf",
-      "content-disposition": `attachment; filename="${filename}"`,
-    },
-  });
-}
 
 /** Replays: the same Idempotency-Key and body answer the first response again. */
 const replays = new Map<string, { body: string; response: () => Response }>();
