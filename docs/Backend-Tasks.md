@@ -165,7 +165,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-054** · Reading the price-list rate of an item sold in packs, so a subsidy design loads · SUBS-023, SUBS-002, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-055** · A quotation made from a subsidy application is saved with its subsidy · SUBS-023, QUOT-004, QUOT-014 · high · checked on the test box 25 Dec
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
-- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat) · SUBS-024 · high · backend done 27 Dec (#319), the Print menu is built; to check on the test box
+- [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat) · high · backend done 27 Dec, the buttons are next
 
 ---
 
@@ -1349,7 +1349,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-057 · Print Quotation A and the Quotation Summary (Gujarat)
 
-- **Status:** ✅ Done on the backend (#319). The Print menu is built (SUBS-024). To check on the test box.
+- **Status:** ✅ Done on the backend. The buttons are next.
 - **Asked:** 24 and 25 Dec 2026 · the client: print Quotation A (head and field entry), the Quotation Summary, and the subsidy and farmer share details, as their GGRC Excel does.
 - **Backend notes:** two routes, one PDF. `docs/api/subsidy-applications.md`, `docs/api/quotations.md`.
 
