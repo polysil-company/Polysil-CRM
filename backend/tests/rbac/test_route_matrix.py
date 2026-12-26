@@ -88,8 +88,8 @@ UNGATED: dict[str, str] = {
 def _flat(routes: list[Any]) -> Iterator[Any]:
     """FastAPI 0.141 nests included routers lazily (see test_live_inventory)."""
     for r in routes:
-        if hasattr(r, "effective_candidates"):
-            yield from _flat(r.effective_candidates())
+        if hasattr(r, "effective_route_contexts"):
+            yield from _flat(list(r.effective_route_contexts()))
         elif getattr(r, "dependant", None) is not None and r.include_in_schema:
             yield r
 
@@ -137,6 +137,12 @@ def _why_ungated(r: Route) -> str | None:
 
 
 # ── 1 and 2: no database ─────────────────────────────────────────────────────
+
+def test_the_routes_were_found() -> None:
+    """A FastAPI release that changes how routers nest must fail here, not leave every
+    check below with nothing to look at."""
+    assert len(ROUTES) > 300 and len(GATED) > 250, (len(ROUTES), len(GATED))
+
 
 def test_every_route_is_gated_or_says_why_not() -> None:
     loose = [f"{r.method} {r.path}" for r in ROUTES if not r.gates and _why_ungated(r) is None]

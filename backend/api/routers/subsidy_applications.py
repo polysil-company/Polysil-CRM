@@ -33,7 +33,7 @@ from api.schemas.subsidy_applications import (
     StageDef,
     StageRecord,
 )
-from api.services import exports
+from api.services import exports, ggrc_print
 from api.services import subsidy_applications as service
 from api.storage import get_storage
 from api.upload_limit import BodyTooLarge
@@ -282,6 +282,31 @@ async def document_link(app_id: Id, doc_id: Id, db: DbSession) -> Envelope[Docum
     `503 storage_unavailable` while file storage is not configured."""
     return Envelope(data=await service.document_link(db, app_id, doc_id,
                                                      get_storage(get_settings())))
+
+
+PRINT_RESPONSES: dict[int | str, dict[str, object]] = {
+    200: {"content": {"application/pdf": {}}, "description": "The printed sheets."},
+    503: {"model": ErrorResponse, "description": "`busy`: two PDFs are being made already, try "
+                                                 "again. `pdf_unavailable`: no renderer."},
+}
+
+
+def print_response(made: ggrc_print.Printed) -> Response:
+    return Response(content=made.body, media_type=made.content_type,
+                    headers={"Content-Disposition": f'attachment; filename="{made.filename}"'})
+
+
+@router.get("/{app_id}/ggrc-quotation.pdf", response_class=Response,
+            responses={**_ERRORS, **PRINT_RESPONSES},
+            dependencies=[Depends(require("subsidy", "view"))])
+async def ggrc_quotation(app_id: Id, db: DbSession, caller: CallerDep,
+                         part: ggrc_print.Part = "all") -> Response:
+    """The printed GGRC sheets (FS-114): the Quotation Summary with the subsidy and the
+    farmer's share, and Quotation A with the head and field items. `part` picks one;
+    `all` when absent. Fetch it with the bearer token and save the file. The figures are
+    the stored calculation's. A cancelled application is marked. `422
+    print_not_for_scheme` for another state's scheme."""
+    return print_response(await ggrc_print.for_application(db, caller, app_id, part))
 
 
 @router.get("/{app_id}/pims.xlsx", responses={**_ERRORS, 200: {

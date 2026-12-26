@@ -649,7 +649,9 @@ async def pims_rows(db: AsyncSession, app_id: str) -> list[tuple[Any, ...]]:
         rows.append(("FARMER EDUCATION AND TRAINING", "", "CR 01",
                      "FARMER EDUCATION AND TRAINING WITH @0% CGST & SGST", "", "No", education, Decimal(1),
                      education, ""))
-    install_rate = Decimal(str(req.get("installation_rate_per_ha") or "0"))
+    # only when the calculation has one: a sprinkler's ignores the rate sent (ISS-263)
+    installed = Decimal(str(calc["total"]["blocks"].get("installation") or "0")) > 0
+    install_rate = Decimal(str(req.get("installation_rate_per_ha") or "0")) if installed else Decimal(0)
     for c in req.get("crops", []):
         crop = (c.get("crop") or "").upper()
         if install_rate > 0:

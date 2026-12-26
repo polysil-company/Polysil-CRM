@@ -289,6 +289,37 @@ anything but a draft with `409 quotation_not_draft`.
 
 ---
 
+## `GET /api/v1/quotations/{quotation_id}/ggrc-quotation.pdf`
+
+**Ggrc Quotation**
+
+The printed GGRC sheets (FS-114) of a subsidised quotation: the Quotation Summary
+with the subsidy and the farmer's share, and Quotation A with the head and field
+items. `part` picks one; `all` when absent. Fetch it with the bearer token and save
+the file. Staff only: a dealer gets 403. A draft, rejected, expired or replaced
+quotation is marked. `422 subsidy_missing` when no subsidy is saved, `422
+print_not_for_scheme` for another state's scheme.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `quotation_id` | path | string | yes |  |
+| `part` | query | `all` \| `summary` \| `quotation-a` |  |  |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | - | The printed sheets. |
+| `401` | `ErrorResponse` | Not signed in. |
+| `403` | `ErrorResponse` | The action is not in your permissions. |
+| `404` | `ErrorResponse` | Not in your scope. |
+| `422` | `ErrorResponse` | A field failed validation; see `fields`. |
+| `503` | `ErrorResponse` | `busy`: two PDFs are being made already, try again. `pdf_unavailable`: no renderer. |
+
+---
+
 ## `PUT /api/v1/quotations/{quotation_id}/lines`
 
 **Replace Lines**
