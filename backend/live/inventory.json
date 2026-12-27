@@ -155,6 +155,7 @@
   "/api/v1/tracking/policy": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/tracking/team/latest": {"query": {}, "public": false, "skip": {"production": "writes tracking_view_log rows (api/services/tracking.py team_latest)"}, "forbidden": []},
   "/api/v1/tracking/view-log": {"query": {}, "public": false, "skip": {}, "forbidden": []},
+  "/api/v1/usage": {"query": {}, "public": true, "skip": {"all": "needs the usage key, which the live checks do not hold"}, "forbidden": []},
   "/api/v1/users": {"query": {}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/users/export": {"query": {}, "public": false, "skip": {"production": "no date filter; would drain up to 5,001 rows"}, "forbidden": []},
   "/api/v1/users/org-chart": {"query": {}, "public": false, "skip": {}, "forbidden": []},

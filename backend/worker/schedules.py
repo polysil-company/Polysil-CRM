@@ -24,6 +24,7 @@ from worker.jobs.tracking import (
     tracking_day_km,
     visit_auto_close,
 )
+from worker.jobs.usage import usage_nightly
 
 CRON_JOBS: list = [
     # Every ten seconds. An OTP that arrives a minute after it was asked for is a
@@ -68,6 +69,8 @@ CRON_JOBS: list = [
     cron(email_drain, second={15, 45}),
     cron(email_morning, weekday={0, 1, 2, 3, 4, 5}, hour={2, 3, 4, 5},
          minute={0, 10, 20, 30, 40, 50}),
+    # FS-111: yesterday's usage counts at 00:40 IST, before the sign-in records' purge
+    cron(usage_nightly, hour=19, minute=10),
     # FS-101: the Android release from GitHub at minute 4, 9, 14 ..., and at startup
     # so a deploy answers at once; 12 GitHub calls an hour
     cron(android_release_refresh, minute=set(range(4, 60, 5)), run_at_startup=True, timeout=90),

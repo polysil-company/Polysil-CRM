@@ -53,6 +53,7 @@ any endpoint change, so it is always current rather than a snapshot.
 | Tasks | 14 | [`tasks.md`](tasks.md) |
 | Territories | 5 | [`territories.md`](territories.md) |
 | Tracking | 17 | [`tracking.md`](tracking.md) |
+| Usage | 1 | [`usage.md`](usage.md) |
 | Users | 13 | [`users.md`](users.md) |
 | Warranty | 4 | [`warranty.md`](warranty.md) |
 | Website | 7 | [`website.md`](website.md) |
