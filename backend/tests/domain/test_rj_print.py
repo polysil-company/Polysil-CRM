@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,10 +16,10 @@ import pytest
 
 from api.domain.subsidy.ggrc_print import PrintError, Rates
 from api.domain.subsidy.rj_print import RjSheet, _grouped, build
-from api.domain.subsidy.types import ComponentRate, CropInput, Line, QuotationInput
+from api.domain.subsidy.types import ComponentRate
 from api.schemas.subsidy import CalculateRequest
 from api.services import ggrc_print as service
-from api.services.subsidy import _lines, _shape
+from api.services.subsidy import _lines, _shape, engine_input
 from tests.domain import state_masters as sm
 from tests.domain import test_up_print as up_t
 from tests.domain.test_ggrc_print import AS_OF, HEAD, _expected, _tables
@@ -52,17 +52,8 @@ def _design(system: str = "drip", lines: list[dict[str, Any]] | None = None, are
 
 def _stored(req: CalculateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
     """The two JSON columns, as the service stores them for this request."""
-    def lines(rows: list[Any]) -> tuple[Line, ...]:
-        return tuple(Line(r.description, r.uom, r.rate, r.qty) for r in rows)
-    q = QuotationInput(
-        req.system_type,
-        tuple(CropInput(c.crop, c.inter_crop, c.area, c.crop_spacing, c.lateral_spacing, lines(c.lines))
-              for c in req.crops),
-        head_lines=lines(req.head_lines), spacing_label=req.spacing_label,
-        hydrocyclone_m3=req.hydrocyclone_m3 or D(0), gravel_filter_m3=req.gravel_filter_m3 or D(0),
-        head_unit_existing=bool(req.head_unit_existing), pvc_existing=bool(req.pvc_existing))
     key = f"RJ/{req.system_type}"
-    result = sm.run(key, q, m=replace(sm.masters(key), component_rates=EXTRAS))
+    result = sm.run(key, engine_input(req), m=replace(sm.masters(key), component_rates=EXTRAS))
     ids: Any = SimpleNamespace(formula_version="test", regular_matrix_id=None,
                                seven_year_matrix_id=None, quantity_matrix_id=None)
     return json.loads(req.model_dump_json()), json.loads(_shape(req, result, ids, AS_OF).model_dump_json())
@@ -238,11 +229,12 @@ def test_the_held_total_is_the_one_on_page_one() -> None:
 
 ABOVE = "The scheme's table has no unit cost for 6 Ha."
 TAKEN = "The deductions for existing equipment take all of the unit cost, so the subsidy is 0."
+STANDARD = "The existing PVC is at the scheme's standard figure."
 
 
 def test_the_lines_under_the_block() -> None:
     both = {"head_unit_existing": True, "pvc_existing": True}
-    assert _sheet(_design(**both)).lines == ("Deduction for existing equipment: Rs. 30,000.",)
+    assert _sheet(_design(**both)).lines == ("Deduction for existing equipment: Rs. 30,000.", STANDARD)
     above = _sheet(_design(area="6"))
     assert above.lines == (ABOVE,) and above.subsidy == 0
     # the filters alone still give a subsidy, as the client's K27 does (GAP-702)
@@ -250,13 +242,46 @@ def test_the_lines_under_the_block() -> None:
     assert filters.lines == (ABOVE, "Deduction for existing equipment: Rs. 8,000.")
     assert filters.subsidy == D("3500")                                 # 70 % of 13,000 less 8,000
     taken = _sheet(_design(label="12x12", area="1", **both))            # 24,586 less 30,000
-    assert taken.lines == (TAKEN, "Deduction for existing equipment: Rs. 30,000.")
+    assert taken.lines == (TAKEN, "Deduction for existing equipment: Rs. 30,000.", STANDARD)
     assert taken.subsidy == 0
-    # no PVC rate loaded: nothing was deducted, and the page says so
+    # a record from before FS-117 with no PVC rate loaded: nothing was deducted
     request, calculation = _stored(_design(pvc_existing=True))
     calculation["crops"][0]["jantri"]["deductions"] = "0.00"
     none = build(request, calculation, category_code="others", rates=RATES)
     assert none.lines == ("Deduction for existing equipment: Rs. 0.",)
+
+
+PIPES = [{"size_mm": 63, "qty": "45", "rate": "85.50"}, {"size_mm": 90, "qty": "120.0", "rate": "1.6E+2"},
+         {"size_mm": 75, "qty": "0", "rate": "0"}]
+LISTED = "Existing PVC: 63 mm, 45 m at Rs. 85.50; 90 mm, 120 m at Rs. 160.00."
+
+
+def test_the_farmers_own_pipes_print_with_what_came_off() -> None:
+    req = _design(pvc_existing=True, existing_pvc=PIPES)
+    assert _sheet(req).lines == ("Deduction for existing equipment: Rs. 23,047.50.", LISTED)
+    both = _design(pvc_existing=True, head_unit_existing=True, existing_pvc=PIPES)
+    assert _sheet(both).lines == ("Deduction for existing equipment: Rs. 31,047.50 "
+                                  "(head unit 8,000.00, PVC 23,047.50).", LISTED)
+    assert LISTED in _page(*_stored(both))
+    # the subsidy is the percent of what is left, not of the standard figure's rest
+    _, calculation = _stored(req)
+    left = D(calculation["crops"][0]["jantri"]["regular"]) - D("23047.50")
+    assert _sheet(req).subsidy == (left * D("0.7")).quantize(D(1), ROUND_HALF_UP)
+
+
+def test_the_deduction_is_rounded_once() -> None:
+    # 0.50 x 200.99 = 100.495: Rs. 100.50, in the record, the unit cost and on the page
+    req = _design(pvc_existing=True, existing_pvc=[{"size_mm": 63, "qty": "0.50", "rate": "200.99"}])
+    jantri = _stored(req)[1]["crops"][0]["jantri"]
+    assert jantri["deductions"] == "100.50"
+    assert D(jantri["regular"]) - D(jantri["regular_for_cap"]) == D("100.50")
+    assert _sheet(req).lines[0] == "Deduction for existing equipment: Rs. 100.50."
+    # two of them make 200.99, not twice 100.50; and the head unit's part stays whole
+    row = {"size_mm": 63, "qty": "0.50", "rate": "200.99"}
+    for rows, off, pvc in (([row], "8,100.50", "100.50"), ([row, row], "8,200.99", "200.99")):
+        both = _design(pvc_existing=True, head_unit_existing=True, existing_pvc=rows)
+        assert _sheet(both).lines[0] == (f"Deduction for existing equipment: Rs. {off} "
+                                         f"(head unit 8,000.00, PVC {pvc}).")
 
 
 def test_filters_and_flags_never_sent_print_as_none() -> None:

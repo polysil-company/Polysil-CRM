@@ -94,6 +94,24 @@ def gst_inclusive_drip(q: QuotationInput, masters: Masters,
     return QuotationResult(q.system_type, (result,), blocks, None, ())
 
 
+def _existing_pvc(q: QuotationInput, masters: Masters, warnings: list[str]) -> Decimal:
+    """FS-117: the farmer's own pipes, rounded to the paisa once. A design saved before the
+    table takes the sheet's example figures, and says so (GAP-704)."""
+    if q.existing_pvc is not None:
+        typed = round2(sum((p.qty * p.rate for p in q.existing_pvc), ZERO))
+        if typed <= 0:
+            raise SubsidyError("existing_pvc_empty", "Enter the metres and the rate of the PVC "
+                               "the farmer already has.", "existing_pvc")
+        return typed
+    standard = sum((c.rate for c in masters.component_rates if c.code == "pvc_deduction"), ZERO)
+    if standard <= 0:
+        raise SubsidyError("existing_pvc_required", "Enter the PVC the farmer already has: this "
+                           "scheme has no standard figure for it.", "existing_pvc")
+    warnings.append("existing_pvc_standard: no quantity or rate was entered for the existing PVC; "
+                    f"the scheme's standard figure of {standard:.2f} was taken off")
+    return standard
+
+
 def unit_cost_only(q: QuotationInput, masters: Masters, policy: SystemPolicy) -> QuotationResult:
     table, label = _one_crop(q, masters)
     crop = q.crops[0]
@@ -123,8 +141,7 @@ def unit_cost_only(q: QuotationInput, masters: Masters, policy: SystemPolicy) ->
     if q.head_unit_existing:                                        # K28
         deductions += policy.head_unit_deduction
     if q.pvc_existing:                                              # K29, 'Unit Cost'!D38
-        deductions += sum((c.rate for c in masters.component_rates if c.code == "pvc_deduction"),
-                          ZERO)
+        deductions += _existing_pvc(q, masters, warnings)
     final = raw + add_ons - deductions
     if final < 0:
         warnings.append("unit_cost_below_zero: the deductions exceed the unit cost; 0 used")
