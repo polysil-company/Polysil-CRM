@@ -218,9 +218,15 @@ that does not take the same hops as a real request can be green during an outage
 - **What it runs:** every check for every app, plus `npm audit --omit=dev --audit-level=high` for the frontend.
 - **Alerts:** a failure keeps the issue `CI: nightly checks are failing on integration` open until a later night passes.
 
+## Backend library versions
+
+`backend/requirements.txt` holds the exact version of every backend library. CI and the server image both install from it, so what is released is what was tested. A new release of a library changes nothing until a pull request changes this file.
+
+To add or change a library, edit `backend/pyproject.toml`, then run `pip install uv` once and `python scripts/lock_libraries.py` in `backend/`. To take a newer version, name it: `python scripts/lock_libraries.py fastapi`.
+
 ## Dependabot
 
-[dependabot.yml](../.github/dependabot.yml) proposes updates every Monday at 09:00 IST. It covers `Frontend/` (npm), `backend/` (pip, read from `pyproject.toml` ([PEP 621 support](https://github.blog/changelog/2022-10-24-dependabot-updates-support-for-the-python-pep-621-standard/))), and the GitHub Actions the workflows use.
+[dependabot.yml](../.github/dependabot.yml) proposes updates every Monday at 09:00 IST. It covers `Frontend/` (npm), `backend/` (pip, read from `requirements.txt` and `pyproject.toml` ([PEP 621 support](https://github.blog/changelog/2022-10-24-dependabot-updates-support-for-the-python-pep-621-standard/))), and the GitHub Actions the workflows use.
 
 - **Where updates go:** version updates open against `integration`. Minor and patch updates are grouped into one pull request per app.
 - **Waiting period:** npm and pip updates wait 7 days after a release ([cooldown](https://github.blog/changelog/2025-07-01-dependabot-supports-configuration-of-a-minimum-package-age/)). That gives the community time to catch a compromised release.
@@ -272,3 +278,4 @@ To stay inside the allowance:
 ## History
 
 - 15 September 2026: first version, with pull request checks, the after-merge guard, the nightly run, and Dependabot.
+- 27 December 2026: the backend's library versions are fixed in `backend/requirements.txt`.
