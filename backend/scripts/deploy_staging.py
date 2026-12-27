@@ -95,6 +95,8 @@ FORBIDDEN_DB = "appdb"
 # git history stay off it.
 INCLUDE = [
     "pyproject.toml",
+    # the exact library versions the image installs (ISS-265)
+    "requirements.txt",
     "alembic.ini",
     "api",
     "worker",
