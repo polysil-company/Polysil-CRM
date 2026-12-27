@@ -746,7 +746,8 @@ Every version of the number, oldest first. Any version's id works.
 | `hydrocyclone_m3` | number \| string \| null |  | RJ: hydrocyclone size in m³, 0 for none. |
 | `gravel_filter_m3` | number \| string \| null |  | RJ: gravel filter size in m³, 0 for none. |
 | `head_unit_existing` | boolean \| null |  | RJ: the farmer already has a head unit. |
-| `pvc_existing` | boolean \| null |  | RJ: the farmer already has the PVC main line. |
+| `pvc_existing` | boolean \| null |  | RJ: the farmer already has the PVC main line. Send `existing_pvc` with it. |
+| `existing_pvc` | ExistingPipe[] \| null |  | RJ drip and mini sprinkler: the PVC the farmer already has, sent when `pvc_existing` is true. Metres x rate of every row comes off the unit cost. With the switch on, always send it, empty too: an empty table is refused, while a missing one takes the scheme's standard figure off, with the warning `existing_pvc_standard`. |
 | `guided_cost` | number \| string \| null |  | AP drip: the guided cost from the AP MIP portal's bill of quantities. Required there, refused for every other system. |
 | `fittings_amount` | number \| string \| null |  | AP drip: the portal's 'Fittings and accessories' amount, as printed; 0 for none. Required there, refused for every other system. |
 
@@ -813,6 +814,14 @@ Every version of the number, oldest first. Any version's id works.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `error` | ErrorBody | yes |  |
+
+**`ExistingPipe`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `size_mm` | integer | yes | Pipe size in mm, for the printed page. It changes no figure; a size may repeat. |
+| `qty` | number \| string | yes | Metres, at most two decimals. |
+| `rate` | number \| string | yes | Rupees per metre, at most two decimals. |
 
 **`FreightIn`**
 

@@ -2676,14 +2676,14 @@ def f_state_formulas() -> None:
          ("s3", "UP drip/mini: GGRC blocks, no guards,\ncap MIN(unit cost, total incl GST)", GREEN),
          ("s4", "UP/RJ sprinkler: set size from the input,\nsize x area table, blank cell = no subsidy", GREEN),
          ("s5", "CG: rates incl GST, 4 % fittings (drip),\nflat inspection outside the cap, on the share", GREEN),
-         ("s6", "RJ drip/mini: % x unit cost (+ filters,\n- existing head unit, - PVC), floor 0", GREEN)],
+         ("s6", "RJ drip/mini: % x unit cost (+ filters,\n- existing head unit, - the farmer's\nown PVC, metres x rate), floor 0", GREEN)],
         [("d1", "label tables: anchors 0.2/0.4 to 5 Ha,\nstraight line; CG to the rupee", YELLOW),
          ("d2", "one crop, no group, free crop name\noutside Gujarat", GREY),
          ("d3", "loader reads states.json + states_samples.json;\nfinds the state's scheme, else creates it", VIOLET)],
         [("n1", "THE SAMPLES FILE IS PRICING\n\nstates_samples.json holds the company's price lists.\nThe snapshot withholds it; its tests skip without it.", RED),
          ("n2", "RJ SUBSIDY CAN EXCEED THE COST\n\nThe sheet has no cap at the cost. Kept, with a warning,\nuntil the client answers (GAP-458).", RED),
          ("n3", "OVERLOADED COLUMNS\n\nA size table keeps the size in lateral_spacing; a filter's\nm3 sits in pipe_size_mm (stated limit).", RED),
-         ("n4", "Open: RJ sprinkler's template tables, the PVC\ndeduction, (GAP-459 to 461). AP: flow 69a.", YELLOW)])
+         ("n4", "Open: RJ sprinkler's template tables, the fixed\nhead unit deduction (GAP-459, 461, 703). AP: flow 69a.", YELLOW)])
 
 
 def f_subsidised_quotations() -> None:
@@ -3048,6 +3048,23 @@ def f_client_answers_19dec() -> None:
          ("n2", "THE TRIGGER EXEMPTS THE TABLE OWNER\n\nInserts inside definers pass because current_user\nowns the table. Keep app tables owned by the migration role.", RED),
          ("n3", "The calculator preview stays open to typed lines\n(GAP-690). Kept leads with nobody named are only\ncounted (GAP-685). Drip has no transport line (GAP-687).", YELLOW)])
 
+def f_usage_api() -> None:
+    _columns(
+        "80-usage-api", "Usage counts for the managing agency",
+        "Every finished day is counted once and kept. A key opens the month's figures.",
+        "BUILT, OFF UNTIL A KEY IS SET. FS-111: migration 114.",
+        [("s1", "worker, 00:40 IST:\nusage_save_days(today, accounts to leave out)", BLUE),
+         ("s2", "usage_day: one row per finished day and group.\nCounts only, no person's id", GREEN),
+         ("s3", "GET /usage?month=2026-12\nAuthorization: Bearer <usage key>", BLUE),
+         ("s4", "limit, then key set?, then key right?\nall before a database connection", GREEN),
+         ("s5", "accounts, highest accounts, active users,\nby type, by day", GREY)],
+        [("d1", "an account's state on a past day: the first\naudit row after that day holds it", YELLOW),
+         ("d2", "active: a sign-in or renewal row that day.\npeak: most logins in one 15 minutes", GREY),
+         ("d3", "a missed night is filled by the next run", GREEN)],
+        [("n1", "DAILY ACTIVE USERS CANNOT BE ADDED UP\n\nOne login appears on many days. Each day's row\ncarries its own count from the 1st.", RED),
+         ("n2", "SIGN-IN RECORDS GO AFTER 90 DAYS\n\nA month starts only while its first records are at\nmost 85 days old. A saved day is never rewritten.", RED),
+         ("n3", "BILL ONLY WHEN complete IS TRUE\n\nMonth end or highest accounts: GAP-694.", YELLOW)])
+
 if __name__ == "__main__":
     print("generating flows:")
     f_system(); f_request(); f_permissions(); f_lead()
@@ -3065,5 +3082,5 @@ if __name__ == "__main__":
     f_partner_recruitment(); f_report_exports(); f_email_notices(); f_forecast_insights()
     f_district_offices(); f_website(); f_price_list_choice()
     f_partner_confirmed_win(); f_visits_km(); f_boq_templates()
-    f_dealer_quotations_employees(); f_client_answers_19dec()
+    f_dealer_quotations_employees(); f_client_answers_19dec(); f_usage_api()
     print(f"\nwrote to {OUT}")

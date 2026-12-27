@@ -131,6 +131,39 @@ async def test_the_config_lists_each_systems_inputs(
     assert ap["sprinkler"]["inputs"] == ["pipe_size_mm"] and ap["sprinkler"]["cap_mode"] == "excl_gst"
 
 
+async def test_rajasthan_takes_the_farmers_own_pvc_off(
+        client: httpx.AsyncClient, viewer: Admin, states: None) -> None:
+    """FS-117, each refusal by the exact field the form reads."""
+    h = await _auth(client, viewer.user)
+
+    async def ask(key: str, **over: Any) -> httpx.Response:
+        return await client.post(f"{V1}/subsidy/calculate", json={**_body(key), **over}, headers=h)
+    row = {"size_mm": 63, "qty": "45", "rate": "85.50"}
+    for key in ("RJ/drip", "RJ/mini_sprinkler"):
+        plain = (await ask(key)).json()["data"]["crops"][0]["jantri"]
+        r = await ask(key, pvc_existing=True, existing_pvc=[row, {"size_mm": 90, "qty": "120", "rate": "160"}])
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        typed = data["crops"][0]["jantri"]
+        assert typed["deductions"] == "23047.50", key
+        assert Decimal(plain["regular_for_cap"]) - Decimal(typed["regular_for_cap"]) == Decimal("23047.50")
+        assert not any(w.startswith("existing_pvc") for w in data["warnings"])
+        old = (await ask(key, pvc_existing=True)).json()["data"]
+        standard = sum(Decimal(c["rate"]) for c in sm.SAMPLES[key]["component_rates"]
+                       if c["code"] == "pvc_deduction")
+        assert Decimal(old["crops"][0]["jantri"]["deductions"]) == standard > 0, "the sheet's three sizes"
+        assert any(w.startswith("existing_pvc_standard: ") for w in old["warnings"])
+    for over, field in (({"pvc_existing": True, "existing_pvc": []}, "existing_pvc"),
+                        ({"existing_pvc": [row]}, "existing_pvc"),
+                        ({"pvc_existing": True, "existing_pvc": [row, {**row, "rate": "0"}]}, "existing_pvc[1].rate"),
+                        ({"pvc_existing": True, "existing_pvc": [row, {**row, "qty": "1.234"}]}, "existing_pvc.1.qty")):
+        r = await ask("RJ/drip", **over)
+        assert r.status_code == 422 and set(r.json()["error"]["fields"]) == {field}, (over, r.text)
+    for key in ("RJ/sprinkler", "UP/drip"):
+        r = await ask(key, pvc_existing=True, existing_pvc=[row])
+        assert r.status_code == 422 and "does not take" in r.json()["error"]["fields"]["existing_pvc"], r.text
+
+
 async def test_a_missing_state_input_names_its_field(
         client: httpx.AsyncClient, viewer: Admin, states: None) -> None:
     h = await _auth(client, viewer.user)

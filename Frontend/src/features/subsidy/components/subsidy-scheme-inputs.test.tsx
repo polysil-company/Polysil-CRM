@@ -93,15 +93,15 @@ describe("[SUBS-002] The scheme's inputs in the request", () => {
         ...draft.scheme,
         spacingLabel: "1.2 x 0.6 m",
         hydrocycloneM3: "20",
-        pvcExisting: true,
+        headUnitExisting: true,
       },
     };
     expect(planCalculation(chosen, rj).request).toMatchObject({
       spacing_label: "1.2 x 0.6 m",
       hydrocyclone_m3: 20,
       gravel_filter_m3: 0,
-      head_unit_existing: false,
-      pvc_existing: true,
+      head_unit_existing: true,
+      pvc_existing: false,
     });
 
     const stale = { ...draft, scheme: { ...draft.scheme, spacingLabel: "9 x 9 m" } };

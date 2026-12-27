@@ -160,3 +160,45 @@ describe("[SUBS-025] A design's sections", () => {
     expect(draft.crops[0]?.lines[1]).not.toHaveProperty("section");
   });
 });
+
+describe("[SUBS-026] A design's existing PVC", () => {
+  it("keeps the farmer's pipes, so a design saved again doesn't lose them", () => {
+    const design = application();
+    const draft = draftOfDesign(
+      {
+        ...design,
+        design: { ...design.design, existingPvc: [{ sizeMm: 110, qty: "45.00", rate: "85.50" }] },
+      },
+      "drip",
+      null,
+    );
+    expect(draft.scheme.existingPvc).toMatchObject([
+      { sizeMm: "110", qty: "45.00", rate: "85.50" },
+    ]);
+  });
+
+  it("opens an empty table on a design saved before there was one", () => {
+    const { existingPvc } = draftOfDesign(application(), "drip", null).scheme;
+    expect(existingPvc.map((pipe) => pipe.sizeMm)).toEqual(["63", "75", "90"]);
+    expect(existingPvc.every((pipe) => pipe.qty === "" && pipe.rate === "")).toBe(true);
+  });
+
+  it("is read from the application's stored design", () => {
+    const wire = { size_mm: 63, qty: "45", rate: "85.50" };
+    const parsed = applicationDesignSchema.parse({
+      data: {
+        application_no: "SA/RJ/2026-27/00001",
+        lead_id: "lead-1",
+        category_code: "general",
+        calculation: {
+          scheme: "RJ",
+          system_type: "drip",
+          crops: [],
+          pvc_existing: true,
+          existing_pvc: [wire],
+        },
+      },
+    });
+    expect(parsed.design.existingPvc).toEqual([{ sizeMm: 63, qty: "45", rate: "85.50" }]);
+  });
+});

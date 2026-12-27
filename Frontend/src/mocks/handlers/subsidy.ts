@@ -117,6 +117,17 @@ const requestSchema = z.object({
   gravel_filter_m3: z.number().nonnegative().optional(),
   head_unit_existing: z.boolean().optional(),
   pvc_existing: z.boolean().optional(),
+  // SUBS-026: the farmer's own pipes; the backend refuses unknown keys.
+  existing_pvc: z
+    .array(
+      z.strictObject({
+        size_mm: z.number().int().min(16).max(500),
+        qty: decimal(2),
+        rate: decimal(2),
+      }),
+    )
+    .max(20)
+    .optional(),
   guided_cost: decimal(2).optional(),
   fittings_amount: decimal(2).optional(),
 });
@@ -159,6 +170,39 @@ function inputsFor(scheme: string, system: string): readonly string[] {
   return SCHEME_INPUTS_BY_CODE[scheme]?.[system] ?? [];
 }
 
+/** Invented; the backend's is the scheme's own, taken off when a design has no table. */
+const MOCK_STANDARD_PVC = 12_500;
+
+/** SUBS-026 · What the farmer's own PVC takes off the unit cost. */
+function existingPvcDeduction(body: CalculateBody): number {
+  if (body.pvc_existing !== true) return 0;
+  return body.existing_pvc === undefined ? MOCK_STANDARD_PVC : sumLines(body.existing_pvc);
+}
+
+/** SUBS-026 · The backend's refusals of the table (BE-059). */
+function existingPvcRefusals(body: CalculateBody, taken: boolean): Record<string, string> {
+  const rows = body.existing_pvc;
+  if (rows === undefined) return {};
+  if (rows.length > 0 && !taken) {
+    return { existing_pvc: `This scheme's ${body.system_type} does not take existing PVC.` };
+  }
+  if (rows.length > 0 && body.pvc_existing !== true) {
+    return { existing_pvc: "Say that the farmer already has PVC, or remove these rows." };
+  }
+  const fields: Record<string, string> = {};
+  rows.forEach((row, index) => {
+    const at = `existing_pvc[${String(index)}]`;
+    if (Number(row.qty) > 0 === Number(row.rate) > 0) return;
+    if (Number(row.qty) > 0) {
+      fields[`${at}.rate`] = `Enter the rate per metre of the ${String(row.size_mm)} mm pipe.`;
+    } else fields[`${at}.qty`] = `Enter the metres of the ${String(row.size_mm)} mm pipe.`;
+  });
+  if (body.pvc_existing === true && Object.keys(fields).length === 0 && sumLines(rows) <= 0) {
+    fields.existing_pvc = "Enter the metres and the rate of the PVC the farmer already has.";
+  }
+  return fields;
+}
+
 /** The backend's refusals of the extra inputs: a listed one missing, or one the system doesn't take. */
 function schemeInputRefusals(body: CalculateBody, scheme: string): Record<string, string> {
   const asks = new Set(inputsFor(scheme, body.system_type));
@@ -185,7 +229,7 @@ function schemeInputRefusals(body: CalculateBody, scheme: string): Record<string
   ) {
     fields.spacing_label = "not one of the scheme's spacings";
   }
-  return fields;
+  return { ...fields, ...existingPvcRefusals(body, asks.has("pvc_existing")) };
 }
 
 /**
@@ -456,6 +500,12 @@ export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
     );
   }
 
+  if (body.pvc_existing === true && body.existing_pvc === undefined) {
+    responseWarnings.push(
+      `existing_pvc_standard: no quantity or rate was entered for the existing PVC; the scheme's standard figure of ${money(MOCK_STANDARD_PVC)} was taken off`,
+    );
+  }
+
   const crops = body.crops.map((crop) => {
     const area = Number(crop.area);
     const designed = Number(crop.lateral_spacing);
@@ -506,7 +556,13 @@ export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
     const regular = perHa * Math.min(area, 5) * (area > 5 ? area / 5 : 1);
     const withSump = regular + sumpRate * area;
     // A Mini Sprinkler block below 0.2 Ha is pro-rated.
-    const forCap = system === "mini_sprinkler" && area < 0.2 ? withSump * (area / 0.2) : withSump;
+    const allowed = system === "mini_sprinkler" && area < 0.2 ? withSump * (area / 0.2) : withSump;
+    // SUBS-026: the farmer's own pipes come off what the scheme allows.
+    const deductions = existingPvcDeduction(body);
+    if (deductions > allowed) {
+      warnings.push("unit_cost_below_zero: the deductions exceed the unit cost; 0 used");
+    }
+    const forCap = Math.max(0, allowed - deductions);
     const sevenYear = sevenYearApplies ? forCap * 2.4 : null;
 
     const categories = MOCK_SUBSIDY_CATEGORIES[system].map((category) => {
@@ -549,6 +605,7 @@ export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
         regular_with_sump: withSump.toFixed(4),
         regular_for_cap: forCap.toFixed(4),
         seven_year: sevenYear === null ? null : sevenYear.toFixed(4),
+        deductions: money(deductions),
       },
       categories,
       warnings,

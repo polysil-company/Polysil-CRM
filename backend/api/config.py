@@ -12,9 +12,12 @@ from datetime import timedelta
 from functools import lru_cache
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import PostgresDsn, RedisDsn, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from api.domain.usage import key_hashes
 
 # Any port on the developer's own machine. One definition: the CORS middleware
 # matches origins with it, and the refresh endpoints decide with it who may
@@ -270,6 +273,10 @@ class Settings(BaseSettings):
     # optional: GitHub allows 60 calls an hour without one, and the job makes 12.
     # Not `github_token`: CI shells export GITHUB_TOKEN.
     android_release_github_token: SecretStr | None = None
+    # FS-111: the usage API. The SHA-256 of each valid key, never a key; none turns it
+    # off (404). The accounts left out of the counts take effect from the next saved day.
+    usage_api_key_hashes: Annotated[tuple[str, ...], NoDecode] = ()
+    usage_skip_user_ids: Annotated[tuple[str, ...], NoDecode] = ()
     # weasyprint renders a PDF; html stores the rendered HTML as the document and
     # is allowed on the dev box only, where WeasyPrint's native libraries are not.
     pdf_renderer: Literal["weasyprint", "html"] = "weasyprint"
@@ -298,7 +305,8 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    @field_validator("trusted_proxy_peers", "cors_allow_origins", mode="before")
+    @field_validator("trusted_proxy_peers", "cors_allow_origins", "usage_api_key_hashes",
+                     "usage_skip_user_ids", mode="before")
     @classmethod
     def _accept_a_comma_separated_list(cls, v: object) -> object:
         """A list in an env file is JSON to pydantic and commas to a person.
@@ -316,6 +324,18 @@ class Settings(BaseSettings):
 
             return tuple(json.loads(text))
         return tuple(part.strip() for part in text.split(",") if part.strip())
+
+    @field_validator("usage_api_key_hashes")
+    @classmethod
+    def _usage_hashes(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        """At startup, not on the first call: a pasted key or a lost character would
+        otherwise be a failed call on billing day."""
+        return key_hashes(v)
+
+    @field_validator("usage_skip_user_ids")
+    @classmethod
+    def _usage_ids(cls, v: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(str(UUID(x)) for x in v)
 
     @field_validator("trusted_proxy_peers")
     @classmethod

@@ -133,6 +133,8 @@ services:
       # host, or the API reads a key the worker never writes (code review F-2).
       ANDROID_RELEASE_REPO: ${ANDROID_RELEASE_REPO:-polysil-company/Polysil-CRM}
       ANDROID_RELEASE_HOST: ${ANDROID_RELEASE_HOST:-}
+      # FS-111: the usage API's key hashes
+      USAGE_API_KEY_HASHES: ${USAGE_API_KEY_HASHES:-}
       ANDROID_RELEASE_GITHUB_TOKEN: ${ANDROID_RELEASE_GITHUB_TOKEN:-}
       # FS-053: GSTIN details for dealer applications; none until a key is set
       GST_PROVIDER: ${GST_PROVIDER:-none}
@@ -217,6 +219,8 @@ services:
       # host, or the API reads a key the worker never writes (code review F-2).
       ANDROID_RELEASE_REPO: ${ANDROID_RELEASE_REPO:-polysil-company/Polysil-CRM}
       ANDROID_RELEASE_HOST: ${ANDROID_RELEASE_HOST:-}
+      # FS-111: accounts the usage counts leave out
+      USAGE_SKIP_USER_IDS: ${USAGE_SKIP_USER_IDS:-}
       ANDROID_RELEASE_GITHUB_TOKEN: ${ANDROID_RELEASE_GITHUB_TOKEN:-}
       WHATSAPP_TEMPLATE_QUOTATION_SHARE: ${WHATSAPP_TEMPLATE_QUOTATION_SHARE:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}

@@ -161,6 +161,13 @@ export interface SubsidyLineRequest {
   readonly section?: FieldSection;
 }
 
+/** SUBS-026 · One size of PVC pipe the farmer already has. Metres and rupees, two decimals. */
+export interface ExistingPipeRequest {
+  readonly size_mm: number;
+  readonly qty: string;
+  readonly rate: string;
+}
+
 export interface SubsidyCropRequest {
   /** Exactly as `GET /subsidy/crops` returned it; null means no crop chosen. */
   readonly crop: string | null;
@@ -194,6 +201,8 @@ export interface CalculateRequest {
   readonly gravel_filter_m3?: number;
   readonly head_unit_existing?: boolean;
   readonly pvc_existing?: boolean;
+  /** SUBS-026 · Goes with `pvc_existing` on; without it the backend takes a standard amount off. */
+  readonly existing_pvc?: readonly ExistingPipeRequest[];
   readonly guided_cost?: string;
   readonly fittings_amount?: string;
 }

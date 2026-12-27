@@ -34,6 +34,7 @@ from api.domain.subsidy.types import (
     Category,
     ComponentRate,
     CropInput,
+    ExistingPipe,
     Line,
     Masters,
     QuantityMatrix,
@@ -474,6 +475,22 @@ def _lines(rows: list[Any]) -> tuple[Line, ...]:
     return tuple(Line(r.description, r.uom, r.rate, r.qty) for r in rows)
 
 
+def _existing_pvc(req: CalculateRequest, pipeline: str) -> dict[str, str]:
+    """FS-117 rules 5a to 7a. The calculation model decides, not the state: a scheme copied
+    from RJ's takes the table too."""
+    rows = req.existing_pvc or []
+    if rows and pipeline != "unit_cost_only":
+        return {"existing_pvc": f"This scheme's {req.system_type} does not take existing PVC."}
+    if rows and not req.pvc_existing:
+        return {"existing_pvc": "Say that the farmer already has PVC, or remove these rows."}
+    out = {}
+    for i, row in enumerate(rows):
+        if (row.qty > 0) != (row.rate > 0):
+            name, what = ("rate", "rate per metre") if row.qty > 0 else ("qty", "metres")
+            out[f"existing_pvc[{i}].{name}"] = f"Enter the {what} of the {row.size_mm} mm pipe."
+    return out
+
+
 def _validate(req: CalculateRequest, resolved: ResolvedMasters) -> None:
     """Every refusal names its field (rule 27). The schema has already checked
     shapes; these are the rules it cannot see."""
@@ -502,6 +519,8 @@ def _validate(req: CalculateRequest, resolved: ResolvedMasters) -> None:
             fields[name] = "Required: copy it from the AP MIP portal's bill of quantities."
         elif sent and not portal:
             fields[name] = f"This scheme's {req.system_type} does not take {name}."
+
+    fields |= _existing_pvc(req, resolved.pipeline)
 
     total = sum((c.area for c in req.crops), Decimal(0))
     if req.group_total_area is not None and req.group_total_area < total:
@@ -569,6 +588,24 @@ async def _check_products(db: AsyncSession, req: CalculateRequest) -> None:
         raise ValidationFailed(fields=fields)
 
 
+def engine_input(req: CalculateRequest) -> QuotationInput:
+    """The request as the engine takes it."""
+    crops = tuple(CropInput(c.crop, c.inter_crop, c.area, c.crop_spacing, c.lateral_spacing,
+                            _lines(c.lines)) for c in req.crops)
+    return QuotationInput(
+        req.system_type, crops, head_lines=_lines(req.head_lines),
+        sump_rate_per_ha=req.sump.rate_per_ha if req.sump else Decimal(0),
+        group_total_area=req.group_total_area,
+        installation_rate_per_ha=req.installation_rate_per_ha, nozzle=req.nozzle,
+        pipe_size_mm=req.pipe_size_mm, spacing_label=req.spacing_label,
+        hydrocyclone_m3=req.hydrocyclone_m3 or Decimal(0),
+        gravel_filter_m3=req.gravel_filter_m3 or Decimal(0),
+        head_unit_existing=bool(req.head_unit_existing), pvc_existing=bool(req.pvc_existing),
+        guided_cost=req.guided_cost, fittings_amount=req.fittings_amount,
+        existing_pvc=(None if req.existing_pvc is None else tuple(
+            ExistingPipe(p.size_mm, p.qty, p.rate) for p in req.existing_pvc)))
+
+
 async def calculate(db: AsyncSession, req: CalculateRequest) -> CalculateResponse:
     as_of = req.as_of or today_ist()
     if as_of > today_ist():
@@ -578,19 +615,7 @@ async def calculate(db: AsyncSession, req: CalculateRequest) -> CalculateRespons
     _validate(req, resolved)
     await _check_products(db, req)
 
-    crops = tuple(CropInput(c.crop, c.inter_crop, c.area, c.crop_spacing, c.lateral_spacing,
-                            _lines(c.lines)) for c in req.crops)
-    quotation = QuotationInput(
-        req.system_type, crops, head_lines=_lines(req.head_lines),
-        sump_rate_per_ha=req.sump.rate_per_ha if req.sump else Decimal(0),
-        group_total_area=req.group_total_area,
-        installation_rate_per_ha=req.installation_rate_per_ha, nozzle=req.nozzle,
-        pipe_size_mm=req.pipe_size_mm, spacing_label=req.spacing_label,
-        hydrocyclone_m3=req.hydrocyclone_m3 or Decimal(0),
-        gravel_filter_m3=req.gravel_filter_m3 or Decimal(0),
-        head_unit_existing=bool(req.head_unit_existing), pvc_existing=bool(req.pvc_existing),
-        guided_cost=req.guided_cost, fittings_amount=req.fittings_amount)
-
+    quotation = engine_input(req)
     run = PIPELINES[(resolved.pipeline, "sprinkler" if req.system_type == "sprinkler" else "drip")]
     try:
         result = run(quotation, resolved.masters, resolved.policy)

@@ -37,6 +37,7 @@ from worker.jobs.quotations import (
     renderer_available,
 )
 from worker.jobs.schemes import scheme_nightly
+from worker.jobs.usage import usage_nightly
 from worker.schedules import CRON_JOBS
 
 log = structlog.get_logger()
@@ -105,7 +106,8 @@ class WorkerSettings:
     redis_settings = _redis_settings()
     functions: ClassVar[list] = [outbox_drain, purge_expired_sessions,
                                  quotation_render_due, quotation_expire, order_render_due,
-                                 scheme_nightly, lead_dormancy, complaint_escalation,
+                                 scheme_nightly, lead_dormancy, usage_nightly,
+                                 complaint_escalation,
                                  email_collect, email_drain, email_morning]
     cron_jobs: ClassVar[list] = CRON_JOBS
     on_startup = on_startup

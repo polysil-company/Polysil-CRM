@@ -237,11 +237,14 @@ async def test_the_end_of_a_range_is_exclusive(
     ({"crops": []}, None),
     ({"group_total_area": "1.000"}, "group_total_area"),
     ({"nozzle": "brass"}, "nozzle"),
+    ({"pvc_existing": True, "existing_pvc": [{"size_mm": 63, "qty": "45", "rate": "85.50"}]},
+     "existing_pvc"),
     ({"crops": [{"crop": "Mangoo", "inter_crop": None, "area": "1.000",
                  "crop_spacing": "", "lateral_spacing": "1.37", "lines": []}]}, "crops[0].crop"),
     ({"crops": [{"crop": "Mango", "inter_crop": None, "area": "1.0005",
                  "crop_spacing": "", "lateral_spacing": "1.37", "lines": []}]}, None),
-], ids=["no crops", "group below crops", "nozzle on drip", "unknown crop", "four decimals"])
+], ids=["no crops", "group below crops", "nozzle on drip", "existing PVC on GGRC", "unknown crop",
+        "four decimals"])
 async def test_every_refusal_is_a_422(client: httpx.AsyncClient, viewer: Admin,
                                       patch: dict[str, Any], field: str | None) -> None:
     h = await _auth(client, viewer.user)

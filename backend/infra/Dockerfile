@@ -15,9 +15,10 @@
 # nothing compiles here and no toolchain is installed.
 
 # ── dependencies, in a venv of their own ──────────────────────────────────
-# There is no lockfile, so the dependency set comes from pyproject. The package
-# itself is installed and then removed: that leaves exactly the dependencies,
-# and the layer caches on pyproject.toml alone rather than on every source edit.
+# pyproject says what is needed, requirements.txt the exact version of each, so an
+# image has the versions the tests ran with (ISS-265). The package itself is
+# installed and then removed: that leaves exactly the dependencies, and the layer
+# caches on these two files rather than on every source edit.
 FROM python:3.12-slim-bookworm AS deps
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
@@ -28,11 +29,11 @@ WORKDIR /src
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-COPY pyproject.toml ./
+COPY pyproject.toml requirements.txt ./
 RUN mkdir -p api worker \
  && : > api/__init__.py \
  && : > worker/__init__.py \
- && pip install . \
+ && pip install -c requirements.txt . \
  && pip uninstall -y polysil-crm
 
 # ── the image that serves traffic ─────────────────────────────────────────
@@ -89,7 +90,8 @@ CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-pro
 # stage now (FS-009's PIMS sheet); the master loaders use the same install.
 FROM runtime AS tools
 USER root
-RUN pip install --no-cache-dir "psycopg[binary]>=3.2"
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -c requirements.txt "psycopg[binary]>=3.2"
 # scripts/seed_demo.py reads its database credentials from infra/.env and from
 # nowhere else. The one-shot container writes that file itself, from its own
 # environment, on the way into the seed - so the credentials never land on the

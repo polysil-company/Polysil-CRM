@@ -13,6 +13,7 @@ import { useAsyncAction } from "@/hooks/use-async-action";
 import { createLogger } from "@/lib/logger";
 
 import { Button } from "./button";
+import { buttonVariants } from "./button-variants";
 import { Checkbox } from "./checkbox";
 import { Icon } from "./icon";
 
@@ -114,6 +115,30 @@ export const Variants: Story = {
       </Button>
     </div>
   ),
+};
+
+/** Links styled as buttons, with the classes as written: the outline keeps its border. */
+export const Links: Story = {
+  render: () => (
+    <div className="flex flex-wrap items-center gap-3">
+      <a href="#primary" className={buttonVariants()}>
+        Primary link
+      </a>
+      <a href="#outline" className={buttonVariants({ variant: "outline" })}>
+        Outline link
+      </a>
+      <a href="#ghost" className={buttonVariants({ variant: "ghost" })}>
+        Ghost link
+      </a>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const borderOf = (name: string): string =>
+      getComputedStyle(canvas.getByRole("link", { name })).borderTopColor;
+    await expect(borderOf("Outline link")).not.toBe(borderOf("Primary link"));
+    await expect(borderOf("Ghost link")).toBe(borderOf("Primary link"));
+  },
 };
 
 export const Sizes: Story = {

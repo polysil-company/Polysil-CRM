@@ -28,6 +28,7 @@ Build the calculator form from `inputs`. Do not hard-code states.
 | `gravel_filter_m3` | RJ drip and mini | a choice: none, 10, 20, 25, 30 |
 | `head_unit_existing` | RJ drip and mini | a yes/no toggle: "Farmer already has a head unit" |
 | `pvc_existing` | RJ drip and mini | a yes/no toggle: "Farmer already has the PVC main line" |
+| `existing_pvc` | the same, when the toggle is on (not listed in `inputs`) | a table: `size_mm`, `qty` (metres), `rate` (rupees per metre). Send `[]` when it is empty, so the server asks for it |
 
 Other rules:
 - Outside Gujarat a quote has **one crop**, no group area, and the crop name is free text.
