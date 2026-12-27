@@ -44,6 +44,15 @@ class CropInput:
 
 
 @dataclass(frozen=True)
+class ExistingPipe:
+    """PVC the farmer already has: metres and rupees per metre (FS-117)."""
+
+    size_mm: int
+    qty: Decimal
+    rate: Decimal
+
+
+@dataclass(frozen=True)
 class QuotationInput:
     system_type: str
     crops: tuple[CropInput, ...]
@@ -62,6 +71,8 @@ class QuotationInput:
     # FS-063: AP drip takes the portal's figures
     guided_cost: Decimal | None = None
     fittings_amount: Decimal | None = None
+    # FS-117: None takes the scheme's standard figure
+    existing_pvc: tuple[ExistingPipe, ...] | None = None
 
 
 # ── masters ──────────────────────────────────────────────────────────────────

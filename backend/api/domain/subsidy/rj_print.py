@@ -160,15 +160,38 @@ def _lines(request: Mapping[str, Any], jantri: Mapping[str, Any], area: Decimal,
         out.append("The deductions for existing equipment take all of the unit cost, "
                    "so the subsidy is 0.")
     if request.get("head_unit_existing") or request.get("pvc_existing"):
-        # GAP-460: the PVC part is three fixed sizes, so a signed sheet shows the figure,
-        # 0 too. The unit cost can be smaller than it (code review F-2)
-        off = rupee(_d(jantri.get("deductions")))
-        out.append(f"Deduction for existing equipment: Rs. {_grouped(off)}.")
+        # the signed sheet shows the figure, 0 too. The unit cost can be smaller than it
+        # (FS-116 code review F-2)
+        out += _existing(request, _d(jantri.get("deductions")))
     if held is not None and held != subsidy:
         # GAP-458
         shown = total if held == whole else rupee(held)
         out.append(f"The quotation holds the subsidy to the cost: Rs. {_grouped(shown)}.")
     return tuple(out)
+
+
+def _existing(request: Mapping[str, Any], off: Decimal) -> list[str]:
+    """What came off, and the pipes it came from (FS-117). `off` is stored to the paisa."""
+    said = "Deduction for existing equipment: Rs. "
+    pipes = [(p, _d(p["qty"]), _d(p["rate"])) for p in request.get("existing_pvc") or []]
+    pipes = [row for row in pipes if row[1] > 0]
+    if not request.get("pvc_existing"):
+        return [f"{said}{_grouped(rupee(off))}."]
+    if not pipes:
+        standard = ["The existing PVC is at the scheme's standard figure."] if off > 0 else []
+        return [f"{said}{_grouped(rupee(off))}.", *standard]
+    pvc = round2(sum((qty * rate for _, qty, rate in pipes), ZERO))
+    parts = (f" (head unit {_paise(off - pvc)}, PVC {_paise(pvc)})"
+             if request.get("head_unit_existing") else "")
+    listed = "; ".join(f"{p['size_mm']} mm, {qty.normalize():f} m at Rs. {_paise(rate)}"
+                       for p, qty, rate in pipes)
+    return [f"{said}{_paise(off)}{parts}.", f"Existing PVC: {listed}."]
+
+
+def _paise(value: Decimal) -> str:
+    """12,34,567.50"""
+    whole, paise = f"{round2(value):.2f}".split(".")
+    return f"{_grouped(Decimal(whole))}.{paise}"
 
 
 def _grouped(rupees: Decimal) -> str:

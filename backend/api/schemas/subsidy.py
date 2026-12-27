@@ -15,7 +15,7 @@ import datetime as dt
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from api.schemas.leads import UUID_RE
 
@@ -113,6 +113,22 @@ class CropRequest(BaseModel):
         return _places(v, 3, "area")
 
 
+class ExistingPipe(BaseModel):
+    """One size of PVC pipe the farmer already has (FS-117)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    size_mm: int = Field(ge=16, le=500, description="Pipe size in mm, for the printed page. It "
+                                                    "changes no figure; a size may repeat.")
+    qty: Decimal = Field(ge=0, description="Metres, at most two decimals.")
+    rate: Decimal = Field(ge=0, description="Rupees per metre, at most two decimals.")
+
+    @field_validator("qty", "rate")
+    @classmethod
+    def _two_places(cls, v: Decimal, info: ValidationInfo) -> Decimal:
+        return _places(v, 2, info.field_name or "value")
+
+
 class Sump(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -158,7 +174,15 @@ class CalculateRequest(BaseModel):
     head_unit_existing: bool | None = Field(default=None,
                                             description="RJ: the farmer already has a head unit.")
     pvc_existing: bool | None = Field(default=None,
-                                      description="RJ: the farmer already has the PVC main line.")
+                                      description="RJ: the farmer already has the PVC main line. "
+                                                  "Send `existing_pvc` with it.")
+    existing_pvc: list[ExistingPipe] | None = Field(
+        default=None, max_length=20, exclude_if=lambda v: not v,
+        description="RJ drip and mini sprinkler: the PVC the farmer already has, sent when "
+                    "`pvc_existing` is true. Metres x rate of every row comes off the unit cost. "
+                    "With the switch on, always send it, empty too: an empty table is refused, "
+                    "while a missing one takes the scheme's standard figure off, with the warning "
+                    "`existing_pvc_standard`.")
     # FS-063
     guided_cost: Decimal | None = Field(
         default=None, gt=0, max_digits=14, decimal_places=2,

@@ -167,6 +167,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
 - [ ] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · backend done 27 Dec, the Print menu is built, to check on the test box
 - [ ] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · backend done 27 Dec, the field is built, to check on the test box
+- [ ] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · high · backend done 27 Dec, the table is next
 
 ---
 
@@ -1403,3 +1404,43 @@ in the same shape. Never renumber or reuse a number.
   4. A line that comes from a BOQ template has no section yet: ask for it.
 - **Order of release:** the backend first. No migration.
 - **Done when:** on the test box, a Rajasthan drip design with a section on every item prints with sub-totals A, B, C and D.
+
+### BE-059 · The farmer's existing PVC as a table on a Rajasthan design
+
+- **Status:** ✅ Done on the backend. The table on the design form is next.
+- **Asked:** 12 Oct 2026 · the client: when "PVC existing" is Yes, a table opens to enter it. Their sheet says "enter qty and rate". Today Yes always takes the same standard amount off, so the subsidy is wrong for most farmers.
+- **Backend notes:** one optional field on the calculation request: `existing_pvc`.
+
+  ```json
+  "pvc_existing": true,
+  "existing_pvc": [
+    {"size_mm": 63, "qty": "45", "rate": "85.50"},
+    {"size_mm": 90, "qty": "120", "rate": "160"}
+  ]
+  ```
+
+  | Field | Rule |
+  |---|---|
+  | `size_mm` | whole number, 16 to 500. It prints; it changes no figure. A size may repeat |
+  | `qty` | metres, at most 2 decimals |
+  | `rate` | rupees per metre, at most 2 decimals |
+
+  Metres x rate of every row comes off the unit cost. Up to 20 rows. Accepted by `POST /subsidy/calculate`, by a subsidy application and by a quotation's subsidy. The total is in `crops[].jantri.deductions`, with the head unit's.
+
+  | What is sent | Answer |
+  |---|---|
+  | the switch on, `[]` or only empty rows | 422 on `existing_pvc` |
+  | a row with metres and no rate, or a rate and no metres | 422 on `existing_pvc[1].rate` or `existing_pvc[1].qty` |
+  | three decimals, or below 0 | 422 on `existing_pvc.1.qty` |
+  | rows with the switch off, or on another system | 422 on `existing_pvc` |
+  | the switch on and no `existing_pvc` at all | the old standard amount, with the warning `existing_pvc_standard` |
+
+  The row number counts the rows sent, from 0. On an application or a quotation, a malformed cell has `calculation.` in front.
+- **Frontend then:**
+  1. On a design whose `inputs` has `pvc_existing`: when the switch "Farmer already has the PVC main line" is on, show a table: Size (mm), Metres, Rate per metre, and the total. Start with 63, 75 and 90. Allow more rows.
+  2. Switch on: always send `existing_pvc`, `[]` when nothing is typed. Switch off: leave it out.
+  3. Show the errors at the row. `PLACED_PATH` in `subsidy-calculator.tsx` needs the new paths.
+  4. Read it back: `designSchema` in `subsidy-applications.schemas.ts` drops a field it does not list. Without it, a design opened and saved again loses its table and takes the standard amount.
+  5. A design saved before this opens with an empty table to fill in.
+- **Order of release:** the backend first. Today's screen keeps working, with the warning. No migration.
+- **Done when:** on the test box, a Rajasthan drip design with two pipes shows their total in the deductions, a quotation made from its application shows the same, and the print lists the pipes.

@@ -2676,14 +2676,14 @@ def f_state_formulas() -> None:
          ("s3", "UP drip/mini: GGRC blocks, no guards,\ncap MIN(unit cost, total incl GST)", GREEN),
          ("s4", "UP/RJ sprinkler: set size from the input,\nsize x area table, blank cell = no subsidy", GREEN),
          ("s5", "CG: rates incl GST, 4 % fittings (drip),\nflat inspection outside the cap, on the share", GREEN),
-         ("s6", "RJ drip/mini: % x unit cost (+ filters,\n- existing head unit, - PVC), floor 0", GREEN)],
+         ("s6", "RJ drip/mini: % x unit cost (+ filters,\n- existing head unit, - the farmer's\nown PVC, metres x rate), floor 0", GREEN)],
         [("d1", "label tables: anchors 0.2/0.4 to 5 Ha,\nstraight line; CG to the rupee", YELLOW),
          ("d2", "one crop, no group, free crop name\noutside Gujarat", GREY),
          ("d3", "loader reads states.json + states_samples.json;\nfinds the state's scheme, else creates it", VIOLET)],
         [("n1", "THE SAMPLES FILE IS PRICING\n\nstates_samples.json holds the company's price lists.\nThe snapshot withholds it; its tests skip without it.", RED),
          ("n2", "RJ SUBSIDY CAN EXCEED THE COST\n\nThe sheet has no cap at the cost. Kept, with a warning,\nuntil the client answers (GAP-458).", RED),
          ("n3", "OVERLOADED COLUMNS\n\nA size table keeps the size in lateral_spacing; a filter's\nm3 sits in pipe_size_mm (stated limit).", RED),
-         ("n4", "Open: RJ sprinkler's template tables, the PVC\ndeduction, (GAP-459 to 461). AP: flow 69a.", YELLOW)])
+         ("n4", "Open: RJ sprinkler's template tables, the fixed\nhead unit deduction (GAP-459, 461, 703). AP: flow 69a.", YELLOW)])
 
 
 def f_subsidised_quotations() -> None:

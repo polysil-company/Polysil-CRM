@@ -271,6 +271,28 @@ async def test_another_states_scheme_keeps_its_typed_rates_on_the_quotations_dat
     assert str(ran.crops[0].lines[0].rate) == "12.50"
 
 
+async def test_the_farmers_own_pvc_travels_with_the_design(
+        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest]) -> None:
+    """FS-117: the table is stored with an application, read back as it was sent, and used by
+    the quotation made from it. A design without one has no key, and the engine sees none."""
+    fo = await _as(client, office, "field_officer")
+    pipes = [{"size_mm": 63, "qty": "45", "rate": "85.50"}, {"size_mm": 90, "qty": "120", "rate": "160"}]
+    for table in (pipes, None):
+        lead = await _lead(client, office, fo)
+        calc = {**apps_t._calc(office), "pvc_existing": True, **({"existing_pvc": table} if table else {})}
+        r = await client.post(apps_t.APPS, headers={**fo, **_key()}, json={
+            "lead_id": lead["id"], "category_code": "small_farmer", "calculation": calc})
+        assert r.status_code == 201, r.text
+        app = r.json()["data"]
+        r = await client.get(f"{apps_t.APPS}/{app['id']}/calculation-request", headers=fo)
+        design = r.json()["data"]["calculation"]
+        assert design["pvc_existing"] is True and design.get("existing_pvc", "absent") == (table or "absent")
+        r = await _post(client, fo, _body(office, lead["id"], app["id"]))
+        assert r.status_code == 201 and r.json()["data"]["subsidy"], r.text
+        used = fake_engine[-1].existing_pvc
+        assert (used and [p.model_dump(mode="json") for p in used]) == table
+
+
 async def test_a_category_that_no_longer_applies_and_a_moved_figure_are_told(
         client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest],
         sessions: Sessions) -> None:
