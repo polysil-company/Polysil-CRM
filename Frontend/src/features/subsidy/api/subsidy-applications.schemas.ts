@@ -220,6 +220,7 @@ const designSchema = z
     gravel_filter_m3: z.union([decimal, z.number()]).nullish(),
     head_unit_existing: z.boolean().nullish(),
     pvc_existing: z.boolean().nullish(),
+    existing_pvc: z.array(z.object({ size_mm: z.number(), qty: decimal, rate: decimal })).nullish(),
     guided_cost: decimal.nullish(),
     fittings_amount: decimal.nullish(),
   })
@@ -245,6 +246,12 @@ const designSchema = z
     gravelFilterM3: wire.gravel_filter_m3 ?? null,
     headUnitExisting: wire.head_unit_existing ?? false,
     pvcExisting: wire.pvc_existing ?? false,
+    /** SUBS-026 · Empty on a design saved before the table. */
+    existingPvc: (wire.existing_pvc ?? []).map((pipe) => ({
+      sizeMm: pipe.size_mm,
+      qty: pipe.qty,
+      rate: pipe.rate,
+    })),
     guidedCost: wire.guided_cost ?? null,
     fittingsAmount: wire.fittings_amount ?? null,
   }));

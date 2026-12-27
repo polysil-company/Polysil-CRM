@@ -57,6 +57,7 @@ import { cn } from "@/lib/utils";
 
 import { BoqProductPicker } from "./boq-product-picker";
 import { CropPicker } from "./crop-picker";
+import { ExistingPvcTable } from "./existing-pvc-table";
 
 const log = createLogger({
   file: "features/subsidy/components/calculator-inputs.tsx",
@@ -942,6 +943,15 @@ export function SchemeInputsCard({
               error={problems.pvc_existing}
               onChange={(pvcExisting) => {
                 set({ pvcExisting });
+              }}
+            />
+          ) : null}
+          {asks("pvc_existing") && draft.scheme.pvcExisting ? (
+            <ExistingPvcTable
+              pipes={draft.scheme.existingPvc}
+              problems={problems}
+              onChange={(existingPvc) => {
+                set({ existingPvc });
               }}
             />
           ) : null}

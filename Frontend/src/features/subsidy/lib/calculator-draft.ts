@@ -1,5 +1,6 @@
 import type {
   CalculateRequest,
+  ExistingPipeRequest,
   FieldSection,
   SubsidyCalculation,
   Nozzle,
@@ -75,6 +76,16 @@ export interface CalculatorDraft {
   readonly filledFrom: FilledFrom | null;
 }
 
+/** SUBS-026 · One size of PVC pipe the farmer already has, as typed. */
+export interface DraftPipe {
+  readonly key: string;
+  readonly sizeMm: string;
+  /** Metres. */
+  readonly qty: string;
+  /** Rupees per metre. */
+  readonly rate: string;
+}
+
 /** What the designer chose for a scheme's extra inputs, as typed. */
 export interface SchemeInputsDraft {
   /** "" until a set size is chosen. */
@@ -85,9 +96,24 @@ export interface SchemeInputsDraft {
   readonly gravelFilterM3: string;
   readonly headUnitExisting: boolean;
   readonly pvcExisting: boolean;
+  /** SUBS-026 · Kept while the switch is off, and sent only while it is on. */
+  readonly existingPvc: readonly DraftPipe[];
   /** Rupees, as the AP MIP portal prints them. */
   readonly guidedCost: string;
   readonly fittingsAmount: string;
+}
+
+/** SUBS-026 · The sizes the table starts with (BE-059). */
+const STARTING_PIPE_SIZES = ["63", "75", "90"] as const;
+/** The most rows the backend takes. */
+export const MAX_PIPES = 20;
+
+export function emptyPipe(sizeMm = ""): DraftPipe {
+  return { key: createRequestId(), sizeMm, qty: "", rate: "" };
+}
+
+export function startingPipes(): readonly DraftPipe[] {
+  return STARTING_PIPE_SIZES.map((size) => emptyPipe(size));
 }
 
 export function emptySchemeInputs(): SchemeInputsDraft {
@@ -98,6 +124,7 @@ export function emptySchemeInputs(): SchemeInputsDraft {
     gravelFilterM3: "0",
     headUnitExisting: false,
     pvcExisting: false,
+    existingPvc: startingPipes(),
     guidedCost: "",
     fittingsAmount: "",
   };
@@ -115,7 +142,7 @@ export interface CalculationPlan {
 }
 
 /** A line's rate takes paise per metre (four decimals, FS-056); other money takes two. */
-const MAX_DECIMALS = { money: 2, rate: 4, area: 3, spacing: 2, qty: 3 } as const;
+const MAX_DECIMALS = { money: 2, rate: 4, area: 3, spacing: 2, qty: 3, pipe: 2 } as const;
 
 export function emptyLine(): DraftLine {
   return { key: createRequestId(), description: "", uom: "", rate: "", qty: "" };
@@ -334,6 +361,61 @@ export function planCalculation(
   return { request, problems, missing };
 }
 
+/** SUBS-026 · A row with neither metres nor a rate is left out, whatever its size. */
+export function isBlankPipe(pipe: DraftPipe): boolean {
+  return Number(pipe.qty) === 0 && Number(pipe.rate) === 0;
+}
+
+function pipeSizeProblem(value: string): string | null {
+  if (value.trim() === "") return "Enter the pipe size in mm.";
+  const size = Number(value);
+  return /^\d+$/.test(value.trim()) && size >= 16 && size <= 500
+    ? null
+    : "The size is a whole number of mm, from 16 to 500.";
+}
+
+function pipeFigureProblem(value: string, what: string): string | null {
+  return value.trim() === "" ? `Enter ${what}.` : positiveProblem(value, MAX_DECIMALS.pipe, what);
+}
+
+function existingPvcRequest(
+  pipes: readonly DraftPipe[],
+  problems: Record<string, string>,
+): ExistingPipeRequest[] {
+  return pipes
+    .filter((pipe) => !isBlankPipe(pipe))
+    .map((pipe, index) => {
+      const at = `existing_pvc[${String(index)}]`;
+      const size = pipeSizeProblem(pipe.sizeMm);
+      const qty = pipeFigureProblem(pipe.qty, "the metres");
+      const rate = pipeFigureProblem(pipe.rate, "the rate per metre");
+      if (size !== null) problems[`${at}.size_mm`] = size;
+      if (qty !== null) problems[`${at}.qty`] = qty;
+      if (rate !== null) problems[`${at}.rate`] = rate;
+      return { size_mm: Number(pipe.sizeMm), qty: pipe.qty.trim(), rate: pipe.rate.trim() };
+    });
+}
+
+/**
+ * SUBS-026 · Metres x rate in rupees, or null while either isn't a figure the backend takes. Both
+ * have at most two decimals, so the product is exact in hundredths of a paisa.
+ */
+export function pipeAmount(pipe: DraftPipe): number | null {
+  if (
+    pipeFigureProblem(pipe.qty, "the metres") !== null ||
+    pipeFigureProblem(pipe.rate, "the rate") !== null
+  ) {
+    return null;
+  }
+  return (Math.round(Number(pipe.qty) * 100) * Math.round(Number(pipe.rate) * 100)) / 10_000;
+}
+
+/** What the table takes off the unit cost, rounded to the paisa once, as the backend does. */
+export function pipesTotal(pipes: readonly DraftPipe[]): number {
+  const parts = pipes.reduce((sum, pipe) => sum + Math.round((pipeAmount(pipe) ?? 0) * 10_000), 0);
+  return Math.round(parts / 100) / 100;
+}
+
 type SchemeInputsRequest = Pick<
   CalculateRequest,
   | "pipe_size_mm"
@@ -342,6 +424,7 @@ type SchemeInputsRequest = Pick<
   | "gravel_filter_m3"
   | "head_unit_existing"
   | "pvc_existing"
+  | "existing_pvc"
   | "guided_cost"
   | "fittings_amount"
 >;
@@ -372,7 +455,15 @@ function schemeInputsRequest(
   if (asks("hydrocyclone_m3")) out.hydrocyclone_m3 = Number(scheme.hydrocycloneM3 || "0");
   if (asks("gravel_filter_m3")) out.gravel_filter_m3 = Number(scheme.gravelFilterM3 || "0");
   if (asks("head_unit_existing")) out.head_unit_existing = scheme.headUnitExisting;
-  if (asks("pvc_existing")) out.pvc_existing = scheme.pvcExisting;
+  if (asks("pvc_existing")) {
+    out.pvc_existing = scheme.pvcExisting;
+    if (scheme.pvcExisting) {
+      // SUBS-026 · Never the switch without its table: the backend would take a standard amount
+      // off in its place. Until a pipe is typed there is nothing to send.
+      out.existing_pvc = existingPvcRequest(scheme.existingPvc, problems);
+      if (out.existing_pvc.length === 0) missing.push("existing_pvc");
+    }
+  }
   if (asks("guided_cost")) {
     if (scheme.guidedCost.trim() === "") missing.push("guided_cost");
     else {
@@ -392,6 +483,16 @@ function schemeInputsRequest(
   return out;
 }
 
+function rowPaths<TRow extends { readonly key: string }>(
+  rows: readonly TRow[],
+  base: string,
+  isBlank: (row: TRow) => boolean,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    rows.filter((row) => !isBlank(row)).map((row, index) => [row.key, `${base}[${String(index)}]`]),
+  );
+}
+
 /**
  * Each row's field path. A path counts only the rows that are sent, skipping blank ones, so
  * `crops[0].lines[1]` is the second filled row, wherever it sits on screen.
@@ -400,14 +501,12 @@ export function linePaths(
   lines: readonly DraftLine[],
   base: string,
 ): Readonly<Record<string, string>> {
-  const paths: Record<string, string> = {};
-  let index = 0;
-  for (const line of lines) {
-    if (isBlankLine(line)) continue;
-    paths[line.key] = `${base}[${String(index)}]`;
-    index += 1;
-  }
-  return paths;
+  return rowPaths(lines, base, isBlankLine);
+}
+
+/** SUBS-026 · The same for the farmer's own pipes. */
+export function pipePaths(pipes: readonly DraftPipe[]): Readonly<Record<string, string>> {
+  return rowPaths(pipes, "existing_pvc", isBlankPipe);
 }
 
 /**

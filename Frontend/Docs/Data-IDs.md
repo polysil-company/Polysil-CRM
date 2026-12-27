@@ -339,6 +339,7 @@ The registry file is the source of truth; this snapshot helps reading.
 | SUBS-023 | Create a quotation from a subsidy application: its items filled in, and its subsidy saved with the quotation (`GET /subsidy-applications/{id}/calculation-request`, BE-053; `subsidy_application_id` on `POST /quotations`, BE-055) | shared | in-progress |
 | SUBS-024 | Print a state's Quotation Summary and Quotation A, for GGRC, UP and RJ (`GET /subsidy-applications/{id}/subsidy-quotation.pdf`, `GET /quotations/{id}/subsidy-quotation.pdf`, BE-057) | shared | in-progress |
 | SUBS-025 | The section of each field item on a Rajasthan drip or mini sprinkler design (`section` on a line, BE-058) | shared | in-progress |
+| SUBS-026 | The PVC pipes the farmer already has, as a table on a Rajasthan design (`existing_pvc`, BE-059) | shared | in-progress |
 | DISP-001 | Dispatch work queue — orders to ship, and the dispatch log (`GET /orders?status=approved,partially_dispatched`, `GET /dispatches`) | shared | in-progress |
 | DISP-002 | Record a dispatch on an order, void it, close the rest short (`POST /orders/{orderId}/dispatches`, `POST /dispatches/{dispatchId}/void`, `POST /orders/{orderId}/close-short`) | shared | in-progress |
 | DISP-003 | Stock on orders: Order to, availability per line, the order's warehouse and the dispatch's (`GET /stock/availability`, `warehouse_id`) | shared | in-progress |
