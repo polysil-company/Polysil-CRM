@@ -19,7 +19,6 @@ import { quotationBlockedReason, quotationTitle } from "@/features/quotations/li
 import { useCan, useSession } from "@/features/session/hooks/use-session";
 import { applicationDesignQueryOptions } from "@/features/subsidy/api/subsidy-applications.queries";
 import { isApiError } from "@/lib/api/errors";
-import { cn } from "@/lib/utils";
 
 import { QuotationBuilder } from "./quotation-builder";
 import { QuotationStart } from "./quotation-start";
@@ -115,7 +114,7 @@ function BuilderFromApplication({
         />
         <Link
           href={`/quotations/new?lead=${encodeURIComponent(lead.id)}`}
-          className={cn(buttonVariants({ variant: "outline" }))}
+          className={buttonVariants({ variant: "outline" })}
         >
           Start without the application&apos;s items
         </Link>

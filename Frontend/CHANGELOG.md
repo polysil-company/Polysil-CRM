@@ -7,11 +7,12 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-161 changes, newest first. Each title opens its entry.
+162 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
 | 2026-12-27 | [Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md) | `feature` | `SUBS-024` `SUBS-025` |
+| 2026-12-27 | [Links styled as outline buttons show their border](changelog/entries/2026-12-27--fix--DS-001--outline-links-show-their-border.md) | `fix` | `DS-001` |
 | 2026-12-25 | [Word and Excel files are checked on the test box](changelog/entries/2026-12-25--docs--DOC-002--word-and-excel-files-are-checked-on-the-test-box.md) | `docs` | `DOC-002` `DOC-001` `SITE-001` |
 | 2026-12-25 | [Attach Word and Excel files to a sales order](changelog/entries/2026-12-25--feature--DOC-002--attach-word-and-excel-files-to-a-sales-order.md) | `feature` | `DOC-002` `DOC-001` |
 | 2026-12-25 | [The Sales type line says that saving calculates the subsidy](changelog/entries/2026-12-25--fix--SUBS-023--the-sales-type-line-says-the-save-calculates-the-subsidy.md) | `fix` | `SUBS-023` `QUOT-004` |
@@ -217,6 +218,36 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 - `application-design.test.ts`: a filled quotation keeps the sections.
 - Stories for the menu and for the rows with and without sections.
 - In the browser on mocks, on a phone and a desktop, in light and dark.
+
+### Links styled as outline buttons show their border
+
+`fix` · `DS-001` · Claude · [entry](changelog/entries/2026-12-27--fix--DS-001--outline-links-show-their-border.md)
+
+#### Before
+
+A link styled as an outline button had no border, while a real button beside it had one. About 40 links were affected, for example **Call**, **WhatsApp** and **New quotation** on a lead, **Edit** on a dealer, **Raise a complaint** on an order and **Back to all leads**.
+
+#### Now
+
+Every such link shows its border. Sizes and all other button styles are as before.
+
+#### Discussion
+
+- The shared button classes set a transparent border, and the outline style added a visible one. `Button` settles that clash with `cn`; a link styled with `buttonVariants(...)` got both classes, and the transparent one won.
+- The fix is in the button styles, not in each link: every variant now names its own border colour. New links are right without anything to remember.
+- Two links that worked around it with `cn(...)` no longer need to.
+
+#### Files changed
+
+- `src/components/ui/button-variants.ts`: the border colour moves from the shared classes to each variant.
+- `quotation-builder-pages.tsx`, `application-actions.tsx`: the workaround removed.
+- `docs/Backend-Tasks.md`: the subsidy for Maharashtra and Madhya Pradesh is out of scope, as the client has no data for it.
+
+#### Tests
+
+- `button-variants.test.ts`: each variant has one border colour, and only the outline's is visible.
+- `button.stories.tsx`: a Links story that checks the colours in a real browser.
+- In the browser on mocks, on a phone and a desktop, in light and dark: the outline links on a lead, a dealer, an order, the org chart and a not-found page.
 
 ## 25 December 2026
 
