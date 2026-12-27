@@ -44,6 +44,8 @@ PRE_AUTH = {
     "auth_classify_refresh": "p_refresh_hash text",
     "auth_revoke_sessions": "p_session_id uuid, p_family_id uuid",
     # FS-005: the public quotation link, two more definer functions on app_anon
+    # FS-111: a month's usage counts; the API checks the key first
+    "usage_month": "p_from date",
     "quotation_public_view": "p_token text",
     "quotation_public_open": "p_token text, p_user_agent text",
     # FS-003a: the public enquiry form and QR codes, five more

@@ -64,6 +64,7 @@ UNGATED_PREFIXES: dict[str, str] = {
     "/api/v1/ratings": "a partner rates its own orders; staff read through RLS (FS-043)",
 }
 UNGATED: dict[str, str] = {
+    "GET /api/v1/usage": "opened by the usage key, not a sign-in; counts only (FS-111)",
     "GET /api/v1/approvals/thresholds": "staff only, checked in the handler",
     "GET /api/v1/dealer-commissions/mine": "a dealer's own commissions: the handler refuses staff, partner_commission_list() answers only the partner claim (FS-110, D-13)",
     "GET /api/v1/users/reports-to-choices": "staff with users.create or users.edit, checked in the definer and the service (FS-099)",
