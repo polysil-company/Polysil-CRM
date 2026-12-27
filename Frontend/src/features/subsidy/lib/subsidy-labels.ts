@@ -90,6 +90,7 @@ const WARNING_TITLES: Readonly<Record<string, string>> = {
   no_unit_cost_for_size: "No subsidy rate for this set size at this area",
   subsidy_above_cost: "The scheme's sheet gives a subsidy above the cost",
   unit_cost_below_zero: "The deductions are more than the unit cost",
+  existing_pvc_standard: "A standard amount was taken off for the existing PVC",
   pipe_size_ignored: "This scheme sets the pipe size by area",
   guided_cost_above_cost: "The guided cost is more than the cost",
   fittings_above_material: "The fittings amount is more than the lines",

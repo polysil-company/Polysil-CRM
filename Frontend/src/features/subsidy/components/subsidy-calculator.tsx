@@ -64,7 +64,7 @@ type Drafts = Readonly<Record<SystemType, CalculatorDraft>>;
 
 /** The paths an input on screen shows; anything else is listed above the figures. */
 const PLACED_PATH =
-  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(product_id|description|uom|rate|qty|section))|head_lines\[\d+\]\.(product_id|description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|guided_cost|fittings_amount)$/;
+  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(product_id|description|uom|rate|qty|section))|head_lines\[\d+\]\.(product_id|description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|existing_pvc((\[\d+\]|\.\d+)\.(size_mm|qty|rate))?|guided_cost|fittings_amount)$/;
 
 const UNPLACED_NAMES: Readonly<Record<string, string>> = {
   crops: "Crop blocks",

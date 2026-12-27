@@ -5,7 +5,7 @@ import type {
 import type { Nozzle, SystemType } from "@/features/subsidy/api/subsidy.schemas";
 import { createRequestId } from "@/lib/api/request-id";
 
-import { emptyLine, type CalculatorDraft, type DraftLine } from "./calculator-draft";
+import { emptyLine, startingPipes, type CalculatorDraft, type DraftLine } from "./calculator-draft";
 import { tidyRate } from "./template-fill";
 
 /**
@@ -154,6 +154,15 @@ export function draftOfDesign(
       gravelFilterM3: sizeOf(design.gravelFilterM3),
       headUnitExisting: design.headUnitExisting,
       pvcExisting: design.pvcExisting,
+      existingPvc:
+        design.existingPvc.length === 0
+          ? startingPipes()
+          : design.existingPvc.map((pipe) => ({
+              key: createRequestId(),
+              sizeMm: String(pipe.sizeMm),
+              qty: pipe.qty,
+              rate: pipe.rate,
+            })),
       guidedCost: design.guidedCost ?? "",
       fittingsAmount: design.fittingsAmount ?? "",
     },
