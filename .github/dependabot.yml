@@ -1,9 +1,8 @@
 # Weekly dependency updates, raised as pull requests into integration so they pass the
 # same checks as any other change.
 #
-# Dependabot reads this file from main, so updates start once it reaches main. Security
-# updates ignore target-branch and always open against main: change their base branch
-# to integration before merging. See docs/CI-CD.md.
+# Dependabot reads this file from the default branch, integration. Security updates
+# open against it too, whatever target-branch says. See docs/CI-CD.md.
 
 version: 2
 
@@ -24,6 +23,9 @@ updates:
       frontend-minor-and-patch:
         update-types: [minor, patch]
 
+  # Security updates only: 0 turns the weekly ones off. Dependabot raises each line of
+  # requirements.txt by itself, and many of them only work together. Use
+  # backend/scripts/lock_libraries.py, which works out the whole set.
   - package-ecosystem: pip
     directory: /backend
     target-branch: integration
@@ -32,12 +34,7 @@ updates:
       day: monday
       time: "09:00"
       timezone: Asia/Kolkata
-    cooldown:
-      default-days: 7
-    open-pull-requests-limit: 5
-    groups:
-      backend-minor-and-patch:
-        update-types: [minor, patch]
+    open-pull-requests-limit: 0
 
   - package-ecosystem: github-actions
     directory: /

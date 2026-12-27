@@ -25,11 +25,21 @@ def header(text: str) -> str:
     return "".join(lines[:end])
 
 
+def locked_names(text: str) -> set[str]:
+    lines = [line for line in text.splitlines() if line[:1].isalnum()]
+    return {line.split("==")[0] for line in lines}
+
+
 def main(names: list[str]) -> int:
     newer = ["--upgrade"] if names == ["--all"] else [f"--upgrade-package={n}" for n in names]
-    top = header(LOCK.read_text(encoding="utf-8"))
+    text = LOCK.read_text(encoding="utf-8")
+    unknown = [n for n in names if n != "--all" and n not in locked_names(text)]
+    if unknown:  # uv ignores a name it does not know, which looks like success
+        print(f"not in {LOCK.name}: {', '.join(unknown)}", file=sys.stderr)
+        return 2
+    top = header(text)
     done = subprocess.run(
-        [sys.executable, "-m", "uv", "pip", "compile", "pyproject.toml", "--extra", "dev",
+        [sys.executable, "-m", "uv", "pip", "compile", "pyproject.toml", "--all-extras",
          # Linux for the image and CI, and the Windows-only entries for a laptop
          "--universal", "--python-version", "3.12", "--no-header", "--quiet",
          "--output-file", str(LOCK), *newer], cwd=ROOT, check=False)

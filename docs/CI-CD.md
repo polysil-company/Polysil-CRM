@@ -226,12 +226,12 @@ To add or change a library, edit `backend/pyproject.toml`, then run `pip install
 
 ## Dependabot
 
-[dependabot.yml](../.github/dependabot.yml) proposes updates every Monday at 09:00 IST. It covers `Frontend/` (npm), `backend/` (pip, read from `requirements.txt` and `pyproject.toml` ([PEP 621 support](https://github.blog/changelog/2022-10-24-dependabot-updates-support-for-the-python-pep-621-standard/))), and the GitHub Actions the workflows use.
+[dependabot.yml](../.github/dependabot.yml) proposes updates every Monday at 09:00 IST. It covers `Frontend/` (npm) and the GitHub Actions the workflows use. For `backend/` it proposes security updates only; other backend updates go through `scripts/lock_libraries.py`, because many of those libraries only work together.
 
 - **Where updates go:** version updates open against `integration`. Minor and patch updates are grouped into one pull request per app.
-- **Waiting period:** npm and pip updates wait 7 days after a release ([cooldown](https://github.blog/changelog/2025-07-01-dependabot-supports-configuration-of-a-minimum-package-age/)). That gives the community time to catch a compromised release.
-- **Security updates:** they always open against `main`, whatever `target-branch` says ([Dependabot options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)). Change their base branch to `integration` before merging.
-- **When it starts:** Dependabot reads this file from `main`, so updates start once it reaches `main`.
+- **Waiting period:** npm updates wait 7 days after a release ([cooldown](https://github.blog/changelog/2025-07-01-dependabot-supports-configuration-of-a-minimum-package-age/)). That gives the community time to catch a compromised release.
+- **Security updates:** they always open against the default branch, `integration`, whatever `target-branch` says ([Dependabot options](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference)).
+- **Which copy counts:** Dependabot reads this file from the default branch, `integration`.
 
 ## Stay within the free minutes
 
@@ -273,7 +273,7 @@ To stay inside the allowance:
 | An alert issue opened | Open the run linked in the issue. The issue closes itself when a later commit passes. |
 | "Arrived through a pull request" failed, but you used one | GitHub linked the commit late. Re-run the job. If it fails again, check that the pull request targeted this branch. |
 | Nightly never runs | `nightly.yml` isn't on `main` yet. |
-| No Dependabot pull requests | `dependabot.yml` isn't on `main` yet, or the app's folder isn't on `integration` yet. |
+| No Dependabot pull requests | `dependabot.yml` isn't on `integration`, or there is nothing to update. Backend updates come only for security. |
 
 ## History
 

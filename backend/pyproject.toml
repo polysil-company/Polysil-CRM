@@ -47,7 +47,8 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+# pip does not read requirements.txt for the build tool, so its version is here
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

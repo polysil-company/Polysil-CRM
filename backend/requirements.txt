@@ -43,6 +43,7 @@ certifi==2026.11.20
     #   httpcore
     #   httpx
     #   requests
+    #   sentry-sdk
 cffi==2.1.1
     # via
     #   argon2-cffi-bindings
@@ -214,6 +215,8 @@ s3transfer==0.19.5
     # via boto3
 schemathesis==4.36.5
     # via polysil-crm (pyproject.toml)
+sentry-sdk==3.1.0
+    # via polysil-crm (pyproject.toml)
 sortedcontainers==2.4.0
     # via hypothesis
 sqlalchemy==2.1.10
@@ -269,6 +272,7 @@ urllib3==2.8.1
     # via
     #   botocore
     #   requests
+    #   sentry-sdk
 uvicorn==0.58.0
     # via polysil-crm (pyproject.toml)
 uvloop==0.24.0 ; platform_python_implementation != 'PyPy' and sys_platform != 'cygwin' and sys_platform != 'win32'

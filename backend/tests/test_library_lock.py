@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import deploy_staging  # noqa: E402
+import lock_libraries  # noqa: E402
 
 FILE = "requirements.txt"
 
@@ -38,12 +39,19 @@ def _locked() -> dict[str, str]:
 def test_every_library_we_ask_for_has_a_version_that_fits() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     locked = _locked()
-    asked = [Requirement(r) for r in
-             [*project["dependencies"], *project["optional-dependencies"]["dev"]]]
+    extras = project["optional-dependencies"].values()
+    asked = [Requirement(r) for r in [*project["dependencies"], *(r for e in extras for r in e)]]
     assert len(asked) > 20
     have = {str(r): locked.get(canonicalize_name(r.name), "0") for r in asked}
     wrong = [str(r) for r in asked if not r.specifier.contains(have[str(r)], prereleases=True)]
     assert not wrong, f"run scripts/lock_libraries.py: {wrong}"
+
+
+def test_a_misspelt_library_name_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    before = (ROOT / FILE).read_bytes()
+    assert lock_libraries.main(["fastapii"]) == 2
+    assert "fastapii" in capsys.readouterr().err
+    assert (ROOT / FILE).read_bytes() == before
 
 
 def test_the_image_installs_the_locked_versions() -> None:
