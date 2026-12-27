@@ -1246,13 +1246,13 @@ in the same shape. Never renumber or reuse a number.
   - **Versions:** production's frontend and API come from the same `staging` commit, with #294 and #296.
   - **Price lists (3):** the GGRC subsidised list (13 June 2026, 327 items) is in force, and so is UP's.
   - **Schemes (4):** GGRC, AP, CG, RJ and UP are loaded.
-  - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). **Waiting on the client** for both states' subsidy rules.
+  - **The client's quotation (5):** the log has no refusal, because nobody has saved a subsidy on a production quotation yet. Production's subsidised leads are mostly in Maharashtra (6) and MP (1), which have no scheme (`no_scheme_for_state`). Both states' subsidy is **out of scope** (27 Dec): the client didn't ask for it and has no data for it.
   - **Farmers' portal (6):** `consumer_portal` is on.
 - **Done 22 Dec:** `frontend-prod` from `staging` (#301); production now has #299's screens.
 - **Closed 22 Dec:**
   - **Public website:** changes were saved on production.
   - **GGRC subsidy:** checked on the test box, not on production, because production holds real customers. There, **Create quotation** on SA/GJ/2026-27/00004 and **Save the subsidy** gave the application's own figures. Production runs the same release (#305), and the first real quotation will be the first subsidy saved there.
-  - **Waiting on the client:** how the quotation prints when the items' total and the subsidy's cost differ (BE-053), and the subsidy rules for Maharashtra and MP.
+  - **Waiting on the client:** how the quotation prints when the items' total and the subsidy's cost differ (BE-053). The subsidy for Maharashtra and MP is out of scope (27 Dec).
 
 ### BE-053 · The design a subsidy application was made from
 

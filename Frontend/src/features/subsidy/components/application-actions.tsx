@@ -70,7 +70,6 @@ import { isApiError, readFieldErrors } from "@/lib/api/errors";
 import { saveFile } from "@/lib/api/save-file";
 import { todayInIndia } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
-import { cn } from "@/lib/utils";
 
 import { SubsidyPrintMenu } from "./subsidy-print-menu";
 
@@ -182,7 +181,7 @@ export function ApplicationActions({
       {canQuote && application.status !== "cancelled" ? (
         <Link
           href={`/quotations/new?lead=${encodeURIComponent(application.lead.id)}&application=${encodeURIComponent(application.id)}`}
-          className={cn(buttonVariants({ variant: "outline" }))}
+          className={buttonVariants({ variant: "outline" })}
         >
           <Icon icon={Invoice03Icon} />
           Create quotation
