@@ -168,9 +168,9 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · checked on the test box 27 Dec
 - [x] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · checked on the test box 27 Dec
 - [x] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · checked on the test box 28 Dec
-- [ ] **BE-060** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · backend done 29 Dec
 - [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
+- [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · backend done 29 Dec
 
 ---
 
@@ -1475,7 +1475,7 @@ in the same shape. Never renumber or reuse a number.
 - **Done in:** —
 - **Backend notes:** —
 
-### BE-060 · Installation with GST on a subsidised quotation and its order
+### BE-062 · Installation with GST on a subsidised quotation and its order
 
 - **Status:** ✅ Done on the backend. The screens are to build.
 - **Asked:** 28 Dec 2026 · the client: "Add installation charges (& its GST) in GGRC/UP Quotation format for Sales order and dispatch purpose".
