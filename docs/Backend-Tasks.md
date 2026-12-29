@@ -170,7 +170,7 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · checked on the test box 28 Dec
 - [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
-- [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · backend done 29 Dec
+- [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · screens built 29 Dec, to check on the test box
 
 ---
 
@@ -1477,7 +1477,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-062 · Installation with GST on a subsidised quotation and its order
 
-- **Status:** ✅ Done on the backend. The screens are to build.
+- **Status:** ✅ Done on the backend (#334). The screens are built (29 Dec, on mocks), to check on the test box.
 - **Asked:** 28 Dec 2026 · the client: "Add installation charges (& its GST) in GGRC/UP Quotation format for Sales order and dispatch purpose".
 - **Backend notes:** a subsidised quotation now carries its subsidy calculation's installation as the **Installation Charges** row, at 5 % GST. The order made from it has the same row. No new field and no new endpoint: `installation` and `totals.installation`, which commercial documents already have, are filled. The PDFs, the farmer's link and the exports show it without a change.
 
@@ -1502,6 +1502,7 @@ in the same shape. Never renumber or reuse a number.
   2. The builder, for a subsidised quotation made from an application: say that installation is added on the save, or its total looks too low.
   3. Show the texts of the new codes.
   4. The notice in `quotation-subsidy.tsx` ("It can include installation, inspection, insurance and training, which the lines don't"): take installation out.
+- **Built (29 Dec):** all four. The order's edit form has the same note as the builder. The warnings show the backend's own text, on the answer of the save that made them.
 - **Not in this:** the head unit split by area on the quotation and the order. It waits on the client.
 - **Order of release:** the backend first. Today's screens keep working. One migration (115).
 - **Done when:** on the test box, a Gujarat drip application with an installation rate becomes a quotation with the row, and the order from it has the same row and total.

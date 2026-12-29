@@ -6,7 +6,7 @@ import type {
   SalesType,
   TaxTreatment,
 } from "@/features/quotations/api/quotations.schemas";
-import { EMPTY_VALUE, formatNumber } from "@/lib/format";
+import { EMPTY_VALUE, formatInr, formatNumber } from "@/lib/format";
 
 export const QUOTATION_STATUS_LABELS: Readonly<Record<QuotationStatus, string>> = {
   draft: "Draft",
@@ -217,21 +217,52 @@ interface SavedCharge {
 
 /**
  * QUOT-015, QUOT-016 · The totals rows for a document's charges, in print order: one per charge
- * it carries, labelled with its GST. Charges are taxed inside the taxable value.
+ * it carries, labelled with its GST. Charges are taxed inside the taxable value. QUOT-014 · A
+ * subsidised document's charge is its calculation's, never typed (BE-062), so its row says so.
  */
-export function chargeTotalRows(document: {
-  readonly freight: SavedCharge | null;
-  readonly installation: SavedCharge | null;
-  readonly fittings: SavedCharge | null;
-}): {
+export function chargeTotalRows(
+  document: {
+    readonly freight: SavedCharge | null;
+    readonly installation: SavedCharge | null;
+    readonly fittings: SavedCharge | null;
+  },
+  subsidised: boolean,
+): {
   readonly kind: keyof typeof CHARGE_LABELS;
   readonly label: string;
   readonly amount: string;
+  readonly note?: string;
 }[] {
   return (["freight", "installation", "fittings"] as const).flatMap((kind) => {
     const charge = document[kind];
     return charge === null
       ? []
-      : [{ kind, label: chargeLabel(kind, charge), amount: charge.amount }];
+      : [
+          {
+            kind,
+            label: chargeLabel(kind, charge),
+            amount: charge.amount,
+            ...(subsidised ? { note: "From the subsidy calculation" } : {}),
+          },
+        ];
   });
+}
+
+/**
+ * QUOT-014, SUBS-023 · Why a subsidised document's total looks low while it is being built: the
+ * preview never has the installation, which each save takes from the subsidy calculation (BE-062).
+ * Null when there is none to add.
+ */
+export function installationToCome(from: {
+  /** The installation already on the saved quotation or order. */
+  readonly saved?: SavedCharge | null;
+  /** The application's installation, in rupees a hectare; null when it has none. */
+  readonly ratePerHa?: string | null;
+}): string | null {
+  if (from.saved != null) {
+    return `This total is without installation: ${formatInr(from.saved.amount, { paise: true })} and its GST, from the subsidy calculation. Saving keeps it.`;
+  }
+  return Number(from.ratePerHa ?? "0") > 0
+    ? "This total is without installation. It is added, with its GST, when the subsidy is saved."
+    : null;
 }

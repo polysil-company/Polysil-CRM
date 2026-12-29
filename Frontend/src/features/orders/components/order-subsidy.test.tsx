@@ -61,7 +61,13 @@ const CALCULATION = {
 };
 
 /** A subsidised quotation on a qualified drip lead in Gujarat, its subsidy calculated. */
-async function subsidisedQuotation({ withSubsidy = true } = {}): Promise<Quotation> {
+async function subsidisedQuotation({
+  withSubsidy = true,
+  calculation = CALCULATION,
+}: {
+  withSubsidy?: boolean;
+  calculation?: typeof CALCULATION & { installation_rate_per_ha?: string };
+} = {}): Promise<Quotation> {
   const lead = mockDb.leads.find((item) => item.stage === "qualified");
   const product = MOCK_PRODUCTS[0];
   if (lead === undefined || product === undefined) throw new Error("No qualified lead or product");
@@ -87,7 +93,7 @@ async function subsidisedQuotation({ withSubsidy = true } = {}): Promise<Quotati
   });
   return withSubsidy
     ? setQuotationSubsidy(draft.id, {
-        body: { category_code: "small_farmer", calculation: CALCULATION },
+        body: { category_code: "small_farmer", calculation },
         idempotencyKey: nextKey(),
       })
     : draft;
@@ -139,6 +145,34 @@ describe("[SO-008] A subsidised order, through the API", () => {
     // paid by the farmer's share, never above the total (`subsidy-completion.md` §1)
     const share = Math.min(Number(order.totals.total), Number(quotation.subsidy?.farmerShare));
     expect(order.payable).toBe(share.toFixed(2));
+  });
+
+  it("carries the quotation's installation, and says when it had none (BE-062)", async () => {
+    signInAs("admin");
+    const calculation = { ...CALCULATION, installation_rate_per_ha: "3000" };
+    const quotation = await subsidisedQuotation({ calculation });
+    accept(quotation);
+    const order = await placeFrom(quotation, "subsidised");
+    expect(order.installation).toMatchObject({ amount: "3060.00", gstSlab: "5.000" });
+    expect(order.totals.total).toBe(quotation.totals.total);
+
+    renderWithProviders(<OrderDetail orderId={order.id} />);
+    const totals = await screen.findByLabelText("Totals", {}, { timeout: 4000 });
+    const label = within(totals).getByText("Installation charges (GST 5%)");
+    expect(within(label).getByText("From the subsidy calculation")).toBeInTheDocument();
+  });
+
+  it("is made without installation from a quotation accepted before it (BE-062)", async () => {
+    signInAs("admin");
+    const calculation = { ...CALCULATION, installation_rate_per_ha: "3000" };
+    const quotation = await subsidisedQuotation({ calculation });
+    accept(quotation);
+    const stored = mockDb.quotations.find((item) => item.id === quotation.id);
+    if (stored === undefined) throw new Error("No quotation");
+    stored.installation = null;
+    const order = await placeFrom(quotation, "subsidised");
+    expect(order.installation).toBeNull();
+    expect(order.warnings.join()).toContain("installation_not_on_quotation");
   });
 
   it("refuses a quotation of the wrong type, one without its subsidy, and a dealer", async () => {

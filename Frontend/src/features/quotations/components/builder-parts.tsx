@@ -243,7 +243,14 @@ function ChargeRow({ kind, priced }: { kind: ChargeKind; priced: PricedLines }):
 }
 
 /** The totals, a pricing failure with "Price again", and the pricing notes. */
-export function PricedSummary({ priced }: { priced: PricedLines }): React.JSX.Element {
+export function PricedSummary({
+  priced,
+  note = null,
+}: {
+  priced: PricedLines;
+  /** What these totals leave out, in a sentence; null when nothing. */
+  note?: string | null;
+}): React.JSX.Element {
   return (
     <>
       <BuilderTotals
@@ -256,6 +263,11 @@ export function PricedSummary({ priced }: { priced: PricedLines }): React.JSX.El
         intraState={priced.snapshot?.preview.intraState ?? true}
         stale={priced.pricing}
       />
+      {note === null || priced.totals === null ? null : (
+        <p role="note" className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      )}
       {priced.documentError === null ? null : (
         <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
           {priced.documentError}

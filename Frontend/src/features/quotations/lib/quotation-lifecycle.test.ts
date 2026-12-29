@@ -215,6 +215,11 @@ describe("[QUOT-006] lifecycleRefusal", () => {
     });
     expect(lifecycleRefusal(refusal(422, "no_approver")).stale).toBe(false);
     expect(lifecycleRefusal(refusal(422, "no_lines")).stale).toBe(false);
+    // BE-062 · a draft from before its installation was on it
+    expect(lifecycleRefusal(refusal(422, "installation_not_current"))).toMatchObject({
+      title: "Save the quotation again first",
+      stale: false,
+    });
   });
 });
 

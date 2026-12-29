@@ -211,6 +211,13 @@ export function lifecycleRefusal(error: unknown): LifecycleRefusal {
         message: "A subsidised quotation is sent with its subsidy. Calculate it on the quotation.",
         stale: false,
       };
+    case "installation_not_current":
+      return {
+        title: "Save the quotation again first",
+        message:
+          "The installation from its subsidy calculation isn't on it yet. Edit the quotation, save it, then try again.",
+        stale: false,
+      };
     case "subsidy_scheme_changed":
       return {
         title: "The lead's subsidy scheme changed",
