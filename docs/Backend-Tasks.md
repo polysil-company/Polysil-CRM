@@ -167,7 +167,8 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
 - [x] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · checked on the test box 27 Dec
 - [x] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · checked on the test box 27 Dec
-- [ ] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · backend done 27 Dec, the table is built, to check on the test box
+- [x] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · checked on the test box 28 Dec
+- [ ] **BE-060** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · backend done 29 Dec
 - [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
 
@@ -1409,7 +1410,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-059 · The farmer's existing PVC as a table on a Rajasthan design
 
-- **Status:** ✅ Done on the backend. The table is on the design form (SUBS-026). To check on the test box.
+- **Status:** ✅ Done on the backend. The table is on the design form (SUBS-026). Checked on the test box on 28 Dec: the calculator, the application, the quotation and the print. In production since #332.
 - **Asked:** 12 Oct 2026 · the client: when "PVC existing" is Yes, a table opens to enter it. Their sheet says "enter qty and rate". Today Yes always takes the same standard amount off, so the subsidy is wrong for most farmers.
 - **Backend notes:** one optional field on the calculation request: `existing_pvc`.
 
@@ -1473,3 +1474,34 @@ in the same shape. Never renumber or reuse a number.
 - **Done when:** the client answers, and the contract is written here.
 - **Done in:** —
 - **Backend notes:** —
+
+### BE-060 · Installation with GST on a subsidised quotation and its order
+
+- **Status:** ✅ Done on the backend. The screens are to build.
+- **Asked:** 28 Dec 2026 · the client: "Add installation charges (& its GST) in GGRC/UP Quotation format for Sales order and dispatch purpose".
+- **Backend notes:** a subsidised quotation now carries its subsidy calculation's installation as the **Installation Charges** row, at 5 % GST. The order made from it has the same row. No new field and no new endpoint: `installation` and `totals.installation`, which commercial documents already have, are filled. The PDFs, the farmer's link and the exports show it without a change.
+
+  | Rule | |
+  |---|---|
+  | Nobody types it | an amount sent on a subsidised quotation or order is 422 `charge_not_allowed`. `null` is ignored |
+  | When it changes | on every save of the subsidy and of the draft, so read `installation` and `totals` from the answer |
+  | `POST /pricing/quote-lines` | never has it: the calculation runs on the save |
+  | Freight and fittings | still refused on a subsidised document |
+
+  | New code | Where | What to show |
+  |---|---|---|
+  | 422 `installation_not_current` | send, and a discount approval request, on a draft from before this change | the message; any save of the draft fixes it |
+  | warning `discount_approval_cancelled` | `PUT /quotations/{id}/subsidy` | the total changed: ask for the approval again |
+  | warning `installation_added` | a revision of a quotation from before this change | its total went up by the installation |
+  | warning `installation_gst_differs` | a subsidy save, a revision | the GST here and in the calculation are not the same |
+  | warning `installation_not_on_quotation` | an order from a quotation accepted before this change | the order has no installation |
+
+  Each warning is `code: text`, as the others are.
+- **Frontend then:**
+  1. Subsidised quotation and order: the totals should already show "Installation charges (GST 5%)", as `chargeTotalRows` reads the same fields. Check it, and add "From the subsidy calculation".
+  2. The builder, for a subsidised quotation made from an application: say that installation is added on the save, or its total looks too low.
+  3. Show the texts of the new codes.
+  4. The notice in `quotation-subsidy.tsx` ("It can include installation, inspection, insurance and training, which the lines don't"): take installation out.
+- **Not in this:** the head unit split by area on the quotation and the order. It waits on the client.
+- **Order of release:** the backend first. Today's screens keep working. One migration (115).
+- **Done when:** on the test box, a Gujarat drip application with an installation rate becomes a quotation with the row, and the order from it has the same row and total.

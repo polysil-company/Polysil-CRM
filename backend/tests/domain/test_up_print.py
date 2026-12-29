@@ -132,13 +132,15 @@ A. Head unit
 1 | Filter | Nos. | 4,000.10 | 1 | 4,000.10
 2 | Valve | Nos. | 250.25 | 2 | 500.50
 | Sub-total Head Unit, full | | | | 4,500.60
-| Share of the head unit by area (A) | | | | 1,500.20
+| Share of the head unit by area, 1 of 3 Ha (A) | | | | 1,500.20
 B. Field unit including secondary transportation
 3 | Pipe | Mtr. | 10.00 | 100 | 1,000.00
 4 | Tee | Mtr. | 8.00 | 25 | 200.00
 | Sub-total Field Unit (B) | | | | 1,200.00
 | Head Unit + Field Unit (A+B) without GST | | | | 2,700.20
 | Installation Charges (C) | Ha | 1,000.00 | 1 | 1,000.00
+| GST @ 5% | | | | 50.00
+| Installation with GST | | | | 1,050.00
 | Sump (G) | Ha | 50,000.00 | 1 | 50,000.00
 """
 
@@ -310,6 +312,23 @@ def test_a_farmer_alone_has_one_head_unit_row() -> None:
     assert a.head_share is None and a.head_sums[0].label == "Sub-total Head Unit (A)"
     shared = _sheet(_design("mini_sprinkler", head_lines=HEAD, group_total_area="3")).quotation_a
     assert shared.head_share is not None and shared.head_share.total == D("1500.20")
+    assert shared.head_share.label == "Share of the head unit by area, 1 of 3 Ha (A)"
+
+
+@pytest.mark.parametrize(("half", "label", "gst"), [("0.025", "GST @ 5%", "35.53"), ("0.03", "GST", "35.52")])
+def test_the_installations_gst_is_the_summarys_own_row(half: str, label: str, gst: str) -> None:
+    """FS-118 rule 12: at 0.203 Ha the stored halves add to 35.52 and the summary prints
+    35.53. A rate revised since prints the stored GST and no percent, on both pages."""
+    req = _design(crops=[_crop("Cotton", "0.203", ("Pipe", "10", "100"))], installation_rate_per_ha="3500")
+    sheet = _sheet(req, rates=replace(RATES, material_half=D(half)))
+    at = next(i for i, r in enumerate(sheet.summary) if r.letter == "C")
+    row, whole = sheet.quotation_a.installation_sums
+    assert (row.label, row.total) == (sheet.summary[at + 1].label, sheet.summary[at + 1].total) == (label, D(gst))
+    assert whole.total == D("710.50") + D(gst)
+
+
+def test_no_installation_prints_no_gst_row() -> None:
+    assert _sheet(_design(installation_rate_per_ha="0")).quotation_a.installation_sums == ()
 
 
 # ── refused ──────────────────────────────────────────────────────────────────

@@ -541,7 +541,8 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
     `LineSpec.gst_slab` are FS-069's. Every caller passes what
     the document holds, so a re-price keeps them (rule 9). The rules that make them
     legal live here, not in the callers: only commercial and industrial take them
-    (rule 2), freight needs a goods line (rule 5), and the ceiling counts freight
+    (rule 2; a subsidised one takes its calculation's installation, FS-118), and
+    freight needs a goods line (rule 5), and the ceiling counts freight
     (rule 8). Whether a choice is in the admin's list (`offered`, from
     `slab_choices`) is checked on input only: a caller re-pricing what a document
     already holds passes None, so a stored choice survives a change to the list
@@ -563,8 +564,14 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
         raise ValidationFailed(fields={"lines": f"At most {MAX_LINES} lines."})
     allows_choice = sales_type in CHOICE_TYPES and tax_treatment == "domestic"
     present = {k: c for k in CHARGE_KINDS if (c := (charges or {}).get(k)) is not None}
-    for kind in present:
-        if not allows_choice:
+    for kind, spec in present.items():
+        if sales_type == "subsidised" and kind == "installation":
+            # FS-118 rule 2a: it comes from the stored calculation, never from a request
+            if spec.typed:
+                raise ValidationFailed("Installation on a subsidised document comes from its "
+                                       "subsidy calculation.", code=_code(kind, "not_allowed"),
+                                       fields={kind: "Not allowed."})
+        elif not allows_choice:
             raise ValidationFailed(f"{_NAME[kind]} is for commercial and industrial documents "
                                    f"only.", code=_code(kind, "not_allowed"),
                                    fields={kind: "Not allowed."})
@@ -678,7 +685,7 @@ async def price_document(db: AsyncSession, *, partner_id: str | None,
             taxed[kind] = compute_charge(
                 kind, amount=spec.amount,
                 slab=(spec.gst_slab if spec.gst_slab is not None
-                      else default_charge_slab(kind, [p.slab for p in priced])),
+                      else default_charge_slab(kind, [p.slab for p in priced], sales_type)),
                 chosen=spec.gst_slab is not None, intra_state=intra_state)
         except PricingError as exc:
             raise ValidationFailed(exc.message, code=exc.code,
@@ -770,6 +777,13 @@ def request_charges(body: Any, row: Any = None) -> Charges:
             for k in CHARGE_KINDS}
 
 
+def subsidised_charges(body: Any, held: Charges) -> Charges:
+    """FS-118 rules 2a, 2b: what a request leaves on a document that is subsidised.
+    A typed charge goes on alone, for `price_document` to refuse; null is "not sent"."""
+    typed: Charges = {k: s for k, s in request_charges(body).items() if s is not None}
+    return typed or held
+
+
 def stored_charges(row: Any) -> Charges:
     return {k: stored_charge(row, k) for k in CHARGE_KINDS}
 
@@ -839,12 +853,16 @@ def charge_params(doc: PricedDocument) -> dict[str, Any]:
     """Every charge column for one write, null for a charge the document lacks."""
     out: dict[str, Any] = {}
     for kind in CHARGE_KINDS:
-        f = doc.charge(kind)
-        m = f.money if f is not None else None
-        values = ((f.amount, f.slab, f.chosen, m.cgst, m.sgst, m.igst, m.total)
-                  if f is not None and m is not None else (None,) * len(_SUFFIXES))
-        out.update({f"{kind}_{x}": v for x, v in zip(_SUFFIXES, values, strict=True)})
+        out.update(charge_values(kind, doc.charge(kind)))
     return out
+
+
+def charge_values(kind: str, f: FreightTax | None) -> dict[str, Any]:
+    """One charge's columns, every one null without the charge."""
+    m = f.money if f is not None else None
+    values = ((f.amount, f.slab, f.chosen, m.cgst, m.sgst, m.igst, m.total)
+              if f is not None and m is not None else (None,) * len(_SUFFIXES))
+    return {f"{kind}_{x}": v for x, v in zip(_SUFFIXES, values, strict=True)}
 
 
 def freight_from_row(row: Any) -> sch.FreightOut | None:
