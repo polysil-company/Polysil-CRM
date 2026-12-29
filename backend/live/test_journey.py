@@ -413,7 +413,8 @@ def test_pdf_contents(writer: LiveClient, run: Run) -> None:
     if quotation["is_provisional"]:
         assert "INDICATIVE PRICING" in page_one.upper(), "stand-in prices carry no banner"
     if quotation.get("freight"):
-        assert "freight" in page_one.lower(), "FS-069: no freight row on page 1"
+        # FS-088: the PDF calls it Transportation
+        assert "Transportation" in page_one, "FS-069: no Transportation row on page 1"
 
 
 def test_accept(writer: LiveClient, run: Run) -> None:

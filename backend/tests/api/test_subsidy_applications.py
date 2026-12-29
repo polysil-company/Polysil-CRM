@@ -159,7 +159,9 @@ _BLOCK_KEYS = ("head_unit", "field_unit", "a_plus_b", "cgst_ab", "sgst_ab", "ins
 
 def _blocks(total: str, education: str = "0", installation: str = "0") -> dict[str, str]:
     out = dict.fromkeys(_BLOCK_KEYS, "0")
-    out.update(total_incl_gst=total, education=education, installation=installation)
+    half = str(Decimal(installation) * Decimal("0.025"))
+    out.update(total_incl_gst=total, education=education, installation=installation,
+               cgst_c=half, sgst_c=half)
     return out
 
 

@@ -173,6 +173,18 @@ def test_every_charge_is_a_row_of_its_own() -> None:
     assert "₹200.00 5.00 (2.5%) 5.00 (2.5%) ₹210.00" in page
 
 
+def test_a_subsidised_orders_installation_prints_at_its_own_rate() -> None:
+    """FS-118: 5 %, and one IGST figure when the goods go out of state."""
+    doc = _doc()
+    o = doc["order"]
+    o.update(order_type="subsidised", installation_amount="4500.00", installation_slab="5",
+             installation_slab_chosen=False, installation_cgst="112.50",
+             installation_sgst="112.50", installation_igst="0.00", installation_total="4725.00")
+    page = _text(job.render_html(doc))
+    assert "Installation Charges" in page
+    assert "₹4,500.00 112.50 (2.5%) 112.50 (2.5%) ₹4,725.00" in page
+
+
 W = "9999999999.99"   # FS-090's line ceiling, 17 characters printed
 T = "999999999.99"    # a tax figure at a tenth of it
 

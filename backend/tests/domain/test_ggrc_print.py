@@ -98,6 +98,17 @@ def test_a_shared_head_unit_prints_whole_and_then_its_share() -> None:
     assert _names(a.head) == [("Filter", D("4000.10")), ("Valve", D("250.25"))]   # no quantity, no row
     assert sum(r.amount for r in a.head) == a.head_sums[0].total == D("4500.60")
     assert a.head_share is not None and a.head_share.total == D("1125.15")
+    assert a.head_share.label == "Share by area (1 of 4 Ha), without GST (A)"
+
+
+def test_only_a_unit_shared_with_other_farmers_names_the_areas() -> None:
+    """FS-118 rule 13: a farmer's own two crops split the unit and share it with nobody."""
+    crops = (_crop("Mango", "1", ("Pipe", "10", "100")), _crop("Chillies", "0.405", ("Pipe", "10", "40")))
+    for group, label in ((None, "Share by area, without GST (A)"),
+                         ("1.405", "Share by area, without GST (A)"),
+                         ("10.000", "Share by area (1.405 of 10 Ha), without GST (A)")):
+        a = _sheet(_design(*crops, head_lines=HEAD, group_total_area=group)).quotation_a
+        assert a.head_share is not None and a.head_share.label == label
 
 
 def test_one_item_in_two_crops_is_one_row_only_at_one_rate() -> None:
@@ -318,7 +329,7 @@ Head unit
 | CGST @ 2.5% | | | | | | | | 112.52
 | SGST @ 2.5% | | | | | | | | 112.52
 | Total head unit cost with GST | | | | | | | | 4,725.64
-| Share by area, without GST (A) | | | | 1,500.20 | | 750.10 | | 2,250.30
+| Share by area (1.5 of 3 Ha), without GST (A) | | | | 1,500.20 | | 750.10 | | 2,250.30
 Field unit including secondary transportation
 3 | Pipe | Mtr. | 10.00 | 100 | 1,000.00 | 40 | 400.00 | 140 | 1,400.00
 4 | Tee | Mtr. | 8.00 | | | 25 | 200.00 | 25 | 200.00

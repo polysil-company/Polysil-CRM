@@ -118,7 +118,7 @@ The draft has no number until it is submitted.
 | `lines` | QuotationLineIn[] |  | A direct order's lines, as on a quotation. |
 | `subsidy` | SubsidyBlockIn \| null |  | Required on a subsidised order (FS-054), refused on any other. Its lead_ids replace lead_id, which is refused here. |
 | `freight` | FreightIn \| null |  | FS-069: one freight charge before tax, commercial and industrial only. From quotations, omit it to take their freight summed; send it to replace that. |
-| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. From quotations, omit it to take theirs summed; send it to replace that. |
+| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, typed on commercial and industrial only. GST defaults to 18 %. A subsidised document takes it from its subsidy calculation, at 5 % (FS-118): do not send it, null is ignored and an amount is 422 charge_not_allowed. From quotations, omit it to take theirs summed; send it to replace that. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. From quotations, omit it to take theirs summed; send it to replace that. |
 
 **Responses**
@@ -298,7 +298,7 @@ On an order from quotations the fields they fix are fixed.
 | `remarks` | string \| null |  |  |
 | `chosen_price_list_id` | string \| null |  | FS-098: omit to keep; null for the automatic resolution; an id to choose (staff only). Fixed on an order from quotations. A change of place of supply, date, partner, type or seller that takes the order out of the list's scope is refused naming that field too. |
 | `freight` | FreightIn \| null |  | FS-069: omit to keep, null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
-| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. Omit to keep; null to remove. |
+| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, typed on commercial and industrial only. GST defaults to 18 %. A subsidised document takes it from its subsidy calculation, at 5 % (FS-118): do not send it, null is ignored and an amount is 422 charge_not_allowed. Omit to keep; null to remove. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. Omit to keep; null to remove. |
 | `expected_status` | `draft` \| `submitted` \| `approved` \| `partially_dispatched` \| `dispatched` \| `closed_short` \| `cancelled` \| null |  | The status the screen showed; a different one is 409 status_changed. |
 
@@ -999,7 +999,7 @@ and only the outcome to a dealer.
 | `lines` | QuotationLineIn[] |  | A direct order's lines, as on a quotation. |
 | `subsidy` | SubsidyBlockIn \| null |  | Required on a subsidised order (FS-054), refused on any other. Its lead_ids replace lead_id, which is refused here. |
 | `freight` | FreightIn \| null |  | FS-069: one freight charge before tax, commercial and industrial only. From quotations, omit it to take their freight summed; send it to replace that. |
-| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. From quotations, omit it to take theirs summed; send it to replace that. |
+| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, typed on commercial and industrial only. GST defaults to 18 %. A subsidised document takes it from its subsidy calculation, at 5 % (FS-118): do not send it, null is ignored and an amount is 422 charge_not_allowed. From quotations, omit it to take theirs summed; send it to replace that. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. From quotations, omit it to take theirs summed; send it to replace that. |
 
 **`OrderLeadRef`**
@@ -1092,7 +1092,7 @@ and only the outcome to a dealer.
 | `remarks` | string \| null |  |  |
 | `chosen_price_list_id` | string \| null |  | FS-098: omit to keep; null for the automatic resolution; an id to choose (staff only). Fixed on an order from quotations. A change of place of supply, date, partner, type or seller that takes the order out of the list's scope is refused naming that field too. |
 | `freight` | FreightIn \| null |  | FS-069: omit to keep, null to remove. A change to a type other than commercial or industrial clears the freight and every GST choice (warning gst_choice_cleared); sending freight with such a change is 422 freight_not_allowed. |
-| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, commercial and industrial only. GST defaults to 18 %. Omit to keep; null to remove. |
+| `installation` | FreightIn \| null |  | FS-088: installation charges before tax, typed on commercial and industrial only. GST defaults to 18 %. A subsidised document takes it from its subsidy calculation, at 5 % (FS-118): do not send it, null is ignored and an amount is 422 charge_not_allowed. Omit to keep; null to remove. |
 | `fittings` | FreightIn \| null |  | FS-088: fittings material charges before tax, commercial and industrial only. GST defaults to the highest goods slab. Omit to keep; null to remove. |
 | `expected_status` | `draft` \| `submitted` \| `approved` \| `partially_dispatched` \| `dispatched` \| `closed_short` \| `cancelled` \| null |  | The status the screen showed; a different one is 409 status_changed. |
 

@@ -658,6 +658,25 @@ def test_installation_prints_below_the_sub_total_and_drops_the_rate_label() -> N
     assert "CGST @" not in flat
 
 
+def test_a_subsidised_quotation_prints_its_installation_beside_the_subsidy() -> None:
+    """FS-118: 5 % with 5 % goods, so the one rate label stays."""
+    doc = _doc()
+    q = doc["quotation"]
+    q.update(sales_type="subsidised", installation_amount="4500.00", installation_slab="5",
+             installation_slab_chosen=False, installation_cgst="112.50",
+             installation_sgst="112.50", installation_igst="0.00", installation_total="4725.00",
+             taxable=str(Decimal(q["taxable"]) + Decimal("4500.00")),
+             cgst=str(Decimal(q["cgst"]) + Decimal("112.50")),
+             sgst=str(Decimal(q["sgst"]) + Decimal("112.50")),
+             total=str(Decimal(q["total"]) + Decimal("4725.00")))
+    doc["subsidy"] = {"scheme_code": "GGRC", "category_name": "Small farmer",
+                      "total_cost": "95000.75", "flat_charge": 0, "subsidy": "70000.50",
+                      "farmer_share": "17500.25"}
+    flat = _flat(doc)
+    assert "Sub Total ₹1,768.10 Installation Charges ₹4,500.00" in flat
+    assert flat.count("CGST @ 2.5%") == 1 and "Farmer Share ₹17,500.25" in flat
+
+
 def test_a_dealers_own_purchase_names_the_dealer_once_as_the_buyer() -> None:
     """FS-109: with partner_buyer the Dealer row goes and the party is the Buyer."""
     from worker import sample_quotation

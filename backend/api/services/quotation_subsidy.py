@@ -21,10 +21,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.domain.pricing.tax import MAX_DOCUMENT_TOTAL, compute_charge, default_charge_slab
+from api.domain.pricing.types import PricingError
 from api.errors import ConflictError, ForbiddenError, NotFoundError, ValidationFailed
 from api.schemas import quotations as sch
 from api.schemas.subsidy import CalculateRequest
-from api.services import rate_lock, subsidy_schemes
+from api.services import pricing, rate_lock, subsidy_schemes
 from api.services import subsidy as engine
 from api.services.clock import today_ist
 from api.services.subsidy_applications import _prefixed, figures_for
@@ -33,6 +35,8 @@ log = structlog.get_logger(__name__)
 
 DRIFT = Decimal("0.01")      # GAP-462: the 1 % is ours; a setting when the client names one
 CENT = Decimal("0.01")
+GST_DRIFT = Decimal("0.02")   # FS-118 rule 5a: two halves, a paisa of rounding each
+_RATE_FIELD = "calculation.installation_rate_per_ha"
 
 
 def _state(exc: DBAPIError) -> str | None:
@@ -123,7 +127,66 @@ async def set_block(db: AsyncSession, row: Any, body: sch.QuotationSubsidyIn) ->
                                    code="not_subsidised",
                                    fields={"sales_type": "not subsidised"}) from exc
         raise
-    return warnings
+    return warnings + await set_installation(db, str(row.id))
+
+
+# ── the installation row (FS-118) ────────────────────────────────────────────
+
+_INSTALLATION = "s.calculation->'total'->'blocks'"
+
+
+async def held_charges(db: AsyncSession, quotation_id: str) -> pricing.Charges:
+    """What a subsidised quotation charges besides its goods: the stored calculation's
+    installation, and nothing else (rule 2). Empty with no calculation or none in it."""
+    got = (await db.execute(text(
+        f"SELECT CAST({_INSTALLATION}->>'installation' AS numeric) FROM quotation_subsidy s "
+        "WHERE s.quotation_id = CAST(:q AS uuid)"), {"q": quotation_id})).scalar_one_or_none()
+    amount = Decimal(got or 0).quantize(CENT)
+    return {"installation": pricing.FreightSpec(amount=amount)} if amount else {}
+
+
+async def set_installation(db: AsyncSession, quotation_id: str) -> list[str]:
+    """Rule 3: the draft's installation is its calculation's, just written. The goods
+    are not priced again (rule 3a): the header moves by the old row and the new one, in
+    one statement, because the taxable identity is checked on each. Returns warnings."""
+    spec = (await held_charges(db, quotation_id)).get("installation")
+    row = (await db.execute(text(
+        "SELECT q.intra_state, q.taxable, q.cgst, q.sgst, q.igst, q.total, "
+        "q.installation_amount, q.installation_cgst, q.installation_sgst, q.installation_igst, "
+        "q.installation_total, "
+        f"COALESCE(CAST({_INSTALLATION}->>'cgst_c' AS numeric), 0) "
+        f"+ COALESCE(CAST({_INSTALLATION}->>'sgst_c' AS numeric), 0) AS asked_gst, "
+        "(SELECT array_agg(l.gst_slab) FROM quotation_line l WHERE l.quotation_id = q.id) AS slabs "
+        "FROM quotation q LEFT JOIN quotation_subsidy s ON s.quotation_id = q.id "
+        "WHERE q.id = CAST(:q AS uuid)"), {"q": quotation_id})).one()
+    new = None
+    if spec is not None and row.slabs:      # an old draft with no line gets it with its first
+        try:
+            new = compute_charge("installation", amount=spec.amount, chosen=False,
+                                 slab=default_charge_slab("installation", row.slabs,
+                                                          "subsidised"),
+                                 intra_state=bool(row.intra_state))
+        except PricingError as exc:
+            raise ValidationFailed(exc.message, code=exc.code,
+                                   fields={_RATE_FIELD: exc.message}) from exc
+    put = pricing.charge_values("installation", new)
+    head = {f: Decimal(getattr(row, f)) - Decimal(getattr(row, f"installation_{of}") or 0)
+            + Decimal(put[f"installation_{of}"] or 0)
+            for f, of in (("taxable", "amount"), ("cgst", "cgst"), ("sgst", "sgst"),
+                          ("igst", "igst"), ("total", "total"))}
+    if head["total"] > MAX_DOCUMENT_TOTAL:
+        why = f"A document total may not exceed {MAX_DOCUMENT_TOTAL:f}."
+        raise ValidationFailed(why, code="document_total_too_large", fields={_RATE_FIELD: why})
+    sets = ", ".join(f"{c} = :{c}" for c in (*put, *head))
+    await db.execute(text(f"UPDATE quotation SET {sets} WHERE id = CAST(:q AS uuid)"),
+                     {**put, **head, "q": quotation_id})
+    if new is None:
+        return []
+    charged = new.money.cgst + new.money.sgst + new.money.igst
+    if abs(charged - Decimal(row.asked_gst)) <= GST_DRIFT:
+        return []
+    return [f"installation_gst_differs: the installation's GST is {charged} here and "
+            f"{Decimal(row.asked_gst).quantize(CENT)} in the calculation"]
 
 
 # ── from a subsidy application (FS-112 rev 2) ────────────────────────────────
@@ -267,10 +330,11 @@ async def _same_system(db: AsyncSession, lead_id: str, held: str, field: str) ->
 
 async def check_ready(db: AsyncSession, quotation_id: str, lead_id: str) -> None:
     """Rule 5 and EC-2: a subsidised quotation is sent with a block on the lead's
-    current scheme."""
+    current scheme. FS-118 rule 9: and with the calculation's installation on it."""
     held = (await db.execute(text(
-        "SELECT scheme_code, system_type FROM quotation_subsidy "
-        "WHERE quotation_id = CAST(:q AS uuid)"),
+        "SELECT s.scheme_code, s.system_type, COALESCE(q.installation_amount, 0) AS installation "
+        "FROM quotation_subsidy s JOIN quotation q ON q.id = s.quotation_id "
+        "WHERE s.quotation_id = CAST(:q AS uuid)"),
         {"q": quotation_id})).one_or_none()
     if held is None:
         raise ValidationFailed("Calculate the subsidy before sending.", code="subsidy_missing",
@@ -281,6 +345,10 @@ async def check_ready(db: AsyncSession, quotation_id: str, lead_id: str) -> None
     if now.upper() != scheme.upper():
         raise ValidationFailed(f"The lead's scheme is now {now}. Calculate the subsidy again.",
                                code="subsidy_scheme_changed", fields={"subsidy": "recalculate"})
+    spec = (await held_charges(db, quotation_id)).get("installation")
+    if Decimal(held.installation) != (spec.amount if spec is not None else 0):
+        raise ValidationFailed("Save the quotation again: its installation is not on it yet.",
+                               code="installation_not_current", fields={"subsidy": "save again"})
 
 
 async def copy(db: AsyncSession, src: str, dst: str, lead_id: str) -> list[str]:

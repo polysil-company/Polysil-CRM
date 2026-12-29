@@ -146,6 +146,8 @@ CHARGE_LABELS = {"freight": "Transportation", "installation": "Installation Char
 # FS-088 rule 3, GAP-591: a charge with a fixed default slab. Installation is a
 # service (SAC 9987, unconfirmed). Every other charge defaults to the highest goods slab.
 CHARGE_DEFAULT_SLAB: dict[str, Decimal] = {"installation": Decimal("18")}
+# FS-118 rule 5: the subsidy workbooks tax installation with the material (2.5 + 2.5)
+SUBSIDISED_DEFAULT_SLAB: dict[str, Decimal] = {"installation": Decimal("5")}
 _CHARGE_NAMES = {"freight": "Freight", "installation": "Installation", "fittings": "Fittings"}
 
 
@@ -156,13 +158,15 @@ def default_freight_slab(slabs: Sequence[Decimal]) -> Decimal:
     return default_charge_slab("freight", slabs)
 
 
-def default_charge_slab(kind: str, slabs: Sequence[Decimal]) -> Decimal:
+def default_charge_slab(kind: str, slabs: Sequence[Decimal],
+                        sales_type: str | None = None) -> Decimal:
     """FS-088 rule 3: the charge's fixed default, else the highest goods slab. A
     charge needs a goods line either way (rule 2)."""
     if not slabs:
         raise PricingError(f"{kind}_without_lines" if kind == "freight" else "charge_without_lines",
                            f"{_CHARGE_NAMES[kind]} needs at least one goods line.", kind)
-    return CHARGE_DEFAULT_SLAB.get(kind, max(slabs))
+    fixed = SUBSIDISED_DEFAULT_SLAB if sales_type == "subsidised" else CHARGE_DEFAULT_SLAB
+    return fixed.get(kind, max(slabs))
 
 
 def compute_freight(*, amount: Decimal, slab: Decimal, chosen: bool,
