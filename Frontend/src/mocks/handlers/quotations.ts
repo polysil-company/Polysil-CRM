@@ -454,9 +454,8 @@ export function priceLines(
       fields[`lines[${String(index)}].qty`] = "must be greater than 0";
     } else if (decimals > product.uomDecimals) {
       fields[`lines[${String(index)}].qty`] =
-        product.uomDecimals === 0
-          ? `${product.uom} takes whole numbers`
-          : `${product.uom} takes at most ${String(product.uomDecimals)} decimals`;
+        // As `_check_quantity` in backend/api/services/pricing.py words it.
+        `${product.uom} takes ${String(product.uomDecimals)} decimal places; ${String(line.qty)} has more.`;
     } else if (checkPacks && packMultiple !== null && line.qty % Number(packMultiple) !== 0) {
       fields[`lines[${String(index)}].qty`] =
         `This product is sold in multiples of ${packMultiple} ${product.uom}.`;

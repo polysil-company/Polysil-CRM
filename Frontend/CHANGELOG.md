@@ -7,10 +7,11 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 
 ## Index
 
-163 changes, newest first. Each title opens its entry.
+164 changes, newest first. Each title opens its entry.
 
 | Date | Change | Type | Data IDs |
 | --- | --- | --- | --- |
+| 2026-12-29 | [A refused quantity is said in plain words](changelog/entries/2026-12-29--fix--QUOT-004--a-refused-quantity-in-plain-words.md) | `fix` | `QUOT-004` |
 | 2026-12-27 | [Print the subsidy sheets of Gujarat, Uttar Pradesh and Rajasthan, and choose an item's section](changelog/entries/2026-12-27--feature--SUBS-024--print-a-states-subsidy-sheets.md) | `feature` | `SUBS-024` `SUBS-025` |
 | 2026-12-27 | [Enter the PVC a Rajasthan farmer already has, by size](changelog/entries/2026-12-27--feature--SUBS-026--the-farmers-existing-pvc-as-a-table.md) | `feature` | `SUBS-026` `SUBS-002` |
 | 2026-12-27 | [Links styled as outline buttons show their border](changelog/entries/2026-12-27--fix--DS-001--outline-links-show-their-border.md) | `fix` | `DS-001` |
@@ -174,6 +175,37 @@ How to write an entry: [changelog/README.md](changelog/README.md).
 | 2026-09-15 | [Sign-in for staff and channel partners, sessions that stay signed in, and permission-based navigation](changelog/entries/2026-09-15--feature--AUTH-001--sign-in-sessions-and-permissions.md) **(breaking)** | `feature` | `AUTH-001` `AUTH-002` `AUTH-003` `AUTH-004` `AUTH-005` `AUTH-006` `OBS-002` `APP-001` `APP-002` `APP-004` `DS-001` |
 | 2026-09-15 | [Notification bell in the top bar, and direct messages between staff](changelog/entries/2026-09-15--feature--NOTIF-001--notification-bell-and-staff-messages.md) | `feature` | `NOTIF-001` `NOTIF-002` `MSG-001` `MSG-002` `MSG-003` `MSG-004` `MSG-005` `APP-001` |
 | 2026-09-14 | [Frontend foundation — design system, app shell, dashboard, leads and quality gates](changelog/entries/2026-09-14--feature--APP-001--frontend-foundation.md) | `feature` | `APP-001` `APP-002` `APP-003` `APP-004` `OBS-001` `OBS-002` `DS-001` `AUTH-002` `LEAD-001` `LEAD-002` `LEAD-003` `LEAD-004` `RPT-001` `REPO-001` `REPO-002` |
+
+## 29 December 2026
+
+### A refused quantity is said in plain words
+
+`fix` · `QUOT-004` · Claude · [entry](changelog/entries/2026-12-29--fix--QUOT-004--a-refused-quantity-in-plain-words.md)
+
+#### Before
+
+A quantity with more decimals than its unit takes showed "Quantity: nOS. takes 0 decimal places; 1.19 has more." The unit's first letter was changed, and the sentence was hard to follow.
+
+#### Now
+
+It says "Quantity: NOS. takes whole numbers only, not 1.19." For a unit that takes some decimals: "MTR takes at most 3 decimals, not 1.2345." The same on quotations and sales orders.
+
+#### Discussion
+
+- The first letter after a label is made small ("Rate: now 108.35"). A unit or a code now stays as it is written.
+- The refusal itself is right: the item is in Products with the unit NOS. It is priced per hectare, so its unit must be Hectares. That is data, and is asked of the backend as BE-060, with a check on the subsidy application.
+- `docs/Backend-Tasks.md`: BE-041 (a leaver's leads) is closed, as #294 and #296 did it. BE-061 records the client's wish to change a unit cost on a quotation, which waits on their answers.
+
+#### Files changed
+
+- `src/features/quotations/lib/builder-lines.ts`: the words, and the letter kept.
+- `src/mocks/handlers/quotations.ts`: the mock refuses in the backend's own words.
+- `docs/Backend-Tasks.md`, `Docs/plan-13oct-2026.md`: the records.
+
+#### Tests
+
+- `builder-lines.test.ts`: no decimals, one, several, and a quantity sold in packs.
+- In the browser on mocks: a draft with 1.193 of an item sold in sets, on a phone and a desktop, in light and dark.
 
 ## 27 December 2026
 

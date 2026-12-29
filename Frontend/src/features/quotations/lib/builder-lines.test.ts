@@ -193,6 +193,19 @@ describe("[QUOT-004] pricing and saving", () => {
 });
 
 describe("[QUOT-004] routeSaveErrors", () => {
+  it.each([
+    ["NOS. takes 0 decimal places; 1.19 has more.", "NOS. takes whole numbers only, not 1.19."],
+    ["Set. takes 0 decimal places; 2.5 has more.", "Set. takes whole numbers only, not 2.5."],
+    ["MTR takes 2 decimal places; 1.234 has more.", "MTR takes at most 2 decimals, not 1.234."],
+    ["KG takes 1 decimal places; 1.23 has more.", "KG takes at most 1 decimal, not 1.23."],
+    [
+      "This product is sold in multiples of 6 NOS..",
+      "this product is sold in multiples of 6 NOS..",
+    ],
+  ])("says a refused quantity in plain words, its unit as written: %s", (reason, words) => {
+    expect(routeSaveErrors({ "lines[0].qty": reason }, ["a"]).lines.a).toBe(`Quantity: ${words}`);
+  });
+
   it("puts header fields on the form and line fields on their row, in words", () => {
     expect(
       routeSaveErrors(
@@ -207,7 +220,7 @@ describe("[QUOT-004] routeSaveErrors", () => {
       ),
     ).toEqual({
       header: { partyMobile: "Not an Indian mobile number" },
-      lines: { a: "Rate: now 108.35", b: "Quantity: nOS takes whole numbers" },
+      lines: { a: "Rate: now 108.35", b: "Quantity: NOS takes whole numbers" },
       charges: { freight: null, installation: null, fittings: null },
       document: null,
     });

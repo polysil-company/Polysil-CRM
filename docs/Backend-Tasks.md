@@ -128,7 +128,7 @@ in the same shape. Never renumber or reuse a number.
 
 - [x] **BE-039** · A quotation for a dealer or distributor, with no farmer's lead · QUOT-004, QUOT-006 · high
 - [x] **BE-040** · The employee(s) who look after a dealer or distributor · CHNL-001 · high · **the link is done; what it grants waits on the client**
-- [ ] **BE-041** · An employee's leads go to their dealer when the employee leaves · ADMN-004, LEAD-008 · normal · **waits on the client**
+- [x] **BE-041** · An employee's leads go to their dealer when the employee leaves · ADMN-006, LEAD-008 · normal
 
 **From the 3 Nov pick-up** — what the frontend found while building the backend's changes of 23 Oct to 3 Nov.
 
@@ -168,6 +168,8 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · checked on the test box 27 Dec
 - [x] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · checked on the test box 27 Dec
 - [ ] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · backend done 27 Dec, the table is built, to check on the test box
+- [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
+- [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
 
 ---
 
@@ -888,7 +890,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-041 · An employee's leads go to their dealer when the employee leaves
 
-- **Status:** ⬜ Open · **waits on the client**
+- **Status:** ✅ Done
 - **Asked:** 24 Oct 2026 · ADMN-004, LEAD-008 · agreed with the client earlier; questions 8–11 of the client document
 - **What:**
   - Today `POST /users/{id}/handover` moves a leaver's open leads to another **employee**.
@@ -899,8 +901,8 @@ in the same shape. Never renumber or reuse a number.
     - does the dealer become the owner, or do the leads wait for a new employee;
     - automatic on deactivation, or the admin's choice each time.
 - **Done when:** the client answers, and the rule is in `users.md`.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #294 (backend), #296 (frontend)
+- **Backend notes:** the client's answers of 19 Dec (FS-110 Part C, `backend/docs/handover/client-answers-19-dec.md`). At a handover the admin chooses each time: `dealer_leads: "keep_with_dealer"` leaves every lead that has a working dealer with that same dealer, with no staff owner; the rest, and open tasks, go to the employee chosen. Nothing moves by itself when a person is only deactivated.
 
 ### BE-042 · Say on a lead's `owner` whether that person is still active, so a restored lead can offer Assign
 
@@ -1444,3 +1446,30 @@ in the same shape. Never renumber or reuse a number.
   5. A design saved before this opens with an empty table to fill in.
 - **Order of release:** the backend first. Today's screen keeps working, with the warning. No migration.
 - **Done when:** on the test box, a Rajasthan drip design with two pipes shows their total in the deductions, a quotation made from its application shows the same, and the print lists the pipes.
+
+### BE-060 · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals
+
+- **Status:** ⬜ Open
+- **Asked:** 29 Dec 2026 · the client's screenshot of a new quotation: item 24, SECONDARY TRANSPORTATION (GGRC/UPMIP), quantity 1.19, refused with "NOS. takes 0 decimal places". The client reports the same for PVC / HDPE FITTINGS.
+- **What happens today:** the item's unit is `NOS.`, which takes whole numbers. Its quantity is the area in hectares. A subsidy application takes 1.19 of it, and the quotation made from that application refuses it.
+- **What is asked:**
+  1. **The data, on production and the test box:** give every item priced per hectare the unit `HA` (three decimals), as `boq-templates.md` says: secondary transportation, PVC / HDPE fittings, and installation and sump if they are items. Check that each rate is per hectare. An admin can also do this in **Products & prices**.
+  2. **The check:** `POST /subsidy-applications` and `PUT /quotations/{id}/subsidy` refuse a line with a `product_id` whose quantity has more decimals than its unit takes, on `...lines[i].qty`, as a quotation does. Then the user learns it on the design, not on the quotation.
+- **To know:** a GGRC design saved with the old unit is refused with `uom_mismatch` when a quotation takes its subsidy. The draft is still saved, and the subsidy step opens with the list's unit, to be checked and saved there.
+- **Done when:** on the test box, a design with 1.19 of both items becomes a quotation with its subsidy.
+- **Done in:** —
+- **Backend notes:** —
+
+### BE-061 · Change an item's unit cost on a quotation made from a subsidy application
+
+- **Status:** ⬜ Open · **waits on the client**
+- **Asked:** 29 Dec 2026 · the client: "Unit cost change option in quotation while creating the quotation from subsidy application".
+- **What happens today:** a quotation line takes no rate (`QuotationLineIn`): it always comes from the price list. On a GGRC design a rate other than the list's is `422 rate_locked`, from the client's answers of 19 Dec (FS-110 Part A). The scheme's own unit cost comes from its table (Subsidy masters).
+- **Decisions needed (from the client, through the user):**
+  1. Which figure: the rate of an item, or the scheme's unit cost per hectare?
+  2. For Gujarat (GGRC) too? That undoes the answer of 19 Dec.
+  3. Who may change it, and does a changed rate need approval?
+  4. Does the subsidy use the changed rate, or only the quotation?
+- **Done when:** the client answers, and the contract is written here.
+- **Done in:** —
+- **Backend notes:** —
