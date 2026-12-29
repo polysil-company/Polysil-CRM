@@ -169,9 +169,9 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
           {differs ? (
             <Notice tone="warning">
               <p>
-                The calculation&apos;s total differs from the quotation&apos;s lines. It can include
-                installation, inspection, insurance and training, which the lines don&apos;t.
-                Recalculate if the lines changed.
+                The calculation&apos;s total differs from the quotation&apos;s. It can include
+                inspection, insurance and training, which the quotation doesn&apos;t. Recalculate if
+                the lines changed.
               </p>
             </Notice>
           ) : null}

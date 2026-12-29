@@ -1319,6 +1319,13 @@ export const orderHandlers = [
     order.sample_pricing = null;
     order.lut_arn = null;
     if (order.tax_treatment !== "domestic") order.intra_state = false;
+    // BE-062 · a subsidised quotation's installation, which nobody types
+    if (subsidised) {
+      Object.assign(
+        order,
+        withOrderLines(order.lines, null, { installation: first.installation ?? null }),
+      );
+    }
     if (fromQuote != null && first.lead !== null) {
       // FS-057 rule 8: material is the calculation's cost; AP's state GST joins the subsidy
       mockDb.orderSubsidies.set(order.id, {
@@ -1335,7 +1342,24 @@ export const orderHandlers = [
     mockDb.orders.unshift(order);
     mockDb.orderWrites.set(replay.key, { body: replay.serialized, orderId: order.id });
     recordOrderEvent(order, "order.created", {});
-    return HttpResponse.json({ data: settle(order) }, { status: 201 });
+    // BE-062 · a quotation accepted before its installation was on it; on this answer only
+    const asked = mockDb.quotationSubsidyCalculations.get(first.id)?.total.blocks.installation;
+    const without = subsidised && Number(asked ?? "0") > 0 && first.installation == null;
+    const placed = settle(order);
+    return HttpResponse.json(
+      {
+        data: without
+          ? {
+              ...placed,
+              warnings: [
+                ...placed.warnings,
+                "installation_not_on_quotation: The subsidy calculation has installation and the accepted quotation does not, so this order has none.",
+              ],
+            }
+          : placed,
+      },
+      { status: 201 },
+    );
   }),
 
   http.patch(buildApiUrl("/orders/:orderId"), async ({ params, request }) => {
@@ -1502,7 +1526,9 @@ export const orderHandlers = [
       withOrderLines(
         orderLinesFrom(priced.lines),
         priced.lines.length === 0 ? null : pricedFreight(freightIn, priced.lines),
-        pricedExtras(extrasIn, priced.lines),
+        order.order_type === "subsidised" && priced.lines.length > 0
+          ? { installation: order.installation ?? null }
+          : pricedExtras(extrasIn, priced.lines),
       ),
     );
     applySubsidy(order);

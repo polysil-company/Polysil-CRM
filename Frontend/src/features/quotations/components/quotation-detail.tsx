@@ -616,12 +616,12 @@ function LineCards({
 
 function TotalsBlock({ quotation }: { quotation: Quotation }): React.JSX.Element {
   const { totals } = quotation;
-  const rows: { label: string; value: string; strong?: boolean }[] = [
+  const rows: { label: string; value: string; note?: string; strong?: boolean }[] = [
     { label: "Gross", value: formatInr(totals.gross, { paise: true }) },
     { label: "Discount", value: formatDiscount(totals.discount) },
     // QUOT-015, QUOT-016 · Charges are taxed inside the taxable value, never in gross or discount.
-    ...chargeTotalRows(quotation).map((charge) => ({
-      label: charge.label,
+    ...chargeTotalRows(quotation, quotation.salesType === "subsidised").map((charge) => ({
+      ...charge,
       value: formatInr(charge.amount, { paise: true }),
     })),
     { label: "Taxable value", value: formatInr(totals.taxable, { paise: true }) },
@@ -649,6 +649,7 @@ function TotalsBlock({ quotation }: { quotation: Quotation }): React.JSX.Element
         >
           <dt className={row.strong ? "font-semibold text-foreground" : "text-muted-foreground"}>
             {row.label}
+            {row.note === undefined ? null : <span className="block text-xs">{row.note}</span>}
           </dt>
           <dd
             className={cn(
