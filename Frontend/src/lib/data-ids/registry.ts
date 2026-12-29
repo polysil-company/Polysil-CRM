@@ -598,7 +598,7 @@ export const DATA_IDS = {
       "GET /quotations/{quotationId}/subsidy/calculation",
     ],
     notes:
-      "FS-057, subsidised-quotations.md. A draft only; sending needs it (422 subsidy_missing). Not part of go-live (13 Oct).",
+      "FS-057, subsidised-quotations.md. A draft only; sending needs it (422 subsidy_missing). Not part of go-live (13 Oct). The calculation's installation is a charge at 5% on the quotation and its order, never typed or previewed (BE-062, 422 installation_not_current).",
   },
   "QUOT-015": {
     domain: "QUOT",

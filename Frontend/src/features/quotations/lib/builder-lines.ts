@@ -451,6 +451,18 @@ function ceilingInWords(reason: string): string | null {
   return null;
 }
 
+/** A quantity with more decimals than its unit takes, in plain words; null for any other reason. */
+function decimalsInWords(reason: string): string | null {
+  const [, unit, places, qty] =
+    /^(.+) takes (\d+) decimal places; (\S+) has more\.?$/i.exec(reason.trim()) ?? [];
+  if (unit === undefined || places === undefined || qty === undefined) return null;
+  const takes =
+    places === "0"
+      ? "whole numbers only"
+      : `at most ${places} ${places === "1" ? "decimal" : "decimals"}`;
+  return `${unit} takes ${takes}, not ${qty}.`;
+}
+
 /** The backend's `fields` from a refused save or preview, placed on the header and the rows. */
 export function routeSaveErrors(
   fields: Readonly<Record<string, string>>,
@@ -466,7 +478,7 @@ export function routeSaveErrors(
   let document: string | null = null;
   for (const [path, reason] of Object.entries(fields)) {
     const ceiling = ceilingInWords(reason);
-    const text = ceiling ?? sentence(reason);
+    const text = ceiling ?? decimalsInWords(reason) ?? sentence(reason);
     if (path === "lines") {
       document ??= text;
       continue;
@@ -501,7 +513,9 @@ export function routeSaveErrors(
   return { header, lines, charges, document };
 }
 
+/** Lower case after a label ("Rate: now 108.35"); a unit or a code ("NOS.", "GST") stays as it is. */
 function lowerFirst(text: string): string {
+  if (/^(?:\p{Lu}[\p{Lu}\d]|\S+ takes )/u.test(text)) return text;
   return `${text.charAt(0).toLowerCase()}${text.slice(1)}`;
 }
 

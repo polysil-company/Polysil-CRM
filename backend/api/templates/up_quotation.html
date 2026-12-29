@@ -83,7 +83,7 @@
       {% for r in a.field_sums %}{{ moneyrow(r) }}{% endfor %}
     {% if a.has_head %}
       {{ moneyrow(a.a_plus_b) }}
-      {% if a.installation %}{{ arearow(a.installation) }}{% endif %}
+      {% if a.installation %}{{ arearow(a.installation) }}{% for r in a.installation_sums %}{{ moneyrow(r) }}{% endfor %}{% endif %}
       {% if a.education %}{{ moneyrow(a.education) }}{% endif %}
       {% if a.sump %}{{ arearow(a.sump) }}{% endif %}
     {% endif %}

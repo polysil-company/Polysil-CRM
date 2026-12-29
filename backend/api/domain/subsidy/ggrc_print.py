@@ -139,6 +139,11 @@ def pct(rate: Decimal | None) -> str:
     return "" if rate is None else f" @ {(rate * HUNDRED).normalize():f}%"
 
 
+def ha(area: Decimal) -> str:
+    """An area as the sheets show it: `2`, `0.405`."""
+    return f"{area.normalize():f}"
+
+
 def _text(value: Any) -> str:
     """One line: two of the workbook's own item names carry a line break."""
     return " ".join(str(value or "").split())
@@ -349,6 +354,10 @@ def _quotation_a(system: str, request: Mapping[str, Any], calculation: Mapping[s
     head = tuple(ItemRow(i.description, i.uom, i.rate, (), i.qty, i.amount)
                  for i in _merged([head_lines]))
     head_sub = round2(exact)
+    # FS-118 rule 13: only a unit shared with other farmers names the areas
+    own = sum((_d(c.get("area")) for c in calculation["crops"]), ZERO)
+    group = _d(request.get("group_total_area"))
+    shared = f" ({ha(own)} of {ha(group)} Ha)" if group > own else ""
     field_subs = tuple(_d(b.get("field_unit")) for b in blocks)
     field_sub = _d(total.get("field_unit"))
 
@@ -373,7 +382,7 @@ def _quotation_a(system: str, request: Mapping[str, Any], calculation: Mapping[s
         has_head=True, head=head,
         head_sums=(MoneyRow("Sub-total, full head unit", None, head_sub, strong=True),
                    *_taxed("Total head unit cost with GST", None, head_sub, exact, rates, total)),
-        head_share=stored("Share by area, without GST (A)", "head_unit", strong=True),
+        head_share=stored(f"Share by area{shared}, without GST (A)", "head_unit", strong=True),
         field=tuple(_merged([list(c.get("lines") or []) for c in request.get("crops") or []])),
         field_sums=(MoneyRow("Sub-total (B)", field_subs, field_sub, strong=True),
                     *_taxed("Total field unit cost with GST", field_subs, field_sub, field_sub,

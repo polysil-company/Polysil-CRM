@@ -183,6 +183,23 @@ describe("[SUBS-023] The builder from an application", () => {
     expect(await screen.findByText("Draft saved with its subsidy")).toBeInTheDocument();
   });
 
+  it("says the installation is not in the total yet, then saves it (BE-062)", LONG, async () => {
+    const { id, lead } = await application();
+    pickEveryItem(id);
+    const design = mockDb.subsidyDesigns.get(id);
+    if (design === undefined) throw new Error("No stored design");
+    mockDb.subsidyDesigns.set(id, { ...design, installation_rate_per_ha: "3000" });
+    const user = show(<NewQuotation leadId={lead.id} applicationId={id} />);
+    expect(
+      await screen.findByText(/^This total is without installation/, {}, SETTLE),
+    ).toBeVisible();
+    await saveDraft(user);
+
+    const saved = mockDb.quotations.find((item) => item.lead?.id === lead.id);
+    expect(saved?.installation?.gst_slab).toBe("5.000");
+    expect(Number(saved?.installation?.amount)).toBeGreaterThan(0);
+  });
+
   it("says why an application can't be used, and saves without it next", LONG, async () => {
     const { id, lead } = await application();
     pickEveryItem(id);

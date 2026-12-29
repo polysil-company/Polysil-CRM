@@ -182,6 +182,42 @@ export function storedFreightIn(freight: FreightWire | null): FreightIn | null {
       };
 }
 
+/** BE-062 · The GST on a subsidised document's installation, which nobody picks. */
+const SUBSIDY_INSTALLATION_SLAB = 5;
+
+/**
+ * QUOT-014 · What a subsidised quotation charges for installation: its stored calculation's
+ * amount at 5 % (BE-062). Null without a calculation, without installation, or without a line.
+ */
+function subsidyInstallation(quotation: QuotationWire): FreightWire | null {
+  if (quotation.sales_type !== "subsidised" || quotation.lines.length === 0) return null;
+  const amount = Number(
+    mockDb.quotationSubsidyCalculations.get(quotation.id)?.total.blocks.installation ?? "0",
+  );
+  return amount > 0
+    ? mockFreight(Math.round(amount * 100), SUBSIDY_INSTALLATION_SLAB, false)
+    : null;
+}
+
+/** BE-062 · The calculation's installation put on the draft, with its totals again. */
+function setInstallation(quotation: QuotationWire): void {
+  quotation.installation = subsidyInstallation(quotation);
+  quotation.totals = totalsOf(quotation.lines, null, { installation: quotation.installation });
+}
+
+/** BE-062 · A draft from before its installation was on it is refused until a save adds it. */
+function installationNotCurrent(quotation: QuotationWire): Response | null {
+  return quotation.sales_type !== "subsidised" ||
+    (quotation.installation?.amount ?? null) === (subsidyInstallation(quotation)?.amount ?? null)
+    ? null
+    : errorResponse(
+        422,
+        "installation_not_current",
+        "Save the quotation again: its installation is not on it yet.",
+        { subsidy: "save again" },
+      );
+}
+
 /**
  * QUOT-015 · A draft whose type no longer takes a GST choice, re-priced without its picked
  * slabs and freight and warning `gst_choice_cleared`; null when there was nothing to clear.
@@ -190,7 +226,9 @@ function clearedGstChoice(quotation: QuotationWire): QuotationWire | null {
   const choices = quotation.lines.filter((line) => line.gst_slab_chosen === true).length;
   const freight =
     (quotation.freight !== null && quotation.freight !== undefined) ||
-    (quotation.installation !== null && quotation.installation !== undefined) ||
+    // BE-062 · a subsidised draft's own installation is its calculation's, and stays
+    (quotation.installation != null &&
+      quotation.installation.amount !== subsidyInstallation(quotation)?.amount) ||
     (quotation.fittings !== null && quotation.fittings !== undefined);
   if (GST_CHOICE_SALES_TYPES.some((type) => type === quotation.sales_type)) return null;
   if (choices === 0 && !freight) return null;
@@ -454,9 +492,8 @@ export function priceLines(
       fields[`lines[${String(index)}].qty`] = "must be greater than 0";
     } else if (decimals > product.uomDecimals) {
       fields[`lines[${String(index)}].qty`] =
-        product.uomDecimals === 0
-          ? `${product.uom} takes whole numbers`
-          : `${product.uom} takes at most ${String(product.uomDecimals)} decimals`;
+        // As `_check_quantity` in backend/api/services/pricing.py words it.
+        `${product.uom} takes ${String(product.uomDecimals)} decimal places; ${String(line.qty)} has more.`;
     } else if (checkPacks && packMultiple !== null && line.qty % Number(packMultiple) !== 0) {
       fields[`lines[${String(index)}].qty`] =
         `This product is sold in multiples of ${packMultiple} ${product.uom}.`;
@@ -1111,6 +1148,8 @@ function storeSubsidy(
     as_of: calc.masters.as_of,
     formula_version: calc.masters.formula_version,
   };
+  mockDb.quotationSubsidyCalculations.set(quotation.id, calc);
+  setInstallation(quotation);
   // the lines are what is sold; the calculation is what the scheme pays on (rule 4)
   const lines = Number(quotation.totals.total);
   quotation.warnings = [
@@ -1122,7 +1161,6 @@ function storeSubsidy(
       : []),
   ];
   quotation.updated_at = new Date().toISOString();
-  mockDb.quotationSubsidyCalculations.set(quotation.id, calc);
   recordQuotationEvent(quotation, "quotation.subsidy_set", { category: category.name });
   return null;
 }
@@ -1581,6 +1619,7 @@ export const quotationHandlers = [
     // QUOT-015 · a type without a GST choice clears the freight and every picked slab
     const cleared = clearedGstChoice(quotation);
     if (cleared !== null) Object.assign(quotation, cleared);
+    if (quotation.sales_type === "subsidised") setInstallation(quotation);
     if (body.party !== undefined) {
       quotation.party = {
         name: body.party.name,
@@ -1678,6 +1717,7 @@ export const quotationHandlers = [
       priced.lines.length === 0 ? null : pricedFreight(freightIn, priced.lines),
       pricedExtras(extrasIn, priced.lines),
     );
+    if (updated.sales_type === "subsidised") setInstallation(updated);
     mockDb.quotations = mockDb.quotations.map((item) => (item.id === updated.id ? updated : item));
     voidApproval(updated, "edited");
     recordQuotationEvent(updated, "quotation.lines_replaced", { line_count: updated.lines.length });
@@ -1714,6 +1754,8 @@ export const quotationHandlers = [
         subsidy: "required",
       });
     }
+    const notCurrent = installationNotCurrent(quotation);
+    if (notCurrent !== null) return notCurrent;
     const closed =
       leadNotOpen(quotation) ??
       partnerClosedRefusal(quotation) ??
@@ -1806,6 +1848,8 @@ export const quotationHandlers = [
       if (gate === "pending") {
         return errorResponse(409, "approval_pending", "A request is already waiting.");
       }
+      const notCurrent = installationNotCurrent(quotation);
+      if (notCurrent !== null) return notCurrent;
       const effective = Number(quotation.discount?.effective_pct ?? "0");
       const approverRole = quotationApproverFor(effective, mockDb.thresholds);
       if (approverRole === null) {
@@ -1891,10 +1935,27 @@ export const quotationHandlers = [
         sales_type: quotation.sales_type,
       });
     }
+    const before = { total: quotation.totals.total, gate: sendGateFor(quotation) };
     const refused = storeSubsidy(quotation, parsed.data);
     if (refused !== null) return refused;
+    // BE-062 · an approval is never for other figures
+    const cancelled =
+      quotation.totals.total !== before.total &&
+      (before.gate === "pending" || before.gate === "approved");
+    if (cancelled) voidApproval(quotation, "edited");
     mockDb.quotationWrites.set(replay.key, { body: replay.serialized, quotationId: quotation.id });
-    return HttpResponse.json({ data: quotation });
+    // on this answer only: a later read of the quotation doesn't repeat it
+    return HttpResponse.json({
+      data: cancelled
+        ? {
+            ...quotation,
+            warnings: [
+              ...quotation.warnings,
+              "discount_approval_cancelled: The total changed, so ask for the discount approval again.",
+            ],
+          }
+        : quotation,
+    });
   }),
 
   /** QUOT-014 · The full calculation stored with a subsidised quotation. */

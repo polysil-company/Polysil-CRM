@@ -202,7 +202,7 @@ Measured against `integration` at `33901f8` (#225). Every backend commit since 2
 - [x] **BE-025:** `record_type` on `GET /documents/types`, so a lead isn't offered the dealer-application types. Done on the backend; picked up in PR #193, 22 Oct.
 - [-] **BE-039:** a quotation for a dealer or distributor with no farmer's lead. Open on the backend (can start now). The frontend then adds "New quotation for a dealer", reusing SO-012's dealer picker.
 - [-] **BE-040:** the employees who look after a dealer. Open on the backend; what it grants waits on the client. The frontend then adds the field to the partner form and "My dealers".
-- [-] **BE-041:** a leaver's leads go to their dealer. Waits on the client.
+- [x] **BE-041:** a leaver's leads can stay with their dealer, the admin's choice at each handover (#294, #296).
 - [-] **BE-045:** subsidy lines from the subsidised price list, with installation, sump, secondary transportation and PVC/HDPE fittings priced per hectare by area. Open on the backend, with three decisions for the client. The frontend then does item 52.
 - [x] **CHNL-002, the client:** yes (20 Oct), dealers add their own sub-dealers. Built: Channel partners opens to a distributor or dealer, which adds the next type down under itself. PR #186, 21 Oct (`feature/CHNL-002-portal-sub-dealers`).
 - [x] **F-12, the user:** yes (20 Oct), files stay locked after the QC verdict, with a **Download PDF** on the complaint like a quotation or an order. Built against the shape asked in BE-031 (CMPL-013), shown once the backend sends `pdf_state`. PR #187, 21 Oct (`feature/CMPL-013-complaint-pdf`).

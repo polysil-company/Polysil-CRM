@@ -1384,8 +1384,12 @@ async def create_order(db: AsyncSession, caller: Caller, body: sch.OrderCreate,
         keeps = body.order_type in pricing.CHOICE_TYPES and mode.treatment == "domestic"
         given = set(pricing.CHARGE_KINDS) & body.model_fields_set
         summed: Charges = src["charges"] if keeps else {}
-        charges = {k: (pricing.freight_spec(getattr(body, k)) if k in given else summed.get(k))
-                   for k in pricing.CHARGE_KINDS}
+        charges: Charges = {
+            k: (pricing.freight_spec(getattr(body, k)) if k in given else summed.get(k))
+            for k in pricing.CHARGE_KINDS}
+        if body.order_type == domain.SUBSIDISED:
+            # FS-118 rule 6: the quotation's installation, which nobody types
+            charges = pricing.subsidised_charges(body, src["charges"])
         ctx = await _price(db, partner_id=src["partner"], pos=src["pos"], seller=src["seller"],
                            as_of=src["day"], specs=_specs(src["lines"], keep_choice=keeps),
                            existing=True, order_type=body.order_type, treatment=mode.treatment,
@@ -1395,6 +1399,12 @@ async def create_order(db: AsyncSession, caller: Caller, body: sch.OrderCreate,
         warnings += _repriced(src["lines"], ctx)
         if body.order_type == domain.SUBSIDISED:
             from_quote = await quotation_subsidy.for_order(db, body.quotation_ids[0], src["lead"])
+            asked = await quotation_subsidy.held_charges(db, body.quotation_ids[0])
+            if asked and src["charges"].get("installation") is None:
+                # rule 6a: sent before installation was on the quotation
+                warnings.append("installation_not_on_quotation: The subsidy calculation has "
+                                "installation and the accepted quotation does not, so this "
+                                "order has none.")
         sources = [str(r.id) for r in src["lines"]]
         snaps = src["lines"]
         lead_id, partner, party = src["lead"], src["partner"], src["party"]
@@ -1567,16 +1577,18 @@ async def patch_order(db: AsyncSession, caller: Caller, order_id: str, body: sch
         raise ValidationFailed(f"{refused.title()} is for commercial and industrial orders only.",
                                code="freight_not_allowed" if refused == "freight"
                                else "charge_not_allowed", fields={refused: "Not allowed."})
-    charges = pricing.request_charges(body, row)
+    held = new_type == domain.SUBSIDISED        # FS-118 rule 8; the type never changes
+    charges = (pricing.subsidised_charges(body, pricing.stored_charges(row)) if held
+               else pricing.request_charges(body, row))
     cleared_lines = sum(1 for r in stored if r.gst_slab_chosen) if not keeps else 0
     # FS-088 rule 15: any charge, not freight alone
-    cleared_freight = pricing.has_charge(row) and not keeps
+    cleared_freight = pricing.has_charge(row) and not keeps and not held
     try:
         ctx = await _price(db, partner_id=partner, pos=pos, seller=seller, as_of=day,
                            specs=_moded(_specs(stored, keep_choice=keeps), mode,
                                         was_free=row.sample_pricing == "free"),
                            existing=True, order_type=new_type, treatment=mode.treatment,
-                           charges=charges if keeps else {},
+                           charges=charges if keeps or held else {},
                            offered=await pricing.slab_choices(db) if given else None,
                            chosen=chosen, new_choice=new_choice)
     except ValidationFailed as exc:
@@ -1655,7 +1667,9 @@ async def replace_lines(db: AsyncSession, caller: Caller, order_id: str,
                        as_of=row.price_effective_date,
                        specs=_moded(_body_specs(body.lines), mode),
                        existing=False, order_type=row.order_type, treatment=mode.treatment,
-                       charges=pricing.request_charges(body, row),
+                       charges=(pricing.subsidised_charges(body, pricing.stored_charges(row))
+                                if row.order_type == domain.SUBSIDISED
+                                else pricing.request_charges(body, row)),
                        offered=await pricing.slab_choices(db), chosen=_stored_choice(row))
     _compare_preview(body.lines, ctx)
     await _check_sample(db, row.order_type, ctx)

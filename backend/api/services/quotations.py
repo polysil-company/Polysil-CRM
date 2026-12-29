@@ -1221,10 +1221,14 @@ async def patch_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
         raise ValidationFailed(f"{refused.title()} is for commercial and industrial quotations "
                                "only.", code="freight_not_allowed" if refused == "freight"
                                else "charge_not_allowed", fields={refused: "Not allowed."})
-    charges = pricing.request_charges(body, row)
+    charges = await _draft_charges(db, row, body, sales_type)
+    if sales_type == "subsidised" and not stored:
+        charges = {}        # an old draft with no line gets its installation with the first
     cleared_lines = sum(1 for r in stored if r.gst_slab_chosen) if not keeps else 0
     # FS-088 rule 15: any charge, not freight alone
-    cleared_freight = pricing.has_charge(row) and not keeps
+    # FS-118 rule 8: a subsidised draft that stays one keeps its installation
+    held = row.sales_type == sales_type == "subsidised"
+    cleared_freight = pricing.has_charge(row) and not keeps and not held
     chosen, new_choice = pricing.choice_for(
         caller.user_type, given="chosen_price_list_id" in body.model_fields_set,
         value=body.chosen_price_list_id, current=row.chosen_price_list_id)
@@ -1233,7 +1237,7 @@ async def patch_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                            seller_gstin_id=seller, as_of=day,
                            specs=_specs_from_rows(stored, keep_choice=keeps),
                            existing=True, sales_type=sales_type, treatment=treatment,
-                           charges=charges if keeps else {},
+                           charges=charges if keeps or sales_type == "subsidised" else {},
                            offered=(await pricing.slab_choices(db)
                                     if set(pricing.CHARGE_KINDS) & body.model_fields_set else None),
                            chosen=chosen, new_choice=new_choice)
@@ -1314,6 +1318,17 @@ async def follow_lead_partner(db: AsyncSession, caller: Caller, lead_id: str,
     return followed, kept
 
 
+async def _draft_charges(db: AsyncSession, row: Any, body: Any, sales_type: str
+                         ) -> pricing.Charges:
+    """The charges a draft is priced with. A subsidised one takes its stored calculation's
+    installation every time (FS-118 rule 8), so a draft from before that gains it, and one
+    that just became subsidised has none until it is calculated (rule 8a)."""
+    if sales_type != "subsidised":
+        return pricing.request_charges(body, row)
+    return pricing.subsidised_charges(
+        body, await quotation_subsidy.held_charges(db, str(row.id)))
+
+
 async def replace_lines(db: AsyncSession, caller: Caller, quotation_id: str,
                         body: sch.LinesReplace, settings: Settings) -> sch.Quotation:
     head = (await db.execute(text(
@@ -1331,7 +1346,7 @@ async def replace_lines(db: AsyncSession, caller: Caller, quotation_id: str,
                        seller_gstin_id=str(row.seller_gstin_id), as_of=row.price_effective_date,
                        specs=_specs_from_body(body.lines), existing=False,
                        sales_type=row.sales_type, treatment=row.tax_treatment,
-                       charges=pricing.request_charges(body, row),
+                       charges=await _draft_charges(db, row, body, row.sales_type),
                        offered=await pricing.slab_choices(db),
                        chosen=_stored_choice(row))
     _compare(body.lines, ctx)
@@ -1619,7 +1634,9 @@ async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
                        seller_gstin_id=str(src.seller_gstin_id), as_of=body.price_effective_date,
                        specs=_specs_from_rows(stored), existing=True,
                        sales_type=src.sales_type, treatment=src.tax_treatment,
-                       charges=pricing.stored_charges(src),
+                       # FS-118 rule 4: the row follows the block, once it is carried
+                       charges=({} if src.sales_type == "subsidised"
+                                else pricing.stored_charges(src)),
                        chosen=chosen, new_choice=new_choice)
     # rule 5: the treatment as it was; the ARN looked up again at the new price date
     arn = await _lut(db, src.tax_treatment, ctx)
@@ -1653,10 +1670,17 @@ async def revise_quotation(db: AsyncSession, caller: Caller, quotation_id: str,
     await _write_header_figures(db, new_id, ctx)
     carried = (await quotation_subsidy.copy(db, str(src.id), str(new_id), str(lead_id))
                if src.sales_type == "subsidised" else [])    # FS-057 rule 6
+    if src.sales_type == "subsidised":
+        carried += await quotation_subsidy.set_installation(db, str(new_id))
+        charge = (await quotation_subsidy.held_charges(db, str(new_id))).get("installation")
+        if charge is not None and src.installation_amount is None:
+            carried.append(f"installation_added: installation {charge.amount} before GST is "
+                           f"now on the quotation, from its subsidy calculation")
     # FS-069: the slab charged, so a chosen line is not counted as repriced
     repriced = sum(1 for r, p in zip(stored, ctx.document.lines, strict=True)
                    if Decimal(r.rate) != p.rate.rate or Decimal(r.gst_slab) != p.slab)
-    repriced += len(pricing.charges_drift(src, ctx.document))
+    if src.sales_type != "subsidised":
+        repriced += len(pricing.charges_drift(src, ctx.document))
     actor = await _actor_name(db)
     await _emit(db, quotation_id=new_id, lead_id=lead_id, kind="quotation.revised",
                 actor_id=caller.user_id, actor_name=actor, supersedes=str(src.id),
@@ -1775,7 +1799,18 @@ async def set_subsidy(db: AsyncSession, caller: Caller, quotation_id: str,
         # FS-109 A4: a dealer's purchase is never subsidised; the subsidy keys on the farmer
         raise ValidationFailed("A dealer's own purchase carries no subsidy.",
                                code="sales_type_needs_lead", fields={"sales_type": row.sales_type})
+    before = (await db.execute(text(
+        "SELECT total, quotation_send_gate(id) AS gate FROM quotation "
+        "WHERE id = CAST(:q AS uuid)"), {"q": quotation_id})).one()
     warnings = await quotation_subsidy.set_block(db, row, body)
     out = await get_quotation(db, quotation_id, settings)
+    moved = Decimal(out.totals.total) != Decimal(before.total)
+    if moved and before.gate in ("pending", "approved"):
+        # FS-118 rule 3b: an approval is never for other figures. A pending request is
+        # cancelled; a given one is void by the figures' hash (017)
+        await _cancel_approval(db, quotation_id)
+        out = await get_quotation(db, quotation_id, settings)
+        warnings.append("discount_approval_cancelled: The total changed, so ask for the "
+                        "discount approval again.")
     out.warnings += warnings
     return out

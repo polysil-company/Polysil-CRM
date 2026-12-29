@@ -32,6 +32,12 @@ def test_installation_defaults_to_18_and_the_others_to_the_highest_goods_slab() 
     assert set(CHARGE_DEFAULT_SLAB) == {"installation"}
 
 
+def test_installation_on_a_subsidised_document_defaults_to_5() -> None:
+    """FS-118 rule 5: whatever the goods carry; every other type keeps 18."""
+    assert default_charge_slab("installation", [D(5), D(18)], "subsidised") == D(5)
+    assert default_charge_slab("installation", [D(5)], "commercial") == D(18)
+
+
 @pytest.mark.parametrize("kind", ["installation", "fittings"])
 def test_a_charge_needs_a_goods_line(kind: str) -> None:
     with pytest.raises(PricingError) as exc:

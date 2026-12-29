@@ -32,6 +32,7 @@ from api.domain.subsidy.ggrc_print import (
     _rate,
     _text,
     _whole,
+    ha,
     pct,
 )
 from api.domain.subsidy.money import ZERO, round2
@@ -106,7 +107,8 @@ def _build(request: Mapping[str, Any], calculation: Mapping[str, Any], category_
     else:
         bases = _bases(request, total, area, group, rates)
         summary = _summary(total, bases, rates)
-        quotation_a = _quotation_a(request, total, bases.head)
+        charged = next(i for i, r in enumerate(summary) if r.letter == "C")
+        quotation_a = _quotation_a(request, total, bases.head, area, group, summary[charged + 1])
     return UpSheet(
         system=system,
         crop=CropColumn(_crop_label(crop, 0, many=False), area, _text(asked[0].get("crop_spacing")),
@@ -221,23 +223,30 @@ def _money(label: str, value: Decimal, strong: bool = False) -> MoneyRow:
     return MoneyRow(label, None, value, strong)
 
 
-def _quotation_a(request: Mapping[str, Any], total: Mapping[str, Any], head: Decimal) -> QuotationA:
+def _quotation_a(request: Mapping[str, Any], total: Mapping[str, Any], head: Decimal,
+                 area: Decimal, group: Decimal, installation_gst: SummaryRow) -> QuotationA:
     def per_ha(label: str, key: str) -> AreaRow | None:
         amount = _d(total[key])
         return AreaRow(label, _rate(request, key) or ZERO, (amount,), amount) if amount else None
 
     full, share = round2(head), _d(total["head_unit"])
     alone = full == share
+    installation = per_ha("Installation Charges (C)", "installation")
+    # FS-118 rule 12: the summary's own GST row, so the two pages agree
+    sums = () if installation is None else (
+        _money(installation_gst.label, installation_gst.total),
+        _money("Installation with GST", installation.total + installation_gst.total, True))
     return QuotationA(
         has_head=True, head=_items(request.get("head_lines")),
         head_sums=(_money(f"Sub-total Head Unit{' (A)' if alone else ', full'}", full, True),),
-        head_share=None if alone else _money("Share of the head unit by area (A)", share, True),
+        head_share=None if alone else _money(
+            f"Share of the head unit by area, {ha(area)} of {ha(group)} Ha (A)", share, True),
         field=_items(request["crops"][0].get("lines")),
         field_sums=(_money("Sub-total Field Unit (B)", _d(total["field_unit"]), True),),
         a_plus_b=_money("Head Unit + Field Unit (A+B) without GST", _d(total["a_plus_b"]), True),
         education=(_money("Farmer Education and Training, no GST (F)", _d(total["education"]))
                    if _d(total["education"]) else None),
-        installation=per_ha("Installation Charges (C)", "installation"), installation_sums=(),
+        installation=installation, installation_sums=sums,
         sump=per_ha("Sump (G)", "sump"))
 
 

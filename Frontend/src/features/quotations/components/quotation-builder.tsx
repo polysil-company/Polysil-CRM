@@ -56,6 +56,7 @@ import {
   SALES_TYPE_LABELS,
   TAX_TREATMENT_LABELS,
   formatRate,
+  installationToCome,
   quotationTitle,
 } from "@/features/quotations/lib/quotation-labels";
 import { useExportSampleSettings } from "@/features/settings/hooks/use-export-sample-settings";
@@ -349,8 +350,21 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
       const rows = copied === null ? [] : draftLinesFromDesign(copied.items, createRequestId);
       return rows.length === 0 ? [emptyLine()] : rows;
     },
-    source.mode === "edit" ? draftChargesFrom(source.quotation) : undefined,
+    // A subsidised draft's installation is its calculation's: nobody types it (BE-062).
+    source.mode === "edit" && source.quotation.salesType !== "subsidised"
+      ? draftChargesFrom(source.quotation)
+      : undefined,
   );
+  const totalsNote =
+    salesType !== "subsidised"
+      ? null
+      : installationToCome(
+          source.mode === "edit"
+            ? { saved: source.quotation.installation }
+            : {
+                ratePerHa: subsidyFrom === null ? null : (design?.design.installationRate ?? null),
+              },
+        );
   // APP-009 (I-05) · The lines as the draft opened, so a terms-only edit doesn't re-save them and
   // add "Items changed" to the history. The plan is worked out from the rows, so it is ready here.
   const [openingLines] = useState(() => JSON.stringify(priced.plan.request));
@@ -865,7 +879,7 @@ export function QuotationBuilder({ source }: { source: BuilderSource }): React.J
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            <PricedSummary priced={priced} />
+            <PricedSummary priced={priced} note={totalsNote} />
             {source.mode === "edit" && source.quotation.discount !== null ? (
               <p className="text-xs text-muted-foreground">
                 At the last save the discount was{" "}

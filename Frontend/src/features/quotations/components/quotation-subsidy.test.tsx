@@ -8,6 +8,7 @@ import { Toaster } from "@/components/ui/sonner";
 import {
   createQuotation,
   getQuotationSubsidyCalculation,
+  replaceQuotationLines,
   sendQuotation,
   setQuotationSubsidy,
 } from "@/features/quotations/api/quotations.api";
@@ -21,6 +22,7 @@ import { mockDb, resetMockDb } from "@/mocks/db";
 import { server } from "@/mocks/node";
 import { renderWithProviders } from "@/test/render";
 
+import { EditQuotation } from "./quotation-builder-pages";
 import { QuotationDetail } from "./quotation-detail";
 import { QuotationSubsidyStep } from "./quotation-subsidy";
 
@@ -180,12 +182,120 @@ describe("[QUOT-014] The subsidy on the quotation", () => {
     expect(await screen.findByRole("link", { name: "Recalculate" })).toBeInTheDocument();
     // the lines and the calculation don't match here, so the card says so in words
     expect(
-      screen.getByText(/The calculation's total differs from the quotation's lines/),
+      screen.getByText(
+        /The calculation's total differs from the quotation's\. It can include inspection/,
+      ),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Show the full calculation" }));
     expect(
       await screen.findByRole("region", { name: "Quotation summary table" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("[QUOT-014] Installation from the subsidy calculation (BE-062)", () => {
+  afterEach(reset);
+
+  /** The draft with ₹3,000 a hectare on 1.02 ha: ₹3,060 of installation. */
+  async function withInstallation(): Promise<Quotation> {
+    const draft = await subsidisedDraft();
+    return setQuotationSubsidy(draft.id, {
+      body: {
+        category_code: "small_farmer",
+        calculation: { ...CALCULATION, installation_rate_per_ha: "3000" },
+      },
+      idempotencyKey: `installation-${String(keys)}`,
+    });
+  }
+
+  function stored(id: string): (typeof mockDb.quotations)[number] {
+    const found = mockDb.quotations.find((item) => item.id === id);
+    if (found === undefined) throw new Error("No draft");
+    return found;
+  }
+
+  it("is on the quotation at 5%, in its total, and says where it is from", async () => {
+    signInAs("admin");
+    const saved = await withInstallation();
+    renderWithProviders(<QuotationDetail quotationId={saved.id} />);
+
+    const totals = await screen.findByLabelText("Totals", {}, SETTLE);
+    const label = within(totals).getByText("Installation charges (GST 5%)");
+    expect(within(label).getByText("From the subsidy calculation")).toBeInTheDocument();
+    expect(within(totals).getByText("₹3,060.00")).toBeInTheDocument();
+    const goods = saved.lines.reduce((sum, line) => sum + Number(line.total), 0);
+    expect(Number(saved.totals.total)).toBeCloseTo(goods + 3060 * 1.05, 2);
+  });
+
+  it("is named beside the builder's total, which leaves it out", async () => {
+    signInAs("admin");
+    const saved = await withInstallation();
+    renderWithProviders(<EditQuotation quotationId={saved.id} />);
+    expect(
+      await screen.findByText(/^This total is without installation: ₹3,060.00/, {}, SETTLE),
+    ).toBeInTheDocument();
+  });
+
+  it("stays when the items change, and an amount typed for it is refused", async () => {
+    signInAs("admin");
+    const saved = await withInstallation();
+    const product = MOCK_PRODUCTS[0];
+    if (product === undefined) throw new Error("No product");
+    const lines = [
+      {
+        product_id: product.id,
+        qty: "20",
+        discount_pct: "0",
+        discount2_pct: "0",
+        discount3_pct: "0",
+      },
+    ];
+    const changed = await replaceQuotationLines(saved.id, {
+      body: { lines, expected_status: "draft" },
+      idempotencyKey: "installation-lines-1",
+    });
+    expect(changed.installation?.amount).toBe("3060.00");
+    expect(Number(changed.totals.total)).toBeGreaterThan(Number(saved.totals.total));
+    await expect(
+      replaceQuotationLines(saved.id, {
+        body: { lines, installation: { amount: "500" }, expected_status: "draft" },
+        idempotencyKey: "installation-lines-2",
+      }),
+    ).rejects.toMatchObject({ code: "charge_not_allowed" });
+  });
+
+  it("isn't sent from an older draft until a save puts it on", async () => {
+    signInAs("admin");
+    const saved = await withInstallation();
+    stored(saved.id).installation = null;
+    const send = (key: string): Promise<Quotation> =>
+      sendQuotation(saved.id, {
+        body: { channel: "none", expected_status: "draft" },
+        idempotencyKey: key,
+      });
+    await expect(send("installation-send-1")).rejects.toMatchObject({
+      code: "installation_not_current",
+    });
+    await setQuotationSubsidy(saved.id, {
+      body: {
+        category_code: "small_farmer",
+        calculation: { ...CALCULATION, installation_rate_per_ha: "3000" },
+      },
+      idempotencyKey: "installation-again",
+    });
+    expect((await send("installation-send-2")).status).toBe("sent");
+  });
+
+  it("says a new total cancelled the discount approval", async () => {
+    signInAs("admin");
+    const saved = await withInstallation();
+    stored(saved.id).warnings = [
+      "discount_approval_cancelled: The total changed, so ask for the discount approval again.",
+    ];
+    renderWithProviders(<QuotationDetail quotationId={saved.id} />);
+    expect(
+      await screen.findByText(/The total changed, so ask for the discount approval/, {}, SETTLE),
     ).toBeInTheDocument();
   });
 });

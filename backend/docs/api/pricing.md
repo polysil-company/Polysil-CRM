@@ -452,7 +452,8 @@ goods only. Errors: 422 `gst_choice_not_allowed`, `gst_slab_not_offered`,
 **Installation and fittings (FS-088)** work as `freight` does, each optional.
 Installation's default slab is 18 %; fittings take the highest goods slab. Errors
 name the charge's field: `charge_not_allowed`, `charge_without_lines`,
-`charge_amount_invalid`.
+`charge_amount_invalid`. A subsidised document's installation comes from its
+subsidy calculation when it is saved, so this preview never has it (FS-118).
 
 **Reading a rate, not previewing a line:** send `rates_only: true` with a quantity
 of 1. Some products are sold only in multiples (a pipe by six metres), and without

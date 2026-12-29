@@ -135,6 +135,11 @@ class Sump(BaseModel):
     rate_per_ha: Decimal = Field(default=Decimal("0"), ge=0,
                                  description="Zero or absent means no sump.")
 
+    @field_validator("rate_per_ha")
+    @classmethod
+    def _rate_places(cls, v: Decimal) -> Decimal:
+        return _places(v, 4, "rate_per_ha")
+
 
 class CalculateRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
@@ -192,6 +197,11 @@ class CalculateRequest(BaseModel):
         default=None, ge=0, max_digits=14, decimal_places=2,
         description="AP drip: the portal's 'Fittings and accessories' amount, as printed; 0 for "
                     "none. Required there, refused for every other system.")
+
+    @field_validator("installation_rate_per_ha")
+    @classmethod
+    def _installation_places(cls, v: Decimal) -> Decimal:
+        return _places(v, 4, "installation_rate_per_ha")
 
     @field_validator("group_total_area")
     @classmethod

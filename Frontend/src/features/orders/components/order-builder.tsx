@@ -73,7 +73,10 @@ import {
   type DraftLine,
   type PricingContext,
 } from "@/features/quotations/lib/builder-lines";
-import { TAX_TREATMENT_LABELS } from "@/features/quotations/lib/quotation-labels";
+import {
+  installationToCome,
+  TAX_TREATMENT_LABELS,
+} from "@/features/quotations/lib/quotation-labels";
 import { useCan, useIsStaff } from "@/features/session/hooks/use-session";
 import { useExportSampleSettings } from "@/features/settings/hooks/use-export-sample-settings";
 import { LineAvailability, OrderToField } from "@/features/stock/components/order-stock";
@@ -1028,7 +1031,14 @@ export function OrderBuilder({ source }: { source: OrderBuilderSource }): React.
             </div>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
-            <PricedSummary priced={priced} />
+            <PricedSummary
+              priced={priced}
+              note={
+                source.mode === "edit" && orderType === "subsidised"
+                  ? installationToCome({ saved: source.order.installation })
+                  : null
+              }
+            />
             {showsStock ? (
               <LineAvailability
                 warehouseId={warehouseId}

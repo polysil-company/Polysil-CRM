@@ -92,18 +92,19 @@ async def test_a_writer_that_forgets_a_charge_fails_the_identity(
         "WHERE id = CAST(:q AS uuid)"), {"q": q}, "ck_quotation_fittings_set")
 
 
-async def test_a_charge_on_a_subsidised_quotation_is_refused(
+async def test_fittings_on_a_subsidised_quotation_are_refused(
         db: AsyncSession, ids: Fixtures) -> None:
+    """Installation is allowed there since 115 (FS-118)."""
     await _as_owner(db)
     q = await _quotation(db, ids, await _lead(db, ids))
     await db.execute(text("UPDATE quotation SET sales_type = 'subsidised' WHERE id = CAST(:q AS uuid)"),
                      {"q": q})
     await _refused(db, (
-        "UPDATE quotation SET installation_amount = 100, installation_slab = 18, "
-        "installation_slab_chosen = false, installation_cgst = 9, installation_sgst = 9, "
-        "installation_igst = 0, installation_total = 118, taxable = taxable + 100, "
+        "UPDATE quotation SET fittings_amount = 100, fittings_slab = 18, "
+        "fittings_slab_chosen = false, fittings_cgst = 9, fittings_sgst = 9, "
+        "fittings_igst = 0, fittings_total = 118, taxable = taxable + 100, "
         "total = total + 118 WHERE id = CAST(:q AS uuid)"), {"q": q},
-        "ck_quotation_installation_type")
+        "ck_quotation_fittings_type")
 
 
 async def test_the_public_view_carries_each_charge(db: AsyncSession) -> None:

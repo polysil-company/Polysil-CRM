@@ -309,8 +309,10 @@ def _slab_places(v: Decimal | None) -> Decimal | None:
     return None if v is None else _places(v, 3, "gst_slab")
 
 
-INSTALLATION_IN = ("FS-088: installation charges before tax, commercial and industrial "
-                   "only. GST defaults to 18 %. ")
+INSTALLATION_IN = ("FS-088: installation charges before tax, typed on commercial and "
+                   "industrial only. GST defaults to 18 %. A subsidised document takes it from "
+                   "its subsidy calculation, at 5 % (FS-118): do not send it, null is ignored "
+                   "and an amount is 422 charge_not_allowed. ")
 FITTINGS_IN = ("FS-088: fittings material charges before tax, commercial and industrial "
                "only. GST defaults to the highest goods slab. ")
 

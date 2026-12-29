@@ -128,7 +128,7 @@ in the same shape. Never renumber or reuse a number.
 
 - [x] **BE-039** · A quotation for a dealer or distributor, with no farmer's lead · QUOT-004, QUOT-006 · high
 - [x] **BE-040** · The employee(s) who look after a dealer or distributor · CHNL-001 · high · **the link is done; what it grants waits on the client**
-- [ ] **BE-041** · An employee's leads go to their dealer when the employee leaves · ADMN-004, LEAD-008 · normal · **waits on the client**
+- [x] **BE-041** · An employee's leads go to their dealer when the employee leaves · ADMN-006, LEAD-008 · normal
 
 **From the 3 Nov pick-up** — what the frontend found while building the backend's changes of 23 Oct to 3 Nov.
 
@@ -167,7 +167,10 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-056** · Word and Excel files on a sales order · DOC-001, DOC-002 · high · checked on the test box 25 Dec
 - [x] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · checked on the test box 27 Dec
 - [x] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · checked on the test box 27 Dec
-- [ ] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · backend done 27 Dec, the table is built, to check on the test box
+- [x] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · checked on the test box 28 Dec
+- [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
+- [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
+- [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · screens built 29 Dec, to check on the test box
 
 ---
 
@@ -888,7 +891,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-041 · An employee's leads go to their dealer when the employee leaves
 
-- **Status:** ⬜ Open · **waits on the client**
+- **Status:** ✅ Done
 - **Asked:** 24 Oct 2026 · ADMN-004, LEAD-008 · agreed with the client earlier; questions 8–11 of the client document
 - **What:**
   - Today `POST /users/{id}/handover` moves a leaver's open leads to another **employee**.
@@ -899,8 +902,8 @@ in the same shape. Never renumber or reuse a number.
     - does the dealer become the owner, or do the leads wait for a new employee;
     - automatic on deactivation, or the admin's choice each time.
 - **Done when:** the client answers, and the rule is in `users.md`.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** #294 (backend), #296 (frontend)
+- **Backend notes:** the client's answers of 19 Dec (FS-110 Part C, `backend/docs/handover/client-answers-19-dec.md`). At a handover the admin chooses each time: `dealer_leads: "keep_with_dealer"` leaves every lead that has a working dealer with that same dealer, with no staff owner; the rest, and open tasks, go to the employee chosen. Nothing moves by itself when a person is only deactivated.
 
 ### BE-042 · Say on a lead's `owner` whether that person is still active, so a restored lead can offer Assign
 
@@ -1407,7 +1410,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-059 · The farmer's existing PVC as a table on a Rajasthan design
 
-- **Status:** ✅ Done on the backend. The table is on the design form (SUBS-026). To check on the test box.
+- **Status:** ✅ Done on the backend. The table is on the design form (SUBS-026). Checked on the test box on 28 Dec: the calculator, the application, the quotation and the print. In production since #332.
 - **Asked:** 12 Oct 2026 · the client: when "PVC existing" is Yes, a table opens to enter it. Their sheet says "enter qty and rate". Today Yes always takes the same standard amount off, so the subsidy is wrong for most farmers.
 - **Backend notes:** one optional field on the calculation request: `existing_pvc`.
 
@@ -1444,3 +1447,62 @@ in the same shape. Never renumber or reuse a number.
   5. A design saved before this opens with an empty table to fill in.
 - **Order of release:** the backend first. Today's screen keeps working, with the warning. No migration.
 - **Done when:** on the test box, a Rajasthan drip design with two pipes shows their total in the deductions, a quotation made from its application shows the same, and the print lists the pipes.
+
+### BE-060 · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals
+
+- **Status:** ⬜ Open
+- **Asked:** 29 Dec 2026 · the client's screenshot of a new quotation: item 24, SECONDARY TRANSPORTATION (GGRC/UPMIP), quantity 1.19, refused with "NOS. takes 0 decimal places". The client reports the same for PVC / HDPE FITTINGS.
+- **What happens today:** the item's unit is `NOS.`, which takes whole numbers. Its quantity is the area in hectares. A subsidy application takes 1.19 of it, and the quotation made from that application refuses it.
+- **What is asked:**
+  1. **The data, on production and the test box:** give every item priced per hectare the unit `HA` (three decimals), as `boq-templates.md` says: secondary transportation, PVC / HDPE fittings, and installation and sump if they are items. Check that each rate is per hectare. An admin can also do this in **Products & prices**.
+  2. **The check:** `POST /subsidy-applications` and `PUT /quotations/{id}/subsidy` refuse a line with a `product_id` whose quantity has more decimals than its unit takes, on `...lines[i].qty`, as a quotation does. Then the user learns it on the design, not on the quotation.
+- **To know:** a GGRC design saved with the old unit is refused with `uom_mismatch` when a quotation takes its subsidy. The draft is still saved, and the subsidy step opens with the list's unit, to be checked and saved there.
+- **Done when:** on the test box, a design with 1.19 of both items becomes a quotation with its subsidy.
+- **Done in:** —
+- **Backend notes:** —
+
+### BE-061 · Change an item's unit cost on a quotation made from a subsidy application
+
+- **Status:** ⬜ Open · **waits on the client**
+- **Asked:** 29 Dec 2026 · the client: "Unit cost change option in quotation while creating the quotation from subsidy application".
+- **What happens today:** a quotation line takes no rate (`QuotationLineIn`): it always comes from the price list. On a GGRC design a rate other than the list's is `422 rate_locked`, from the client's answers of 19 Dec (FS-110 Part A). The scheme's own unit cost comes from its table (Subsidy masters).
+- **Decisions needed (from the client, through the user):**
+  1. Which figure: the rate of an item, or the scheme's unit cost per hectare?
+  2. For Gujarat (GGRC) too? That undoes the answer of 19 Dec.
+  3. Who may change it, and does a changed rate need approval?
+  4. Does the subsidy use the changed rate, or only the quotation?
+- **Done when:** the client answers, and the contract is written here.
+- **Done in:** —
+- **Backend notes:** —
+
+### BE-062 · Installation with GST on a subsidised quotation and its order
+
+- **Status:** ✅ Done on the backend (#334). The screens are built (29 Dec, on mocks), to check on the test box.
+- **Asked:** 28 Dec 2026 · the client: "Add installation charges (& its GST) in GGRC/UP Quotation format for Sales order and dispatch purpose".
+- **Backend notes:** a subsidised quotation now carries its subsidy calculation's installation as the **Installation Charges** row, at 5 % GST. The order made from it has the same row. No new field and no new endpoint: `installation` and `totals.installation`, which commercial documents already have, are filled. The PDFs, the farmer's link and the exports show it without a change.
+
+  | Rule | |
+  |---|---|
+  | Nobody types it | an amount sent on a subsidised quotation or order is 422 `charge_not_allowed`. `null` is ignored |
+  | When it changes | on every save of the subsidy and of the draft, so read `installation` and `totals` from the answer |
+  | `POST /pricing/quote-lines` | never has it: the calculation runs on the save |
+  | Freight and fittings | still refused on a subsidised document |
+
+  | New code | Where | What to show |
+  |---|---|---|
+  | 422 `installation_not_current` | send, and a discount approval request, on a draft from before this change | the message; any save of the draft fixes it |
+  | warning `discount_approval_cancelled` | `PUT /quotations/{id}/subsidy` | the total changed: ask for the approval again |
+  | warning `installation_added` | a revision of a quotation from before this change | its total went up by the installation |
+  | warning `installation_gst_differs` | a subsidy save, a revision | the GST here and in the calculation are not the same |
+  | warning `installation_not_on_quotation` | an order from a quotation accepted before this change | the order has no installation |
+
+  Each warning is `code: text`, as the others are.
+- **Frontend then:**
+  1. Subsidised quotation and order: the totals should already show "Installation charges (GST 5%)", as `chargeTotalRows` reads the same fields. Check it, and add "From the subsidy calculation".
+  2. The builder, for a subsidised quotation made from an application: say that installation is added on the save, or its total looks too low.
+  3. Show the texts of the new codes.
+  4. The notice in `quotation-subsidy.tsx` ("It can include installation, inspection, insurance and training, which the lines don't"): take installation out.
+- **Built (29 Dec):** all four. The order's edit form has the same note as the builder. The warnings show the backend's own text, on the answer of the save that made them.
+- **Not in this:** the head unit split by area on the quotation and the order. It waits on the client.
+- **Order of release:** the backend first. Today's screens keep working. One migration (115).
+- **Done when:** on the test box, a Gujarat drip application with an installation rate becomes a quotation with the row, and the order from it has the same row and total.
