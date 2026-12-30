@@ -17,6 +17,7 @@ from api.config import get_settings
 from api.domain.orders import internal_pdf_storage_key, pdf_filename, pdf_storage_key
 from tests.worker.test_order_render import _doc
 from tests.worker.test_quotation_render import (
+    _pages,
     _text,
     assert_every_glyph_on_the_page,
     needs_weasyprint,
@@ -270,3 +271,19 @@ def test_every_page_of_the_internal_copy_says_so_and_a_long_remark_stays_on_it()
         assert "Internalcopy.Notforthecustomer." in re.sub(r"\s+", "", text), f"page {i + 1}"
     assert_every_glyph_on_the_page(data, only=re.compile(r"^X+$"), every_page=False)
     assert sum("XXXXXXXXXX" in t for t in pages) >= 2, "the long remarks were printed"
+
+
+@needs_weasyprint
+@pytest.mark.parametrize("internal", [False, True])
+@pytest.mark.parametrize("count", [8, 18, 19, 20, 26, 60])
+def test_the_totals_print_once_after_the_last_line(count: int, internal: bool) -> None:
+    """BE-063: a tfoot repeated the order total under every page's lines."""
+    doc = _with_internal()
+    line = doc["lines"][0]
+    doc["lines"] = [{**line, "line_no": n, "description": f"ITEM{n:03d} BALL VALVE"}
+                    for n in range(1, count + 1)]
+    pages = [" ".join(p.split()) for p in
+             _pages(render_pdf(job.render_html(doc, internal=internal)))]
+    assert sum("ITEM" in p for p in pages) > 1 or count < 26, "the lines run over one page"
+    [holder] = [p for p in pages if "Total discount" in p]
+    assert f"ITEM{count:03d}" in holder, "the totals follow the last line, never alone"

@@ -55,7 +55,8 @@ def _pending() -> dict[str, Any]:
 @pytest.mark.parametrize(("internal", "golden"), [
     (False, "order_approved.html"), (True, "order_approved_internal.html")])
 def test_the_approved_copy_is_unchanged_byte_for_byte(internal: bool, golden: str) -> None:
-    """Captured from the template before FS-095 (plan review R-1)."""
+    """Captured from the template before FS-095 (plan review R-1). Changed once since: the
+    totals left the tfoot (BE-063)."""
     doc = _with_internal() if internal else _doc()
     page = _no_logo(t.render_order_html(doc, internal=internal))
     assert page == (GOLDEN / golden).read_text(encoding="utf-8")

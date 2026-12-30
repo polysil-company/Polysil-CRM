@@ -171,6 +171,7 @@ in the same shape. Never renumber or reuse a number.
 - [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
 - [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · screens built 29 Dec, to check on the test box
+- [ ] **BE-063** · The sales order PDF prints its Totals row once, and the PDFs already made are made again · SO-002 · high · layout fixed 30 Dec, old PDFs to make again
 
 ---
 
@@ -1506,3 +1507,13 @@ in the same shape. Never renumber or reuse a number.
 - **Not in this:** the head unit split by area on the quotation and the order. It waits on the client.
 - **Order of release:** the backend first. Today's screens keep working. One migration (115).
 - **Done when:** on the test box, a Gujarat drip application with an installation rate becomes a quotation with the row, and the order from it has the same row and total.
+
+### BE-063 · The sales order PDF prints its Totals row once
+
+- **Status:** 🟡 The layout is fixed. The PDFs already made are the backend's to make again.
+- **Asked:** 30 Dec 2026 · SO-002 · the client's screenshot of an internal copy: Totals under item 5 on the first page, then again after item 8
+- **What:**
+  1. The Totals row once, after the last item. It was in a `<tfoot>`, which is printed again on every page. The figures were right: each was the whole order's total. The customer's copy had it too.
+  2. Make the PDFs of approved orders again where the items run over one page. An approved order's PDF is stored, so it keeps the extra row until then. Drafts and orders waiting for approval are made on each open, so they are right after the deploy.
+- **Fixed by the frontend (30 Dec):** `worker/templates/order.html` has the totals in a `<tbody class="totals">` that stays with the last item, as `quotation.html` does. The two golden files follow, and a test prints long orders in both copies.
+- **Done when:** an approved order with items on two pages has Totals on the last of them only.
