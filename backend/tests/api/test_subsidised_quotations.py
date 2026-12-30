@@ -240,7 +240,7 @@ async def test_ap_state_gst_joins_the_orders_subsidy(
 
 
 async def test_a_ggrc_quotation_subsidy_takes_the_list_rate_on_the_quotations_date(
-        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest]) -> None:
+        client: httpx.AsyncClient, office: Office, fake_engine: list[CalculateRequest], sessions: Sessions) -> None:
     """FS-110 Part A on the quotation (code review F-8): a typed rate is refused, the
     calculation is dated the quotation's price date (EC-6)."""
     fo = await _as(client, office, "field_officer")
@@ -263,3 +263,26 @@ async def test_a_ggrc_quotation_subsidy_takes_the_list_rate_on_the_quotations_da
     r = await _put(client, fo, q["id"], office)
     assert r.status_code == 200, r.text
     assert fake_engine[-1].as_of is not None and fake_engine[-1].as_of.isoformat() == endpoints.AS_OF
+    # FS-119: a subsidy saved before it names the day its tables started
+    s = sessions()
+    table: Any = (await s.execute(text(
+        "INSERT INTO unit_cost_matrix (scheme_id, system_type, variant, dimensionality, effective_from, effective_to, "
+        "source) SELECT id, 'drip', 'regular', 2, DATE '1999-02-03', DATE '1999-02-04', 'FS-119 test' "
+        "FROM subsidy_scheme WHERE code = 'GGRC' RETURNING id"))).scalar_one()
+    try:
+        await s.execute(text(
+            "UPDATE quotation_subsidy SET calculation = jsonb_set(calculation, '{masters,regular_matrix_id}', "
+            "to_jsonb(CAST(:t AS text))) WHERE quotation_id = CAST(:q AS uuid)"), {"t": str(table), "q": q["id"]})
+        await s.commit()
+        r = await client.get(f"{Q}/{q['id']}", headers=fo)
+        assert r.json()["data"]["subsidy"]["unit_cost_as_of"] == "1999-02-03", r.text
+    finally:
+        await s.rollback()
+        await s.execute(text("DELETE FROM unit_cost_matrix WHERE id = :t"), {"t": table})
+        await s.commit()
+        await s.close()
+    # the unit cost date is not the price date
+    r = await _put(client, fo, q["id"], office, unit_cost_as_of="2020-05-01")
+    assert r.status_code == 200 and r.json()["data"]["subsidy"]["unit_cost_as_of"] == "2020-05-01", r.text
+    ran = fake_engine[-1]
+    assert (str(ran.as_of), str(ran.unit_cost_as_of)) == (endpoints.AS_OF, "2020-05-01")

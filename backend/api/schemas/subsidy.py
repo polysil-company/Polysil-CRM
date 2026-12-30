@@ -149,6 +149,11 @@ class CalculateRequest(BaseModel):
     as_of: dt.date | None = Field(default=None,
                                   description="The masters in force on this date. Today in India "
                                               "by default; a future date is refused.")
+    unit_cost_as_of: dt.date | None = Field(
+        default=None, description="FS-119: use the government's unit cost tables in force on this "
+                                  "date, one from GET /subsidy/unit-cost-dates. Rates, categories "
+                                  "and everything else stay on `as_of`. Left out: the tables "
+                                  "in force on `as_of`.")
     crops: list[CropRequest] = Field(min_length=1, max_length=MAX_CROPS)
     head_lines: list[Line] = Field(default_factory=list, max_length=MAX_LINES,
                                    description="The head unit, sent once for the whole quotation "
@@ -310,6 +315,10 @@ class SprinklerOut(BaseModel):
 
 class MastersOut(BaseModel):
     as_of: str
+    unit_cost_as_of: str | None = Field(
+        default=None, description="FS-119: the day the unit cost tables used started, a `date` of "
+                                  "GET /subsidy/unit-cost-dates. Null for AP drip, which has no "
+                                  "table, and on a calculation stored before FS-119.")
     formula_version: str
     regular_matrix_id: str | None = Field(
         description="The unit cost table used; null for AP drip, which has none (FS-063).")
@@ -346,6 +355,19 @@ class CategoryItem(BaseModel):
     pct: str
     variant: Literal["regular", "seven_year"]
     gsdma_pct: str | None
+
+
+class UnitCostTable(BaseModel):
+    variant: Literal["regular", "seven_year"]
+    source: str | None = Field(description="The name typed when the table was entered.")
+
+
+class UnitCostDate(BaseModel):
+    date: str = Field(description="Send it as `unit_cost_as_of`.")
+    current: bool = Field(description="True on the newest: the tables in force today.")
+    tables: list[UnitCostTable] = Field(
+        description="The tables that start on this date. One not listed is the earlier table, "
+                    "still in force.")
 
 
 class SystemConfig(BaseModel):

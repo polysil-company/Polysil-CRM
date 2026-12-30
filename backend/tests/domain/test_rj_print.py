@@ -54,7 +54,7 @@ def _stored(req: CalculateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
     """The two JSON columns, as the service stores them for this request."""
     key = f"RJ/{req.system_type}"
     result = sm.run(key, engine_input(req), m=replace(sm.masters(key), component_rates=EXTRAS))
-    ids: Any = SimpleNamespace(formula_version="test", regular_matrix_id=None,
+    ids: Any = SimpleNamespace(formula_version="test", unit_cost_from=None, regular_matrix_id=None,
                                seven_year_matrix_id=None, quantity_matrix_id=None)
     return json.loads(req.model_dump_json()), json.loads(_shape(req, result, ids, AS_OF).model_dump_json())
 

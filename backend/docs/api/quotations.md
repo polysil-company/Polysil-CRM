@@ -735,6 +735,7 @@ Every version of the number, oldest first. Any version's id works.
 | `scheme` | string |  | Subsidy scheme code. Default `GGRC`. |
 | `system_type` | `drip` \| `mini_sprinkler` \| `sprinkler` | yes | Which of the three calculation models to run. |
 | `as_of` | date \| null |  | The masters in force on this date. Today in India by default; a future date is refused. |
+| `unit_cost_as_of` | date \| null |  | FS-119: use the government's unit cost tables in force on this date, one from GET /subsidy/unit-cost-dates. Rates, categories and everything else stay on `as_of`. Left out: the tables in force on `as_of`. |
 | `crops` | CropRequest[] | yes |  |
 | `head_lines` | Line-Input[] |  | The head unit, sent once for the whole quotation and shared across crops by area. |
 | `sump` | Sump \| null |  |  |
@@ -1075,6 +1076,7 @@ Every version of the number, oldest first. Any version's id works.
 | `subsidy` | string | yes |  |
 | `farmer_share` | string | yes | What the farmer pays. |
 | `as_of` | string | yes | The masters' date. |
+| `unit_cost_as_of` | string \| null |  | FS-119: the day the unit cost tables used started, a `date` of GET /subsidy/unit-cost-dates. Select it when the subsidy is edited, or the newest table replaces it. Null for AP drip. |
 | `formula_version` | string | yes |  |
 | `gst_paid_by_state` | string |  | AP: the state's half of the GST. subsidy + farmer_share + this = total_cost (FS-063). Default `0.00`. |
 

@@ -59,6 +59,7 @@ sum of the crops by a paisa of rounding.
 | `scheme` | string |  | Subsidy scheme code. Default `GGRC`. |
 | `system_type` | `drip` \| `mini_sprinkler` \| `sprinkler` | yes | Which of the three calculation models to run. |
 | `as_of` | date \| null |  | The masters in force on this date. Today in India by default; a future date is refused. |
+| `unit_cost_as_of` | date \| null |  | FS-119: use the government's unit cost tables in force on this date, one from GET /subsidy/unit-cost-dates. Rates, categories and everything else stay on `as_of`. Left out: the tables in force on `as_of`. |
 | `crops` | CropRequest[] | yes |  |
 | `head_lines` | Line-Input[] |  | The head unit, sent once for the whole quotation and shared across crops by area. |
 | `sump` | Sump \| null |  |  |
@@ -173,6 +174,35 @@ treated as no crop at all.
 
 ---
 
+## `GET /api/v1/subsidy/unit-cost-dates`
+
+**Unit Cost Dates**
+
+The government's unit cost tables to choose from, by date, newest first.
+
+Fill the "Unit cost date" select from this, beside the price list. Start on the first row
+and send its `date` as `calculation.unit_cost_as_of` to the calculator, the application or
+the quotation's subsidy. Item prices do not move with it. An empty list means the system
+has no table (AP drip): hide the select and send nothing.
+
+**Parameters**
+
+| Name | In | Type | Required | Notes |
+|---|---|---|---|---|
+| `system_type` | query | `drip` \| `mini_sprinkler` \| `sprinkler` | yes |  |
+| `scheme` | query | string |  | Subsidy scheme code. |
+
+**Responses**
+
+| Status | Body | Meaning |
+|---|---|---|
+| `200` | `Envelope_list_UnitCostDate__` | Successful Response |
+| `403` | `ErrorResponse` | No subsidy.view. |
+| `404` | `ErrorResponse` | No such system. |
+| `422` | `HTTPValidationError` | Validation Error |
+
+---
+
 ## Models
 
 **`Blocks`**
@@ -212,6 +242,7 @@ treated as no crop at all.
 | `scheme` | string |  | Subsidy scheme code. Default `GGRC`. |
 | `system_type` | `drip` \| `mini_sprinkler` \| `sprinkler` | yes | Which of the three calculation models to run. |
 | `as_of` | date \| null |  | The masters in force on this date. Today in India by default; a future date is refused. |
+| `unit_cost_as_of` | date \| null |  | FS-119: use the government's unit cost tables in force on this date, one from GET /subsidy/unit-cost-dates. Rates, categories and everything else stay on `as_of`. Left out: the tables in force on `as_of`. |
 | `crops` | CropRequest[] | yes |  |
 | `head_lines` | Line-Input[] |  | The head unit, sent once for the whole quotation and shared across crops by area. |
 | `sump` | Sump \| null |  |  |
@@ -331,6 +362,12 @@ treated as no crop at all.
 |---|---|---|---|
 | `data` | CropItem[] | yes |  |
 
+**`Envelope_list_UnitCostDate__`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `data` | UnitCostDate[] | yes |  |
+
 **`ErrorBody`**
 
 | Field | Type | Required | Notes |
@@ -386,6 +423,7 @@ treated as no crop at all.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `as_of` | string | yes |  |
+| `unit_cost_as_of` | string \| null |  | FS-119: the day the unit cost tables used started, a `date` of GET /subsidy/unit-cost-dates. Null for AP drip, which has no table, and on a calculation stored before FS-119. |
 | `formula_version` | string | yes |  |
 | `regular_matrix_id` | string \| null | yes | The unit cost table used; null for AP drip, which has none (FS-063). |
 | `seven_year_matrix_id` | string \| null | yes | The 7-year table used; the regular table's id for a state with none; null for AP drip (FS-063). |
@@ -440,6 +478,21 @@ treated as no crop at all.
 | Field | Type | Required | Notes |
 |---|---|---|---|
 | `blocks` | Blocks | yes |  |
+
+**`UnitCostDate`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `date` | string | yes | Send it as `unit_cost_as_of`. |
+| `current` | boolean | yes | True on the newest: the tables in force today. |
+| `tables` | UnitCostTable[] | yes | The tables that start on this date. One not listed is the earlier table, still in force. |
+
+**`UnitCostTable`**
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `variant` | `regular` \| `seven_year` | yes |  |
+| `source` | string \| null | yes | The name typed when the table was entered. |
 
 **`ValidationError`**
 

@@ -292,6 +292,11 @@ async def block(db: AsyncSession, quotation_id: str,
     r = (await db.execute(text(
         "SELECT scheme_code, system_type, category_code, category_name, category_pct, total_cost, "
         "flat_charge, subsidy, farmer_share, as_of, formula_version, "
+        # before FS-119 a calculation kept only its tables, not the day they started
+        "COALESCE(calculation->'masters'->>'unit_cost_as_of', (SELECT max(m.effective_from)::text "
+        "FROM unit_cost_matrix m WHERE m.id::text IN ("
+        "calculation->'masters'->>'regular_matrix_id', "
+        "calculation->'masters'->>'seven_year_matrix_id'))) AS cost_day, "
         "COALESCE(CAST(calculation->'total'->'blocks'->>'gst_paid_by_state' AS numeric), 0) "
         "AS state_gst FROM quotation_subsidy "
         "WHERE quotation_id = CAST(:q AS uuid)"), {"q": quotation_id})).one_or_none()
@@ -310,6 +315,7 @@ async def block(db: AsyncSession, quotation_id: str,
         total_cost=f"{cost.quantize(CENT):.2f}", flat_charge=f"{Decimal(r.flat_charge):.2f}",
         subsidy=f"{Decimal(r.subsidy):.2f}", farmer_share=f"{Decimal(r.farmer_share):.2f}",
         as_of=r.as_of.isoformat(), formula_version=r.formula_version,
+        unit_cost_as_of=r.cost_day,
         gst_paid_by_state=f"{Decimal(r.state_gst):.2f}")
     return out, warnings
 

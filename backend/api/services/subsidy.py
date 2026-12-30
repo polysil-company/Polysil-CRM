@@ -61,6 +61,8 @@ from api.schemas.subsidy import (
     SystemConfig,
     SystemType,
     TotalOut,
+    UnitCostDate,
+    UnitCostTable,
 )
 from api.services.clock import today_ist
 
@@ -84,9 +86,12 @@ class ResolvedMasters:
     quantity_source: str
     pipeline: str = "full_abcdefg"
     spacing_labels: tuple[str, ...] = ()
+    unit_cost_from: dt.date | None = None    # FS-119: the day the later of its tables started
 
 
-_CACHE: dict[tuple[str, str, dt.date], tuple[float, ResolvedMasters]] = {}
+# scheme, system, the masters' date, the unit cost tables' date
+_CACHE: dict[tuple[str, str, dt.date, dt.date], tuple[float, ResolvedMasters]] = {}
+CACHE_MAX = 256                 # both dates come from the caller
 
 
 def clear_cache() -> None:
@@ -103,6 +108,10 @@ def _s(v: Decimal) -> str:
 
 def _s4(v: Decimal) -> str:
     return f"{v.quantize(Decimal('0.0001')):.4f}"
+
+
+class UnitCostMissingError(NotFoundError):
+    """No usable unit cost table on the date asked for (FS-119)."""
 
 
 # ── reading the masters ──────────────────────────────────────────────────────
@@ -135,15 +144,16 @@ async def _system_row(db: AsyncSession, scheme: str, system: str) -> Any:
 
 
 async def _matrix(db: AsyncSession, scheme_id: str, system: str, variant: str,
-                  as_of: dt.date) -> tuple[str, int, list[tuple[Any, Any, Any]]]:
+                  as_of: dt.date) -> tuple[str, int, list[tuple[Any, Any, Any]], dt.date]:
+    """Its id, dimensionality, cells and the day it started."""
     got = await db.execute(text(
-        "SELECT id, dimensionality FROM unit_cost_matrix WHERE scheme_id = :s "
+        "SELECT id, dimensionality, effective_from FROM unit_cost_matrix WHERE scheme_id = :s "
         "AND system_type = CAST(:t AS subsidy_system_type) "
         "AND variant = CAST(:v AS subsidy_matrix_variant) " + _IN_FORCE),
         {"s": scheme_id, "t": system, "v": variant, "d": as_of})
     row = got.one_or_none()
     if row is None:
-        raise NotFoundError(f"No {system} {variant} unit cost table is in force on {as_of}.")
+        raise UnitCostMissingError(f"No {system} {variant} unit cost table is in force on {as_of}.")
     cells = (await db.execute(text(
         # FS-056: a label table's row is its label; a size table's is the size
         "SELECT COALESCE(row_label, lateral_spacing::text), area_breakpoint, unit_cost "
@@ -151,9 +161,9 @@ async def _matrix(db: AsyncSession, scheme_id: str, system: str, variant: str,
         "ORDER BY lateral_spacing DESC NULLS LAST, row_label, area_breakpoint"),
         {"m": row.id})).all()
     if not cells:
-        raise NotFoundError(
+        raise UnitCostMissingError(
             f"The {system} {variant} unit cost table in force on {as_of} has no cells.")
-    return str(row.id), row.dimensionality, [tuple(c) for c in cells]
+    return str(row.id), row.dimensionality, [tuple(c) for c in cells], row.effective_from
 
 
 def _ragged(cells: list[tuple[Any, Any, Any]]) -> bool:
@@ -240,16 +250,21 @@ async def _rates(db: AsyncSession, scheme_id: str, system: str,
                      {"s": scheme_id, "t": system, "d": as_of})).all())
 
 
-async def _resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -> ResolvedMasters:
+async def _resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date,
+                   cost_day: dt.date) -> ResolvedMasters:
+    """`cost_day` picks the unit cost tables, `as_of` everything else (FS-119)."""
     row = await _system_row(db, scheme, system)
     scheme_id = str(row[12])
     if row.jantri_variant == NO_TABLE:
         return await _resolve_untabled(db, row, scheme_id, system, as_of)
 
-    reg_id, reg_dim, reg_cells = await _matrix(db, scheme_id, system, "regular", as_of)
+    reg_id, reg_dim, reg_cells, starts = await _matrix(db, scheme_id, system, "regular", cost_day)
     ggrc = row.cap_mode == "ggrc"
     try:
-        sy_id, sy_dim, sy_cells = await _matrix(db, scheme_id, system, "seven_year", as_of)
+        sy_id, sy_dim, sy_cells, sy_start = await _matrix(db, scheme_id, system, "seven_year",
+                                                          cost_day)
+        if ggrc:
+            starts = max(starts, sy_start)
     except NotFoundError:
         if ggrc:
             raise
@@ -263,13 +278,13 @@ async def _resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -
     # cells through the 1-D reader collapse onto one row per area (code review F-6).
     wanted = DIMENSIONS[row.jantri_variant]
     if reg_dim != wanted or sy_dim != wanted:
-        raise NotFoundError(
-            f"The {system} tables in force on {as_of} are {reg_dim}-D and {sy_dim}-D, but the "
+        raise UnitCostMissingError(
+            f"The {system} tables in force on {cost_day} are {reg_dim}-D and {sy_dim}-D, but the "
             f"system is configured as {row.jantri_variant}.")
     for variant, dim, cells in (("regular", reg_dim, reg_cells), ("seven_year", sy_dim, sy_cells)):
         if dim == 2 and row.jantri_variant not in ROW_SHAPES and _ragged(cells):
-            raise NotFoundError(
-                f"The {system} {variant} unit cost table in force on {as_of} is missing cells.")
+            raise UnitCostMissingError(
+                f"The {system} {variant} unit cost table in force on {cost_day} is missing cells.")
     def shaped(dim: int, cells: list[tuple[Any, Any, Any]]) -> Any:
         if row.jantri_variant in ROW_SHAPES:
             return _as_rows(cells)
@@ -304,7 +319,7 @@ async def _resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -
                            row.formula_version, areas, row.crop_count_max, row.has_head_unit,
                            row.supports_group, row.quantity_source, row.pipeline,
                            regular.labels() if isinstance(regular, RowTable)
-                           and row.jantri_variant == "label_anchor_linear" else ())
+                           and row.jantri_variant == "label_anchor_linear" else (), starts)
 
 
 async def _resolve_untabled(db: AsyncSession, row: Any, scheme_id: str, system: str,
@@ -394,13 +409,17 @@ def _policy(system: str, row: Any, params: dict[str, tuple[Decimal, str]]) -> Sy
     )
 
 
-async def resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date) -> ResolvedMasters:
-    key = (scheme.upper(), system, as_of)
+async def resolve(db: AsyncSession, scheme: str, system: str, as_of: dt.date,
+                  unit_cost_as_of: dt.date | None = None) -> ResolvedMasters:
+    cost_day = unit_cost_as_of or as_of
+    key = (scheme.upper(), system, as_of, cost_day)
     hit = _CACHE.get(key)
     now = time.monotonic()
     if hit is not None and now - hit[0] < CACHE_TTL_SECONDS:
         return hit[1]
-    resolved = await _resolve(db, scheme, system, as_of)
+    resolved = await _resolve(db, scheme, system, as_of, cost_day)
+    if len(_CACHE) >= CACHE_MAX:
+        _CACHE.clear()
     _CACHE[key] = (now, resolved)
     return resolved
 
@@ -432,7 +451,7 @@ async def readiness(db: AsyncSession, scheme_id: str, system: str, jantri_varian
         else ("regular",)
     for variant in variants:
         try:
-            _id, dim, cells = await _matrix(db, scheme_id, system, variant, as_of)
+            _id, dim, cells, _from = await _matrix(db, scheme_id, system, variant, as_of)
         except NotFoundError:
             missing.append(f"unit_cost_matrix:{variant}")
             continue
@@ -611,7 +630,20 @@ async def calculate(db: AsyncSession, req: CalculateRequest) -> CalculateRespons
     if as_of > today_ist():
         raise ValidationFailed(fields={"as_of": "A calculation cannot be dated in the future."})
 
-    resolved = await resolve(db, req.scheme, req.system_type, as_of)
+    cost_day = req.unit_cost_as_of
+    if cost_day is not None and cost_day > today_ist():
+        raise ValidationFailed(fields={"unit_cost_as_of": "A unit cost date cannot be in the "
+                                                          "future."})
+
+    try:
+        resolved = await resolve(db, req.scheme, req.system_type, as_of, cost_day)
+    except UnitCostMissingError as exc:
+        if cost_day is None:
+            raise
+        # the date the caller chose, not a missing record
+        raise ValidationFailed(fields={"unit_cost_as_of": str(exc)}) from exc
+    if cost_day is not None and resolved.regular_matrix_id is None:
+        raise ValidationFailed(fields={"unit_cost_as_of": "This system has no unit cost table."})
     _validate(req, resolved)
     await _check_products(db, req)
 
@@ -679,7 +711,10 @@ def _shape(req: CalculateRequest, result: QuotationResult, resolved: ResolvedMas
 
     return CalculateResponse(
         system_type=req.system_type, scheme=req.scheme.upper(),
-        masters=MastersOut(as_of=as_of.isoformat(), formula_version=resolved.formula_version,
+        masters=MastersOut(as_of=as_of.isoformat(),
+                           unit_cost_as_of=(resolved.unit_cost_from.isoformat()
+                                            if resolved.unit_cost_from is not None else None),
+                           formula_version=resolved.formula_version,
                            regular_matrix_id=resolved.regular_matrix_id,
                            seven_year_matrix_id=resolved.seven_year_matrix_id,
                            quantity_matrix_id=resolved.quantity_matrix_id),
@@ -713,6 +748,44 @@ async def categories(db: AsyncSession, scheme: str, system: str,
     return [CategoryItem(code=r[0], name=r[1], pct=f"{_dec(r[2]).normalize():f}", variant=r[3],
                          gsdma_pct=(f"{_dec(r[4]).normalize():f}" if r[4] is not None else None))
             for r in rows]
+
+
+async def unit_cost_dates(db: AsyncSession, scheme: str, system: str) -> list[UnitCostDate]:
+    """FS-119: the days a unit cost table started, newest first, up to today. A day on which a
+    calculation would lack a table, or have a badly shaped one, is left out."""
+    row = await _system_row(db, scheme, system)
+    if row.jantri_variant == NO_TABLE:
+        return []
+    needed = ("regular", "seven_year") if row.cap_mode == "ggrc" else ("regular",)
+    today = today_ist()
+    scheme_id = str(row[12])
+    tables = (await db.execute(text(
+        "SELECT variant::text AS variant, effective_from AS start, effective_to AS stop, source "
+        "FROM unit_cost_matrix WHERE scheme_id = :s "
+        "AND system_type = CAST(:t AS subsidy_system_type) AND is_active "
+        "AND effective_from <= :d AND variant::text = ANY(CAST(:v AS text[])) "
+        "ORDER BY effective_from DESC, variant"),
+        {"s": scheme_id, "t": system, "d": today, "v": list(needed)})).all()
+
+    async def usable(variant: str, start: dt.date) -> bool:
+        try:
+            _id, dim, cells, _from = await _matrix(db, scheme_id, system, variant, start)
+        except NotFoundError:
+            return False
+        return bool(dim == DIMENSIONS[row.jantri_variant]) and not (
+            dim == 2 and row.jantri_variant not in ROW_SHAPES and _ragged(cells))
+
+    tables = [t for t in tables if await usable(t.variant, t.start)]
+
+    def covered(day: dt.date) -> bool:
+        held = {t.variant for t in tables if t.start <= day and (t.stop is None or day < t.stop)}
+        return held == set(needed)
+
+    days = [d for d in sorted({t.start for t in tables}, reverse=True) if covered(d)]
+    return [UnitCostDate(date=d.isoformat(), current=i == 0 and covered(today),
+                         tables=[UnitCostTable(variant=t.variant, source=t.source)
+                                 for t in tables if t.start == d])
+            for i, d in enumerate(days)]
 
 
 def _inputs(resolved: ResolvedMasters) -> list[str]:
