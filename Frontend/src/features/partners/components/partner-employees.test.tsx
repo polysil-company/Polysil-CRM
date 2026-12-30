@@ -82,6 +82,14 @@ const PARTNER: Partner = {
   createdAt: "2026-04-10T05:30:00Z",
 };
 
+describe("[CHNL-003] [BE-064] The code on a correction", () => {
+  it("goes when staff changed it, and never from a partner", () => {
+    const draft = { ...draftOfPartner(PARTNER), code: " CP-2 " };
+    expect(patchPartnerRequestOf(draft, PARTNER, true)).toEqual({ code: "CP-2" });
+    expect(patchPartnerRequestOf(draft, PARTNER, false)).toEqual({});
+  });
+});
+
 describe("[CHNL-012] Who looks after a partner: the request", () => {
   it("sends no employee_ids when the list is the same, in any order", () => {
     const draft = {

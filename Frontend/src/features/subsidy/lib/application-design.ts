@@ -167,6 +167,7 @@ export function draftOfDesign(
       fittingsAmount: design.fittingsAmount ?? "",
     },
     filledFrom: null,
+    unitCostAsOf: design.unitCostAsOf,
   };
 }
 

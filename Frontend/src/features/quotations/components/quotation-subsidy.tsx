@@ -143,7 +143,7 @@ export function QuotationSubsidyCard({ quotation }: { quotation: Quotation }): R
           <CardDescription>
             {subsidy === null
               ? "Not calculated yet. A subsidised quotation is sent with its subsidy."
-              : `${subsidy.scheme} · ${systemLabel(subsidy.systemType)} · masters of ${formatFullDate(subsidy.asOf)}`}
+              : `${subsidy.scheme} · ${systemLabel(subsidy.systemType)} · masters of ${formatFullDate(subsidy.asOf)}${subsidy.unitCostAsOf === null ? "" : ` · unit costs of ${formatFullDate(subsidy.unitCostAsOf)}`}`}
           </CardDescription>
         </div>
         {calculate}
@@ -592,9 +592,11 @@ function StepCalculator({
   initial?: { readonly draft: CalculatorDraft; readonly category: string };
 }): React.JSX.Element {
   const crops = useQuery(subsidyCropsQueryOptions(scheme));
-  const [draft, setDraft] = useState<CalculatorDraft>(
-    () => initial?.draft ?? emptyDraft(system.systemType),
-  );
+  const [draft, setDraft] = useState<CalculatorDraft>(() => {
+    const start = initial?.draft ?? emptyDraft(system.systemType);
+    // SUBS-027 · A saved subsidy keeps its own unit cost date, whatever the design comes from.
+    return { ...start, unitCostAsOf: quotation.subsidy?.unitCostAsOf ?? start.unitCostAsOf };
+  });
   // FS-110 · The save's refusals on the inputs, until the designer changes something.
   const [saved, setSaved] = useState<DraftProblems>({});
   return (

@@ -161,30 +161,46 @@ describe("[DOC-002] Attach a file", () => {
     ).toBeInTheDocument();
   });
 
-  it("[BE-056] attaches an Excel file to an order, and gives the backend's reason for one with macros", async () => {
+  /** The order's attach dialog, with "Purchase order" chosen. */
+  async function openOnOrder(): Promise<{
+    user: ReturnType<typeof userEvent.setup>;
+    dialog: HTMLElement;
+    input: HTMLElement;
+  }> {
     signInAs("admin");
     const { orderId } = story();
     const user = show({
       scope: { kind: "record", recordType: "sales_order", recordId: orderId },
       canAdd: true,
     });
-    await user.click(await screen.findByRole("button", { name: "Attach a file" }));
-    const dialog = await screen.findByRole("dialog", { name: "Attach a file" });
-    expect(
-      within(dialog).getByText(
-        "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx), up to 10 MB.",
-      ),
-    ).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Attach files" }));
+    const dialog = await screen.findByRole("dialog", { name: "Attach files" });
     await user.click(within(dialog).getByRole("combobox", { name: "What it is" }));
     await user.click(await screen.findByRole("option", { name: "Purchase order" }));
-    const input = within(dialog).getByTestId("document-file-input");
+    return { user, dialog, input: within(dialog).getByTestId("document-file-input") };
+  }
+
+  it("[BE-056] attaches an Excel file to an order, and gives the backend's reason for one with macros", async () => {
+    const { user, dialog, input } = await openOnOrder();
+    expect(
+      within(dialog).getByText(
+        "JPEG, PNG, WebP, HEIC, PDF, Word (.docx), Excel (.xlsx) or RAR (.rar), up to 10 MB each.",
+      ),
+    ).toBeInTheDocument();
     await user.upload(input, new File(["x"], "po-macros.xlsx"));
     await user.click(within(dialog).getByRole("button", { name: "Attach" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "This file has macros. Open it, use Save As, choose .docx or .xlsx, and add it again.",
+      "Not attached. The reason is under the file.",
     );
+    expect(
+      within(dialog).getByText(
+        "This file has macros. Open it, use Save As, choose .docx or .xlsx, and add it again.",
+      ),
+    ).toBeInTheDocument();
 
+    // The file that can't be taken goes once another is picked.
     await user.upload(input, new File(["x"], "PO-5120.xlsx"));
+    expect(within(dialog).queryByText(/po-macros/)).not.toBeInTheDocument();
     await user.click(
       await within(dialog).findByRole("button", { name: /^(Attach|Not attached)$/ }),
     );
@@ -198,6 +214,110 @@ describe("[DOC-002] Attach a file", () => {
     expect(
       await within(row).findByRole("link", { name: /^Download Purchase order/ }),
     ).toBeVisible();
+  });
+
+  it("[BE-065] [BE-067] sends several files one by one, keeps those attached and says why one wasn't", async () => {
+    const { user, dialog, input } = await openOnOrder();
+    const keys: (string | null)[] = [];
+    const onRequest = ({ request }: { request: Request }): void => {
+      if (request.method === "POST" && request.url.endsWith("/documents")) {
+        keys.push(request.headers.get("idempotency-key"));
+      }
+    };
+    server.events.on("request:start", onRequest);
+    await user.type(within(dialog).getByRole("textbox", { name: "Note (optional)" }), "PO 77");
+    await user.upload(input, [
+      new File(["a"], "drawings.rar"),
+      new File(["b"], "rates-macro.xlsx"),
+      new File(["c"], "po.pdf", { type: "application/pdf" }),
+    ]);
+    expect(within(dialog).getByText(/Every file gets the same one\./)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Attach 3 files" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "2 files attached, 1 not. The reason is under each one left here.",
+    );
+    const left = within(within(dialog).getByRole("list", { name: "Files to attach" }));
+    expect(left.getAllByRole("listitem")).toHaveLength(1);
+    expect(left.getByRole("listitem")).toHaveTextContent(/rates-macro\.xlsx.*This file has macros/);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys).not.toContain(null);
+    server.events.removeListener("request:start", onRequest);
+
+    const leaveOut = within(dialog).getByRole("button", { name: "Leave out rates-macro.xlsx" });
+    await waitFor(() => {
+      expect(leaveOut).toBeEnabled();
+    });
+    await user.click(leaveOut);
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    const list = await screen.findByRole("list", { name: "Documents" });
+    await waitFor(() => {
+      expect(within(list).getAllByText("PO 77")).toHaveLength(2);
+    });
+    const rar = within(list)
+      .getAllByRole("listitem")
+      .find((item) => item.textContent.includes("drawings.rar"));
+    if (rar === undefined) throw new Error("No row");
+    expect(await within(rar).findByRole("link", { name: /^Download PO 77/ })).toBeVisible();
+  });
+
+  it("[BE-065] tries a file again with the same key when the answer never came", async () => {
+    const { user, dialog, input } = await openOnOrder();
+    const keys: (string | null)[] = [];
+    server.use(
+      http.post(
+        buildApiUrl("/documents"),
+        ({ request }) => {
+          keys.push(request.headers.get("idempotency-key"));
+          return HttpResponse.error();
+        },
+        { once: true },
+      ),
+      http.post(buildApiUrl("/documents"), ({ request }) => {
+        keys.push(request.headers.get("idempotency-key"));
+        return undefined;
+      }),
+    );
+    await user.upload(input, new File(["a"], "drawings.rar"));
+    await user.click(within(dialog).getByRole("button", { name: "Attach" }));
+    await within(dialog).findByRole("alert");
+    await user.click(
+      await within(dialog).findByRole("button", { name: /^(Attach|Not attached)$/ }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it("[BE-065] asks to leave some out when the order has no room, and marks a file it can't take at once", async () => {
+    const { orderId } = story();
+    const [sample] = mockDb.documents.filter((document) => document.record_id === orderId);
+    if (sample === undefined) throw new Error("No document");
+    // Two are seeded: 49 leaves room for one.
+    for (let index = 0; index < 47; index += 1) {
+      mockDb.documents.push({ ...sample, id: `filler-${String(index)}` });
+    }
+    const { user, dialog, input } = await openOnOrder();
+    fireEvent.change(input, {
+      target: { files: [new File(["a"], "a.rar"), new File(["b"], "b.7z")] },
+    });
+    expect(
+      within(dialog).getByText(
+        "Only JPEG, PNG, WebP, HEIC, PDF, Word (.docx), Excel (.xlsx) or RAR (.rar) files.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Attach 2 files" }));
+    expect(
+      within(dialog).getByText("This record takes 1 file more. Leave 1 out."),
+    ).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Leave out b.7z" }));
+    await user.click(within(dialog).getByRole("button", { name: "Attach" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });
 

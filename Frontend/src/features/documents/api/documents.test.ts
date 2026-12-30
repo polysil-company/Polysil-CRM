@@ -177,7 +177,7 @@ describe("[DOC-002] Attach a document", () => {
     }).catch((error: unknown) => error);
     // BE-056: on a sales order the backend's words, on any other record ours.
     expect(documentRefusal(text, "sales_order").message).toBe(
-      "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx) only.",
+      "JPEG, PNG, WebP, HEIC, PDF, Word (.docx), Excel (.xlsx) or RAR only.",
     );
     expect(documentRefusal(text, "dispatch").message).toBe(
       "Only JPEG, PNG, WebP, HEIC or PDF files.",

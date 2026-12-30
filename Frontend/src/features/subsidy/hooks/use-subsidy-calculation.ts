@@ -18,6 +18,16 @@ import {
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { readFieldErrors } from "@/lib/api/errors";
 
+/** SUBS-027 · Which unit cost table to calculate on, once that is known. */
+export interface UnitCostChoice {
+  /** The date to send; null sends none. */
+  readonly date: string | null;
+  /** The dates to choose from are still loading, so nothing is calculated yet. */
+  readonly pending: boolean;
+}
+
+const NO_CHOICE: UnitCostChoice = { date: null, pending: false };
+
 /** Calculate once typing pauses for this long. */
 const CALCULATE_DEBOUNCE_MS = 450;
 
@@ -52,21 +62,23 @@ export function useSubsidyCalculation(
   scheme: string | null = null,
   /** FS-110 · The lines must be price-list items: a GGRC calculation that will be saved. */
   locked = false,
+  unitCost: UnitCostChoice = NO_CHOICE,
 ): SubsidyCalculationState {
   const plan = useMemo(
-    () => planCalculation(draft, system, scheme, locked),
-    [draft, system, scheme, locked],
+    () => planCalculation(draft, system, scheme, locked, unitCost.date),
+    [draft, system, scheme, locked, unitCost.date],
   );
   const debounced = useDebouncedValue(plan, CALCULATE_DEBOUNCE_MS);
   const query = useQuery({
     ...subsidyCalculationQueryOptions(debounced.request ?? NOTHING),
-    enabled: debounced.request !== null,
+    enabled: debounced.request !== null && !unitCost.pending,
   });
 
   const settled = debounced === plan;
   const upToDate =
     plan.request !== null &&
     settled &&
+    !unitCost.pending &&
     query.data !== undefined &&
     !query.isPlaceholderData &&
     !query.isFetching;

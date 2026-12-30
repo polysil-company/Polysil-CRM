@@ -28,6 +28,7 @@ import {
   subsidyCategoriesQueryOptions,
   subsidyConfigQueryOptions,
   subsidyCropsQueryOptions,
+  unitCostDatesQueryOptions,
 } from "@/features/subsidy/api/subsidy.queries";
 import {
   DEFAULT_SUBSIDY_SCHEME,
@@ -59,12 +60,13 @@ import {
 } from "./calculator-inputs";
 import { CalculatorResults, CalculatorResultsSkeleton } from "./calculator-results";
 import { StartFromTemplate, type TemplateSource } from "./start-from-template";
+import { UnitCostDateField } from "./unit-cost-date-field";
 
 type Drafts = Readonly<Record<SystemType, CalculatorDraft>>;
 
 /** The paths an input on screen shows; anything else is listed above the figures. */
 const PLACED_PATH =
-  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(product_id|description|uom|rate|qty|section))|head_lines\[\d+\]\.(product_id|description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|existing_pvc((\[\d+\]|\.\d+)\.(size_mm|qty|rate))?|guided_cost|fittings_amount)$/;
+  /^(crops\[\d+\]\.(crop|inter_crop|area|lateral_spacing|crop_spacing|lines\[\d+\]\.(product_id|description|uom|rate|qty|section))|head_lines\[\d+\]\.(product_id|description|uom|rate|qty)|sump\.rate_per_ha|group_total_area|installation_rate_per_ha|nozzle|pipe_size_mm|spacing_label|hydrocyclone_m3|gravel_filter_m3|head_unit_existing|pvc_existing|existing_pvc((\[\d+\]|\.\d+)\.(size_mm|qty|rate))?|guided_cost|fittings_amount|unit_cost_as_of)$/;
 
 const UNPLACED_NAMES: Readonly<Record<string, string>> = {
   crops: "Crop blocks",
@@ -125,6 +127,12 @@ export function SubsidyCalculator(): React.JSX.Element {
           value={scheme}
           onChange={(next) => {
             void setScheme(next);
+            // SUBS-027 · Another state has its own tables, so its own dates.
+            setDrafts((current) => ({
+              drip: { ...current.drip, unitCostAsOf: null },
+              mini_sprinkler: { ...current.mini_sprinkler, unitCostAsOf: null },
+              sprinkler: { ...current.sprinkler, unitCostAsOf: null },
+            }));
           }}
         />
       ) : null}
@@ -274,7 +282,16 @@ export function SystemCalculator({
   priceSource,
   savedProblems,
 }: SystemCalculatorProps): React.JSX.Element {
-  const calculation = useSubsidyCalculation(draft, system, scheme, priceSource !== undefined);
+  // SUBS-027 · With fewer than two dates there is nothing to choose, and nothing is sent. When
+  // they can't be read, a saved subsidy still goes with its own date.
+  const dates = useQuery(unitCostDatesQueryOptions(system.systemType, scheme));
+  const offered = dates.data !== undefined && dates.data.length > 1 ? dates.data : [];
+  const unitCostDate =
+    offered.find((item) => item.date === draft.unitCostAsOf) ?? offered[0] ?? null;
+  const calculation = useSubsidyCalculation(draft, system, scheme, priceSource !== undefined, {
+    date: dates.isLoadingError ? draft.unitCostAsOf : (unitCostDate?.date ?? null),
+    pending: dates.isPending,
+  });
   const categories = useQuery(subsidyCategoriesQueryOptions(system.systemType, scheme));
   const { plan } = calculation;
   const problems = { ...savedProblems, ...calculation.problems };
@@ -317,6 +334,20 @@ export function SystemCalculator({
               Try again
             </Button>
           </Notice>
+        ) : null}
+        {dates.isLoadingError || unitCostDate !== null ? (
+          <UnitCostDateField
+            dates={offered}
+            value={unitCostDate?.date ?? null}
+            saved={draft.unitCostAsOf}
+            problem={problems.unit_cost_as_of}
+            onChange={(date) => {
+              onDraftChange({ ...draft, unitCostAsOf: date });
+            }}
+            onRetry={() => {
+              void dates.refetch();
+            }}
+          />
         ) : null}
         {template === undefined ? null : (
           <StartFromTemplate

@@ -416,6 +416,8 @@ const quotationSubsidyWireSchema = z.object({
   /** AP: the state's half of the GST; subsidy + farmer share + this = the total. */
   gst_paid_by_state: z.string().default("0.00"),
   as_of: z.string(),
+  /** SUBS-027 · The day its unit cost table started; null for AP drip (BE-066). */
+  unit_cost_as_of: z.iso.date().nullish(),
   formula_version: z.string(),
 });
 
@@ -566,6 +568,7 @@ export const quotationSchema = quotationWireSchema.transform((wire) => ({
           farmerShare: wire.subsidy.farmer_share,
           gstPaidByState: wire.subsidy.gst_paid_by_state,
           asOf: wire.subsidy.as_of,
+          unitCostAsOf: wire.subsidy.unit_cost_as_of ?? null,
           formulaVersion: wire.subsidy.formula_version,
         },
   terms: wire.terms,

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { createScheme } from "@/features/subsidy/api/subsidy-schemes.api";
 import { buildApiUrl } from "@/lib/api/url";
@@ -297,5 +298,109 @@ describe("[SUBS-021] Start from template", () => {
         screen.queryByText(/The areas changed since the lines were filled/),
       ).not.toBeInTheDocument();
     }, SETTLE);
+  });
+});
+
+describe("[SUBS-027] The unit cost date on the calculator (BE-066)", () => {
+  afterEach(() => {
+    writeMockRole("admin");
+    resetMockDb();
+  });
+
+  /** What each calculation asked for, in order. */
+  function sentDates(): (string | undefined)[] {
+    const sent: (string | undefined)[] = [];
+    server.use(
+      http.post(buildApiUrl("/subsidy/calculate"), async ({ request }) => {
+        const body = z
+          .object({ unit_cost_as_of: z.string().optional() })
+          .parse(await request.clone().json());
+        sent.push(body.unit_cost_as_of);
+        return undefined;
+      }),
+    );
+    return sent;
+  }
+
+  it("starts on the newest table, and calculates again on another", async () => {
+    signInAs("employee");
+    const sent = sentDates();
+    const user = show();
+    const select = await screen.findByRole("combobox", { name: "Unit cost date" }, SETTLE);
+    expect(select).toHaveTextContent("1 Dec 2026 · in force now");
+    expect(
+      screen.getByText(
+        "New on this date: the 7-year table (Revised 7-year table (sample)). Item rates don't change with it.",
+      ),
+    ).toBeInTheDocument();
+
+    await fillCrop(user, { area: "1.5", spacing: "5" });
+    await waitFor(() => {
+      expect(figuresStatus()).toHaveTextContent(/unit costs of 1 Dec 2026\./);
+    }, SETTLE);
+    await user.click(select);
+    await user.click(await screen.findByRole("option", { name: "13 Jun 2026" }));
+    await waitFor(() => {
+      expect(figuresStatus()).toHaveTextContent(/unit costs of 13 Jun 2026\./);
+    }, SETTLE);
+    expect(sent).toEqual(["2026-12-01", "2026-06-13"]);
+  });
+
+  it("is hidden, and sends nothing, where there is only one date", async () => {
+    signInAs("employee");
+    server.use(
+      http.get(buildApiUrl("/subsidy/unit-cost-dates"), () =>
+        HttpResponse.json({ data: [{ date: "2026-06-13", current: true, tables: [] }] }),
+      ),
+    );
+    const sent = sentDates();
+    const user = show();
+    await fillCrop(user, { area: "1.5", spacing: "5" });
+    await screen.findByRole("table", { name: /Farmer categories for/ }, SETTLE);
+    expect(sent).toEqual([undefined]);
+    expect(screen.queryByRole("combobox", { name: "Unit cost date" })).not.toBeInTheDocument();
+  });
+
+  it("still calculates when the dates can't be read, and says on what", async () => {
+    signInAs("employee");
+    server.use(
+      http.get(buildApiUrl("/subsidy/unit-cost-dates"), () =>
+        HttpResponse.json({ error: { code: "not_found", message: "No" } }, { status: 404 }),
+      ),
+    );
+    const sent = sentDates();
+    const user = show();
+    expect(await screen.findByText(/The unit cost dates couldn't be loaded\./)).toHaveTextContent(
+      "The subsidy uses the table in force.",
+    );
+    await fillCrop(user, { area: "1.5", spacing: "5" });
+    await screen.findByRole("table", { name: /Farmer categories for/ }, SETTLE);
+    expect(sent).toEqual([undefined]);
+  });
+
+  it("puts the backend's refusal of a date on the select", async () => {
+    signInAs("employee");
+    server.use(
+      http.post(buildApiUrl("/subsidy/calculate"), () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "validation_failed",
+              message: "Check the highlighted fields.",
+              fields: { unit_cost_as_of: "No drip regular unit cost table is in force." },
+            },
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = show();
+    await fillCrop(user, { area: "1.5", spacing: "5" });
+    expect(
+      await screen.findByText("No drip regular unit cost table is in force.", {}, SETTLE),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Unit cost date" })).toHaveAccessibleDescription(
+      "No drip regular unit cost table is in force.",
+    );
   });
 });

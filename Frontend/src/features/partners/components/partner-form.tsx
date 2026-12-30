@@ -138,13 +138,11 @@ export function partnerDraftProblems(
 ): Partial<Record<PartnerField, string>> {
   const problems: Partial<Record<PartnerField, string>> = {};
   const parentType = parentTypeOf(draft.type);
-  if (mode === "create") {
-    if (draft.code.trim() === "") problems.code = "Enter the partner's code.";
-    else if (draft.code.trim().length > CODE_MAX)
-      problems.code = `At most ${String(CODE_MAX)} characters.`;
-    if (parentType !== null && draft.parent === null) {
-      problems.parent = `Choose the ${PARTNER_TYPE_LABELS[parentType].toLowerCase()} it sits under.`;
-    }
+  if (draft.code.trim() === "") problems.code = "Enter the partner's code.";
+  else if (draft.code.trim().length > CODE_MAX)
+    problems.code = `At most ${String(CODE_MAX)} characters.`;
+  if (mode === "create" && parentType !== null && draft.parent === null) {
+    problems.parent = `Choose the ${PARTNER_TYPE_LABELS[parentType].toLowerCase()} it sits under.`;
   }
   if (draft.name.trim() === "") problems.name = "Enter the business name.";
   if (draft.territory === null) problems.territory = "Choose where it works.";
@@ -231,6 +229,8 @@ export function patchPartnerRequestOf(
   const mobileWire = mobile === null ? null : (normalizeIndianMobile(mobile) ?? mobile);
   const beforeMobile = partner.mobile === null ? null : `+${partner.mobile}`;
   return {
+    // BE-064 · The code is staff's to correct; a partner sending it is refused.
+    ...(staff && draft.code.trim() !== partner.code ? { code: draft.code.trim() } : {}),
     ...(draft.name.trim() === partner.name ? {} : { name: draft.name.trim() }),
     ...(changed("contactName") ? { contact_name: orNull(draft.contactName) } : {}),
     ...(mobileWire === beforeMobile ? {} : { mobile: mobileWire }),
@@ -260,8 +260,8 @@ export function patchPartnerRequestOf(
 /**
  * CHNL-002, CHNL-003 · A partner's form. Creating, choose the type first: a distributor sits
  * at the top, a dealer under a distributor and a sub-dealer under a dealer, so the form asks
- * for the partner one type up. The type, the parent and the code never change after; the
- * territory and credit terms are staff's to set. Who looks after it (CHNL-012) is an
+ * for the partner one type up. The type and the parent never change after; the code (BE-064),
+ * the territory and credit terms are staff's to set. Who looks after it (CHNL-012) is an
  * administrator's (FS-110); other staff see the list. A named employee without partner edit
  * gets the Contact card alone.
  */
@@ -442,8 +442,8 @@ export function PartnerFields({
                 spellCheck={false}
                 maxLength={CODE_MAX}
                 value={draft.code}
-                disabled={mode === "edit"}
-                readOnly={mode === "edit"}
+                disabled={mode === "edit" && !staff}
+                readOnly={mode === "edit" && !staff}
                 aria-invalid={invalid("code")}
                 aria-describedby={describe("code", "partner-code-help")}
                 onChange={(event) => {
@@ -454,7 +454,9 @@ export function PartnerFields({
                 <FieldDescription id="partner-code-help">
                   {mode === "create"
                     ? "Unique across every partner; leads and orders show it."
-                    : "The code never changes."}
+                    : staff
+                      ? "Unique across every partner. Its old leads, quotations and orders show the new code too."
+                      : "Only Polysil's staff change it."}
                 </FieldDescription>
               ) : null}
               <FieldError id="partner-code-error">{errors.code}</FieldError>

@@ -143,6 +143,23 @@ export const subsidyCategoriesSchema = z
 
 export type SubsidyCategory = z.output<typeof subsidyCategoriesSchema>[number];
 
+/** SUBS-027 · The days the government's unit cost tables started, newest first (BE-066). */
+export const unitCostDatesSchema = z
+  .object({
+    data: z.array(
+      z.object({
+        date: z.iso.date(),
+        /** The tables in force today. */
+        current: z.boolean(),
+        /** The tables that start on this date; one not listed is the earlier table. */
+        tables: z.array(z.object({ variant: variantSchema, source: z.string().nullable() })),
+      }),
+    ),
+  })
+  .transform(({ data }) => data);
+
+export type UnitCostDate = z.output<typeof unitCostDatesSchema>[number];
+
 // ── the calculation (SUBS-002) ───────────────────────────────────────────────────
 
 /** One bill-of-quantities row, as the designer typed it. Rate ≤ 4 decimals, qty ≤ 3. */
@@ -188,6 +205,8 @@ export interface CalculateRequest {
   /** The scheme's code; left out, the backend uses GGRC. An application sends its lead's. */
   readonly scheme?: string;
   readonly system_type: SystemType;
+  /** SUBS-027 · A date of `GET /subsidy/unit-cost-dates`; left out, the tables in force. */
+  readonly unit_cost_as_of?: string;
   readonly crops: readonly SubsidyCropRequest[];
   readonly head_lines?: readonly SubsidyLineRequest[];
   readonly sump?: { readonly rate_per_ha: string };
@@ -378,6 +397,8 @@ export const calculateResponseSchema = z
       scheme: z.string(),
       masters: z.object({
         as_of: z.string(),
+        /** SUBS-027 · Null for AP drip, and on a calculation stored before BE-066. */
+        unit_cost_as_of: z.iso.date().nullish(),
         formula_version: z.string(),
         /** Null for AP drip, which has no unit cost table (FS-063). */
         regular_matrix_id: z.string().nullable(),
@@ -394,6 +415,7 @@ export const calculateResponseSchema = z
     systemType: data.system_type,
     scheme: data.scheme,
     asOf: data.masters.as_of,
+    unitCostAsOf: data.masters.unit_cost_as_of ?? null,
     formulaVersion: data.masters.formula_version,
     /** AP drip has no unit cost table: its "unit cost" is the portal's guided cost, a total. */
     guidedCost: data.masters.regular_matrix_id === null,

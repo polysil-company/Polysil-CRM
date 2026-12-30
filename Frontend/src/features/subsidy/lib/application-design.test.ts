@@ -202,3 +202,12 @@ describe("[SUBS-026] A design's existing PVC", () => {
     expect(parsed.design.existingPvc).toEqual([{ sizeMm: 63, qty: "45", rate: "85.50" }]);
   });
 });
+
+describe("[SUBS-027] draftOfDesign and the unit cost date (BE-066)", () => {
+  it("keeps the application's date, and has none for one that chose none", () => {
+    const chosen = application();
+    const dated = { ...chosen, design: { ...chosen.design, unitCostAsOf: "2026-06-13" } };
+    expect(draftOfDesign(dated, "drip", null).unitCostAsOf).toBe("2026-06-13");
+    expect(draftOfDesign(chosen, "drip", null).unitCostAsOf).toBeNull();
+  });
+});

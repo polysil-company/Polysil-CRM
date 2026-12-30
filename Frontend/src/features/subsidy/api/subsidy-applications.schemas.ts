@@ -199,6 +199,8 @@ const designSchema = z
   .object({
     scheme: z.string().min(1),
     system_type: z.string(),
+    /** SUBS-027 · Null when none was chosen, or on a design saved before BE-066. */
+    unit_cost_as_of: z.iso.date().nullish(),
     crops: z.array(
       z.object({
         crop: z.string().nullish(),
@@ -227,6 +229,7 @@ const designSchema = z
   .transform((wire) => ({
     scheme: wire.scheme,
     systemType: wire.system_type,
+    unitCostAsOf: wire.unit_cost_as_of ?? null,
     crops: wire.crops.map((crop) => ({
       crop: crop.crop ?? null,
       interCrop: crop.inter_crop ?? null,

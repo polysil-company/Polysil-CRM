@@ -6,12 +6,14 @@ import {
   subsidyCategoriesSchema,
   subsidyConfigSchema,
   subsidyCropsSchema,
+  unitCostDatesSchema,
   type CalculateRequest,
   type SubsidyCalculation,
   type SubsidyCategory,
   type SubsidyConfig,
   type SubsidyCrop,
   type SystemType,
+  type UnitCostDate,
 } from "./subsidy.schemas";
 
 const log = createLogger({ file: "features/subsidy/api/subsidy.api.ts", dataId: "SUBS-002" });
@@ -61,6 +63,23 @@ export function listSubsidyCategories(
     path: "/subsidy/categories",
     query: { system_type: systemType, scheme: scheme ?? undefined },
     schema: subsidyCategoriesSchema,
+    signal,
+  });
+}
+
+/** SUBS-027 · GET /subsidy/unit-cost-dates — the government's unit cost tables, newest first. */
+export function listUnitCostDates(
+  systemType: SystemType,
+  scheme: string | null,
+  signal?: AbortSignal,
+): Promise<UnitCostDate[]> {
+  return apiRequest({
+    dataId: "SUBS-027",
+    logger: log,
+    fn: "listUnitCostDates",
+    path: "/subsidy/unit-cost-dates",
+    query: { system_type: systemType, scheme: scheme ?? undefined },
+    schema: unitCostDatesSchema,
     signal,
   });
 }
