@@ -13,6 +13,7 @@ import {
   setQuotationSubsidy,
 } from "@/features/quotations/api/quotations.api";
 import type { Quotation } from "@/features/quotations/api/quotations.schemas";
+import type { CalculateRequest } from "@/features/subsidy/api/subsidy.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import type { Role } from "@/lib/auth/roles";
 import { writeMockRole } from "@/lib/dev/mock-settings";
@@ -447,5 +448,93 @@ describe("[QUOT-014] GGRC lines come from the price list (FS-110)", () => {
     expect(
       await screen.findByText(/the subsidy of the last one wasn.t carried over/, {}, SETTLE),
     ).toBeInTheDocument();
+  });
+});
+
+describe("[SUBS-027] The unit cost date on a quotation's subsidy (BE-066)", () => {
+  afterEach(reset);
+
+  const JUNE = { ...CALCULATION, unit_cost_as_of: "2026-06-13" };
+
+  async function savedOn(calculation: CalculateRequest, key: string): Promise<Quotation> {
+    const draft = await subsidisedDraft();
+    return setQuotationSubsidy(draft.id, {
+      body: { category_code: "small_farmer", calculation },
+      idempotencyKey: key,
+    });
+  }
+
+  it("names the date on the quotation, and opens the saved subsidy on it", async () => {
+    signInAs("admin");
+    const saved = await savedOn(JUNE, "june-1");
+    expect(saved.subsidy?.unitCostAsOf).toBe("2026-06-13");
+    const { unmount } = renderWithProviders(<QuotationDetail quotationId={saved.id} />);
+    expect(await screen.findByText(/ · unit costs of 13 Jun 2026$/)).toBeInTheDocument();
+    unmount();
+
+    const user = userEvent.setup();
+    renderWithProviders(<QuotationSubsidyStep quotationId={saved.id} />);
+    expect(
+      await screen.findByRole("combobox", { name: "Unit cost date" }, SETTLE),
+    ).toHaveTextContent("13 Jun 2026");
+    await user.type(screen.getByRole("textbox", { name: /^Area/ }), "1.02");
+    await user.type(screen.getByRole("textbox", { name: /^Lateral spacing/ }), "1.2");
+    const form = await screen.findByRole("form", { name: "Save the subsidy" });
+    await user.click(await within(form).findByRole("radio", { name: /^Small Farmer/ }, SETTLE));
+    await user.click(within(form).getByRole("button", { name: "Save the subsidy" }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(`/quotations/${saved.id}`);
+    });
+    const stored = mockDb.quotations.find((item) => item.id === saved.id);
+    expect(stored?.subsidy?.unit_cost_as_of).toBe("2026-06-13");
+  });
+
+  it("keeps the saved date when the dates can't be read", async () => {
+    signInAs("admin");
+    const saved = await savedOn(JUNE, "june-2");
+    server.use(
+      http.get(buildApiUrl("/subsidy/unit-cost-dates"), () =>
+        HttpResponse.json({ error: { code: "not_found", message: "No" } }, { status: 404 }),
+      ),
+    );
+    renderWithProviders(<QuotationSubsidyStep quotationId={saved.id} />);
+    expect(
+      await screen.findByText(/The subsidy stays on the table of 13 Jun 2026\./, {}, SETTLE),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses a date in the future", async () => {
+    signInAs("admin");
+    await expect(
+      savedOn({ ...CALCULATION, unit_cost_as_of: "2099-01-01" }, "future-1"),
+    ).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe("[QUOT-014] A quantity its unit doesn't take (BE-060)", () => {
+  afterEach(reset);
+
+  it("is refused on the item's own row when the subsidy is saved", async () => {
+    signInAs("admin");
+    const pieces = MOCK_PRODUCTS.find((item) => item.uomDecimals === 0);
+    if (pieces === undefined) throw new Error("No item sold by the piece");
+    const draft = await subsidisedDraft();
+    const user = userEvent.setup();
+    renderWithProviders(<QuotationSubsidyStep quotationId={draft.id} />);
+    await user.type(await screen.findByRole("textbox", { name: /^Area/ }, SETTLE), "1.19");
+    await user.type(screen.getByRole("textbox", { name: /^Lateral spacing/ }), "1.2");
+    const row = screen.getByRole("listitem", { name: "Field unit item 1" });
+    await user.type(within(row).getByRole("combobox", { name: /^Item/ }), pieces.name);
+    await user.click(
+      await screen.findByRole("option", { name: (name) => name.includes(pieces.name) }, SETTLE),
+    );
+    await user.type(within(row).getByRole("textbox", { name: /^Quantity/ }), "1.19");
+    const form = await screen.findByRole("form", { name: "Save the subsidy" });
+    await user.click(await within(form).findByRole("radio", { name: /^Small Farmer/ }, SETTLE));
+    await user.click(within(form).getByRole("button", { name: "Save the subsidy" }));
+    expect(
+      await within(row).findByText(/takes 0 decimal places; 1\.19 has more\./, {}, SETTLE),
+    ).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
   });
 });

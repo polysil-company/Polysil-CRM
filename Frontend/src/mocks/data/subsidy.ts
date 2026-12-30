@@ -1,4 +1,4 @@
-import type { SystemType } from "@/features/subsidy/api/subsidy.schemas";
+import type { SystemType, UnitCostDate } from "@/features/subsidy/api/subsidy.schemas";
 
 /**
  * SUBS-002, SUBS-003 · The mock's subsidy masters. The crops, categories and constants follow
@@ -7,6 +7,28 @@ import type { SystemType } from "@/features/subsidy/api/subsidy.schemas";
  */
 
 export const MOCK_SUBSIDY_AS_OF = "2026-06-13";
+
+/**
+ * SUBS-027 · GGRC's unit cost dates (BE-066): only the 7-year tables were revised. The names and
+ * the older table's figures are invented. Another scheme has one date, its masters'.
+ */
+export const MOCK_UNIT_COST_DATES: readonly [UnitCostDate, UnitCostDate] = [
+  {
+    date: "2026-12-01",
+    current: true,
+    tables: [{ variant: "seven_year", source: "Revised 7-year table (sample)" }],
+  },
+  {
+    date: MOCK_SUBSIDY_AS_OF,
+    current: false,
+    tables: [
+      { variant: "regular", source: null },
+      { variant: "seven_year", source: null },
+    ],
+  },
+];
+/** The older 7-year table, as a share of the newest. */
+export const MOCK_OLDER_SEVEN_YEAR = 0.9;
 export const MOCK_FORMULA_VERSION = "ggrc-2026-06-13";
 
 /** Crop name → standard lateral spacing in metres. */

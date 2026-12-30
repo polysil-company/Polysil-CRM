@@ -232,6 +232,7 @@ const createSchema = z.object({
 });
 
 const patchSchema = z.object({
+  code: z.string().trim().min(1, "1 to 32 characters").max(32, "1 to 32 characters").nullish(),
   name: z.string().trim().min(1).max(200).nullish(),
   contact_name: optionalText,
   mobile: optionalText,
@@ -554,11 +555,23 @@ export const partnerHandlers = [
     if (staffCaller() && listChanges && !adminCaller()) return employeesAdminOnly();
     const fields: Record<string, string> = {};
     if (!staffCaller()) {
-      for (const field of ["territory_id", "credit_limit", "payment_terms_days"] as const) {
+      for (const field of ["code", "territory_id", "credit_limit", "payment_terms_days"] as const) {
         if (sent.includes(field)) fields[field] = "a partner may edit its contact details only";
       }
     }
     if (sent.includes("name") && (body.name ?? null) === null) fields.name = "cannot be cleared";
+    // BE-064 · unique in any case; the automatic numbers' prefixes are kept in capitals
+    if (sent.includes("code") && (body.code ?? null) === null) fields.code = "cannot be cleared";
+    const code =
+      body.code != null && /^(dlr|dist)-/i.test(body.code) ? body.code.toUpperCase() : body.code;
+    if (
+      code != null &&
+      mockDb.partners.some(
+        (item) => item.id !== partner.id && item.code.toLowerCase() === code.toLowerCase(),
+      )
+    ) {
+      fields.code = "already in use";
+    }
     if (sent.includes("territory_id") && (body.territory_id ?? null) === null) {
       fields.territory_id = "cannot be cleared";
     }
@@ -580,6 +593,7 @@ export const partnerHandlers = [
     if (Object.keys(fields).length > 0) return invalid(fields);
     const next: MockPartnerRecord = {
       ...partner,
+      ...(code == null ? {} : { code }),
       ...(body.name == null ? {} : { name: body.name.trim() }),
       ...(sent.includes("contact_name") ? { contact_name: body.contact_name?.trim() || null } : {}),
       ...(shaped.mobile === undefined ? {} : { mobile: shaped.mobile }),

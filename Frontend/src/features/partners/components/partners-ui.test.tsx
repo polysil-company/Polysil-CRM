@@ -262,12 +262,11 @@ describe("[CHNL-003] EditPartner", () => {
   beforeEach(reset);
   afterEach(reset);
 
-  it("sends only what changed, and keeps the code and type fixed", async () => {
+  it("sends only what changed, and keeps the type fixed", async () => {
     signInAs("admin");
     const id = idOf("Patel Agro Traders");
     const user = show(<EditPartner partnerId={id} />);
     const form = await screen.findByRole("form", { name: "Edit Patel Agro Traders" });
-    expect(within(form).getByRole("textbox", { name: "Code" })).toBeDisabled();
     expect(within(form).queryByRole("button", { name: "Dealer" })).not.toBeInTheDocument();
     expect(within(form).getByRole("button", { name: "Save changes" })).toBeDisabled();
     expect(within(form).getByText("Nothing changed yet.")).toBeInTheDocument();
@@ -288,6 +287,50 @@ describe("[CHNL-003] EditPartner", () => {
       expect(push).toHaveBeenCalledWith(`/partners/${id}`);
     });
     expect(mockDb.partners.find((item) => item.id === id)?.payment_terms_days).toBe(21);
+  });
+});
+
+describe("[CHNL-003] [BE-064] The code on the edit form", () => {
+  beforeEach(reset);
+  afterEach(reset);
+
+  async function openForm(): Promise<{
+    id: string;
+    user: ReturnType<typeof userEvent.setup>;
+    form: HTMLElement;
+    code: HTMLElement;
+  }> {
+    signInAs("admin");
+    const id = idOf("Patel Agro Traders");
+    const user = show(<EditPartner partnerId={id} />);
+    const form = await screen.findByRole("form", { name: "Edit Patel Agro Traders" });
+    const code = within(form).getByRole("textbox", { name: "Code" });
+    await waitFor(() => {
+      expect(code).toBeEnabled();
+    });
+    return { id, user, form, code };
+  }
+
+  it("lets staff correct a dealer's code", async () => {
+    const { id, user, form, code } = await openForm();
+    await user.clear(code);
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(within(form).getByText("Enter the partner's code.")).toBeInTheDocument();
+    await user.type(code, " POLYSIL-UP-9 ");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith(`/partners/${id}`);
+    });
+    expect(mockDb.partners.find((item) => item.id === id)?.code).toBe("POLYSIL-UP-9");
+  });
+
+  it("puts a used code back on its field, whatever its case", async () => {
+    const { user, form, code } = await openForm();
+    await user.clear(code);
+    await user.type(code, "cp-001");
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(await within(form).findByText("Already in use.")).toBeInTheDocument();
+    expect(code).toHaveAttribute("aria-invalid", "true");
   });
 });
 

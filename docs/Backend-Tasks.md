@@ -172,10 +172,10 @@ in the same shape. Never renumber or reuse a number.
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
 - [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · screens built 29 Dec, to check on the test box
 - [ ] **BE-063** · The sales order PDF prints its Totals row once, and the PDFs already made are made again · SO-002 · high · layout fixed 30 Dec, old PDFs to make again
-- [ ] **BE-064** · Correct a dealer's code · CHNL-012 · high · backend done 30 Dec, the edit form keeps the code locked
-- [ ] **BE-065** · Attach several files at once to a sales order · DOC-001, DOC-002 · high · frontend only, nothing needed from the backend
-- [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · backend done 30 Dec, the screens have no select yet
-- [ ] **BE-067** · Attach RAR files to a sales order · DOC-001, DOC-002 · high · backend done 30 Dec, the picker does not offer them yet
+- [ ] **BE-064** · Correct a dealer's code · CHNL-012 · high · form built 30 Dec, to check on the test box
+- [ ] **BE-065** · Attach several files at once to a sales order · DOC-001, DOC-002 · high · built 30 Dec, to check on the test box
+- [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · screens built 30 Dec, to check on the test box
+- [ ] **BE-067** · Attach RAR files to a sales order · DOC-001, DOC-002 · high · picker built 30 Dec, to check on the test box
 
 ---
 
@@ -1528,7 +1528,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-064 · Correct a dealer's code
 
-- **Status:** ✅ Done on the backend. The form is to change.
+- **Status:** ✅ Done on the backend. The form is built (30 Dec, on mocks), to check on the test box.
 - **Asked:** 30 Dec 2026 · the client, on Kriti Enterprises (POLYSIL-MH-208, in Lalitpur, Uttar Pradesh): "POLYSIL-UP-9 please change dealer code".
 - **Backend notes:** `PATCH /partners/{id}` takes `code`, 1 to 32 characters, from staff with partner edit permission. In use already: 422 on `code`, "already in use". A dealer sending it is refused. Every list, lead, quotation and order shows the new code. A code that starts with `DLR-` or `DIST-` is saved in capitals.
 - **Frontend then:** open the Code field on the edit form for staff with edit permission, and change the help text "The code never changes."
@@ -1536,15 +1536,16 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-065 · Attach several files at once to a sales order
 
-- **Status:** ⬜ Open, the frontend's
+- **Status:** ✅ Built (30 Dec, on mocks), to check on the test box
 - **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require"
 - **What works today:** Word and Excel on a sales order (BE-056, in production since 25 Dec). One file at a time, up to 50 on a record, 10 MB each.
 - **Frontend then:** let the picker take several files, with one type and note for all. Send one `POST /documents` for each, one after another, each with its own `Idempotency-Key`. Say which files were refused and why; the others stay attached.
+- **Built (30 Dec):** on sales orders only. Attached files leave the dialog and refused ones stay with their reason, to be left out or tried again.
 - **RAR:** the client did mean RAR files. See BE-067; both can go in one change.
 
 ### BE-066 · Choose the unit cost table by its date
 
-- **Status:** ✅ Done on the backend. The screens are to change.
+- **Status:** ✅ Done on the backend. The screens are built (30 Dec, on mocks), to check on the test box.
 - **Asked:** 30 Dec 2026 · the client: "Price list selection option done but Unit cost effective date selection pending". Settled the same day: staff choose the government's table by its date, and every employee may choose. BE-061 is probably the same request.
 - **Why it matters:** on 29 Dec production got new Gujarat 7-year tables ("PDMC 04-Dec-2026"), so every new calculation uses them. A farmer whose case belongs to June's table needs June's.
 - **Backend notes:**
@@ -1557,11 +1558,13 @@ in the same shape. Never renumber or reuse a number.
   - A new design starts on the first row. **A saved one must start on its own `unit_cost_as_of`**, or the next save moves it to the newest table.
   - Hide it when the list has fewer than two dates, and send nothing.
   - Changing it calculates again. The item rates do not move.
+- **Built (30 Dec):** all three places. The quotation's saved date wins over the application's when the subsidy step is filled from an application.
+- **To know:** a design saved without a date (before this change, or where there was one table) has none in `calculation-request`. A quotation made from it after a new table arrives uses the new one, in the backend and on the step alike. `masters.unit_cost_as_of` on the application's calculation has the date, if the backend wants to keep it.
 - **Done when:** on the test box, the same design on two dates gives two subsidies with the same item rates, and the saved quotation shows the chosen date again.
 
 ### BE-067 · Attach RAR files to a sales order
 
-- **Status:** ✅ Done on the backend. The picker is to change.
+- **Status:** ✅ Done on the backend. The picker is built (30 Dec, on mocks), to check on the test box.
 - **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require". Confirmed as RAR.
 - **Backend notes:** `POST /documents` takes a RAR when `record_type` is `sales_order`. The answer has `content_type` `application/vnd.rar` and `preview: false`, and the link is a download. The content decides, not the name. Every other record refuses it. ZIP and 7z stay refused. Limits stay: 10 MB a file, 50 on a record.
 - **Frontend then:** offer `.rar` on a sales order only, beside `.docx` and `.xlsx`. Judge it by the extension, since browsers often name no type for it. Offer `.rar` only, not `.r00` or `.r01`. Add RAR to the dialog's line of accepted files. Show **Download**, not a preview.

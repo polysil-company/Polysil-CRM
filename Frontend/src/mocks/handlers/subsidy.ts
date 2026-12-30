@@ -8,6 +8,7 @@ import {
   type CalculateResponseWire,
   type SubsidyConfigWire,
   type SystemType,
+  type UnitCostDate,
 } from "@/features/subsidy/api/subsidy.schemas";
 import { buildApiUrl } from "@/lib/api/url";
 import { readMockRole } from "@/lib/dev/mock-settings";
@@ -18,7 +19,9 @@ import {
   MOCK_SPRINKLER_AREAS,
   MOCK_SPRINKLER_COMPONENTS,
   MOCK_SPRINKLER_NOZZLE_RATE,
+  MOCK_OLDER_SEVEN_YEAR,
   MOCK_SUBSIDY_AS_OF,
+  MOCK_UNIT_COST_DATES,
   MOCK_SUBSIDY_CATEGORIES,
   MOCK_SUBSIDY_CROPS,
   MOCK_SUBSIDY_PARAMETERS,
@@ -94,6 +97,7 @@ const lineSchema = z.strictObject({
 const requestSchema = z.object({
   scheme: z.string().max(30).optional(),
   system_type: systemTypeSchema,
+  unit_cost_as_of: z.iso.date().optional(),
   crops: z
     .array(
       z.object({
@@ -263,7 +267,12 @@ function calculateApDrip(body: CalculateBody): CalculateResponseWire["data"] {
   return {
     ...base,
     scheme: "AP",
-    masters: { ...base.masters, regular_matrix_id: null, seven_year_matrix_id: null },
+    masters: {
+      ...base.masters,
+      unit_cost_as_of: null,
+      regular_matrix_id: null,
+      seven_year_matrix_id: null,
+    },
     crops: base.crops.map((crop) => {
       const blocks = withState(crop.blocks);
       const totalInclGst = Number(blocks.total_incl_gst);
@@ -324,8 +333,34 @@ function knownCrop(name: string | null): boolean {
 }
 
 /** The refusals the backend makes, each naming its field. */
+/** SUBS-027 · The dates to choose from: two for GGRC, one for a scheme set up in the mock. */
+function unitCostDatesOf(scheme: string): readonly UnitCostDate[] {
+  return scheme === DEFAULT_SCHEME
+    ? MOCK_UNIT_COST_DATES
+    : [
+        {
+          ...MOCK_UNIT_COST_DATES[1],
+          current: true,
+          tables: [{ variant: "regular", source: null }],
+        },
+      ];
+}
+
+/** The day the table used started: the chosen date's, else the newest. */
+function unitCostDateOf(body: CalculateBody): string | undefined {
+  const { unit_cost_as_of: chosen } = body;
+  return unitCostDatesOf(body.scheme?.toUpperCase() ?? DEFAULT_SCHEME).find(
+    ({ date }) => chosen === undefined || date <= chosen,
+  )?.date;
+}
+
 function refusals(body: CalculateBody): Record<string, string> {
   const fields: Record<string, string> = {};
+  if (body.unit_cost_as_of !== undefined && body.unit_cost_as_of > todayInIndia()) {
+    fields.unit_cost_as_of = "A unit cost date cannot be in the future.";
+  } else if (unitCostDateOf(body) === undefined) {
+    fields.unit_cost_as_of = `No unit cost table is in force on ${String(body.unit_cost_as_of)}.`;
+  }
   const system = SYSTEMS.find((row) => row.systemType === body.system_type);
   if (system !== undefined && body.crops.length > system.cropCountMax) {
     fields.crops = `${body.system_type} takes at most ${String(system.cropCountMax)} crop block(s)`;
@@ -483,6 +518,10 @@ function sprinklerLines(
 
 export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
   const system = body.system_type;
+  const unitCostDate = unitCostDateOf(body);
+  const older =
+    (body.scheme?.toUpperCase() ?? DEFAULT_SCHEME) === DEFAULT_SCHEME &&
+    unitCostDate === MOCK_SUBSIDY_AS_OF;
   const totalArea = body.crops.reduce((total, crop) => total + Number(crop.area), 0);
   const groupArea = body.group_total_area === undefined ? totalArea : Number(body.group_total_area);
   const head = sumLines(body.head_lines ?? []);
@@ -563,7 +602,7 @@ export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
       warnings.push("unit_cost_below_zero: the deductions exceed the unit cost; 0 used");
     }
     const forCap = Math.max(0, allowed - deductions);
-    const sevenYear = sevenYearApplies ? forCap * 2.4 : null;
+    const sevenYear = sevenYearApplies ? forCap * 2.4 * (older ? MOCK_OLDER_SEVEN_YEAR : 1) : null;
 
     const categories = MOCK_SUBSIDY_CATEGORIES[system].map((category) => {
       const applicable = category.variant === "regular" || sevenYear !== null;
@@ -617,6 +656,7 @@ export function calculate(body: CalculateBody): CalculateResponseWire["data"] {
     scheme: body.scheme?.toUpperCase() ?? DEFAULT_SCHEME,
     masters: {
       as_of: MOCK_SUBSIDY_AS_OF,
+      unit_cost_as_of: unitCostDate ?? null,
       formula_version: MOCK_FORMULA_VERSION,
       regular_matrix_id: "mock-regular",
       seven_year_matrix_id: "mock-seven-year",
@@ -754,6 +794,22 @@ export const subsidyHandlers = [
         gsdma_pct: row.gsdmaPct === null ? null : String(row.gsdmaPct),
       })),
     });
+  }),
+
+  // SUBS-027 · BE-066
+  http.get(buildApiUrl("/subsidy/unit-cost-dates"), async ({ request }) => {
+    const { failure } = await applyScenario();
+    if (failure) return failure;
+    if (!mayView()) return errorResponse(403, "forbidden", "You may not see subsidy.");
+    const url = new URL(request.url);
+    const system = systemTypeSchema.safeParse(url.searchParams.get("system_type"));
+    const scheme = readActiveScheme(url.searchParams.get("scheme"));
+    if (scheme instanceof Response) return scheme;
+    if (!system.success || !scheme.systems.includes(system.data)) {
+      return errorResponse(404, "not_found", "No such system.");
+    }
+    if (scheme.code === "AP" && system.data === "drip") return HttpResponse.json({ data: [] });
+    return HttpResponse.json({ data: unitCostDatesOf(scheme.code) });
   }),
 
   http.post(buildApiUrl("/subsidy/calculate"), async ({ request }) => {

@@ -14,6 +14,8 @@ export interface DocumentRefusal {
   readonly name: string | null;
   /** The record or the document is gone or closed: close the dialog and refresh. */
   readonly stale: boolean;
+  /** The file itself can't be taken: sending it again never helps. */
+  readonly badFile: boolean;
 }
 
 function sentence(text: string): string {
@@ -21,16 +23,17 @@ function sentence(text: string): string {
 }
 
 export function documentRefusal(error: unknown, recordType: RecordType): DocumentRefusal {
-  const none = { message: null, name: null, stale: false };
+  const none = { message: null, name: null, stale: false, badFile: false };
   if (!isApiError(error)) return { ...none, message: toUserFacingError(error).title };
   if (error.status === 413 || error.code === "attachment_too_large") {
-    return { ...none, message: "Files up to 10 MB." };
+    return { ...none, message: "Files up to 10 MB.", badFile: true };
   }
   switch (error.code) {
     case "attachment_macros":
     case "attachment_type":
       return {
         ...none,
+        badFile: true,
         message: takesOfficeFiles(recordType)
           ? error.message
           : "Only JPEG, PNG, WebP, HEIC or PDF files.",

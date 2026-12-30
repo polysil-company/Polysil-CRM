@@ -57,7 +57,7 @@ import {
   chosenRate,
   otherSaleTypeWarning,
 } from "./price-list-choice";
-import { rateLockRefusal } from "./rate-lock";
+import { quantityRefusal, rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
 import { mockSettings } from "./settings";
 import { decodeCursor, encodeCursor, errorResponse, mockWorkbook } from "./shared";
@@ -1111,6 +1111,8 @@ function storeSubsidy(
     const locked = rateLockRefusal(body.calculation, (id) => listedFor(quotation, id));
     if (locked !== null) return locked;
   }
+  const badQuantity = quantityRefusal(body.calculation);
+  if (badQuantity !== null) return badQuantity;
   const checked = checkCalculation({ ...body.calculation, scheme: scheme.code });
   if ("fields" in checked) {
     return validation(
@@ -1146,6 +1148,7 @@ function storeSubsidy(
     farmer_share: Math.max(0, total + flat - subsidy - stateGst).toFixed(2),
     gst_paid_by_state: stateGst.toFixed(2),
     as_of: calc.masters.as_of,
+    unit_cost_as_of: calc.masters.unit_cost_as_of ?? null,
     formula_version: calc.masters.formula_version,
   };
   mockDb.quotationSubsidyCalculations.set(quotation.id, calc);

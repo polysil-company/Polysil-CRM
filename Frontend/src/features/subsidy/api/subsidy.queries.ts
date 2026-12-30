@@ -5,6 +5,7 @@ import {
   getSubsidyConfig,
   listSubsidyCategories,
   listSubsidyCrops,
+  listUnitCostDates,
 } from "./subsidy.api";
 import type { CalculateRequest, SystemType } from "./subsidy.schemas";
 
@@ -17,6 +18,8 @@ export const subsidyKeys = {
   crops: (scheme: string | null) => [...subsidyKeys.all, "crops", scheme] as const,
   categories: (systemType: SystemType, scheme: string | null) =>
     [...subsidyKeys.all, "categories", systemType, scheme] as const,
+  unitCostDates: (systemType: SystemType, scheme: string | null) =>
+    [...subsidyKeys.all, "unit-cost-dates", systemType, scheme] as const,
   calculation: (request: CalculateRequest) => [...subsidyKeys.all, "calculation", request] as const,
 };
 
@@ -53,6 +56,16 @@ export function subsidyCategoriesQueryOptions(
     queryFn: ({ signal }) => listSubsidyCategories(systemType, scheme, signal),
     staleTime: MASTERS_STALE_MS,
     meta: { dataId: "SUBS-003" },
+  });
+}
+
+/** SUBS-027 · The unit cost tables a system can be calculated on, by date. */
+export function unitCostDatesQueryOptions(systemType: SystemType, scheme: string | null = null) {
+  return queryOptions({
+    queryKey: subsidyKeys.unitCostDates(systemType, scheme),
+    queryFn: ({ signal }) => listUnitCostDates(systemType, scheme, signal),
+    staleTime: MASTERS_STALE_MS,
+    meta: { dataId: "SUBS-027" },
   });
 }
 

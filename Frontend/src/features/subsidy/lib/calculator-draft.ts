@@ -74,6 +74,8 @@ export interface CalculatorDraft {
   readonly scheme: SchemeInputsDraft;
   /** SUBS-021 · Null until a BOQ template fills the lines. */
   readonly filledFrom: FilledFrom | null;
+  /** SUBS-027 · The unit cost date chosen, or the one a saved subsidy has; null is neither. */
+  readonly unitCostAsOf: string | null;
 }
 
 /** SUBS-026 · One size of PVC pipe the farmer already has, as typed. */
@@ -171,6 +173,7 @@ export function emptyDraft(systemType: SystemType): CalculatorDraft {
     nozzle: "plastic",
     scheme: emptySchemeInputs(),
     filledFrom: null,
+    unitCostAsOf: null,
   };
 }
 
@@ -280,6 +283,8 @@ export function planCalculation(
   scheme: string | null = null,
   /** FS-110 · Lines must be price-list items (a GGRC calculation that will be saved). */
   locked = false,
+  /** SUBS-027 · The unit cost date to send; null sends none. */
+  unitCostAsOf: string | null = null,
 ): CalculationPlan {
   const problems: Record<string, string> = {};
   const missing: string[] = [];
@@ -350,6 +355,7 @@ export function planCalculation(
   const request: CalculateRequest = {
     ...(scheme === null ? {} : { scheme }),
     system_type: draft.systemType,
+    ...(unitCostAsOf === null ? {} : { unit_cost_as_of: unitCostAsOf }),
     crops,
     ...(system.hasHeadUnit ? { head_lines: headLines } : {}),
     ...(sump === undefined ? {} : { sump: { rate_per_ha: sump } }),
