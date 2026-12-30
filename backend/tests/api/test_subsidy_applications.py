@@ -187,6 +187,7 @@ def _fake_response(req: CalculateRequest) -> CalculateResponse:
     return CalculateResponse.model_validate({
         "system_type": req.system_type, "scheme": "GGRC",
         "masters": {"as_of": "2020-06-15", "formula_version": "test-1",
+                    "unit_cost_as_of": req.unit_cost_as_of and req.unit_cost_as_of.isoformat(),
                     "regular_matrix_id": str(uuid.uuid4()), "seven_year_matrix_id": str(uuid.uuid4()),
                     "quantity_matrix_id": None},
         "crops": [

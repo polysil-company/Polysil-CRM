@@ -143,6 +143,7 @@
   "/api/v1/subsidy/categories": {"query": {"system_type": "drip"}, "public": false, "skip": {"production": "answers 404 until the subsidy masters are loaded; production has none"}, "forbidden": []},
   "/api/v1/subsidy/config": {"query": {}, "public": false, "skip": {"production": "answers 404 until the subsidy masters are loaded; production has none"}, "forbidden": []},
   "/api/v1/subsidy/crops": {"query": {}, "public": false, "skip": {}, "forbidden": []},
+  "/api/v1/subsidy/unit-cost-dates": {"query": {"system_type": "drip"}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/targets": {"query": {"month": "2026-10", "user_id": "@user_id"}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/targets/achievement": {"query": {"month": "2026-10"}, "public": false, "skip": {}, "forbidden": []},
   "/api/v1/tasks": {"query": {}, "public": false, "skip": {}, "forbidden": []},

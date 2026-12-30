@@ -640,6 +640,7 @@ Build "Record stage" from this; the stages are data, not code.
 | `scheme` | string |  | Subsidy scheme code. Default `GGRC`. |
 | `system_type` | `drip` \| `mini_sprinkler` \| `sprinkler` | yes | Which of the three calculation models to run. |
 | `as_of` | date \| null |  | The masters in force on this date. Today in India by default; a future date is refused. |
+| `unit_cost_as_of` | date \| null |  | FS-119: use the government's unit cost tables in force on this date, one from GET /subsidy/unit-cost-dates. Rates, categories and everything else stay on `as_of`. Left out: the tables in force on `as_of`. |
 | `crops` | CropRequest[] | yes |  |
 | `head_lines` | Line-Input[] |  | The head unit, sent once for the whole quotation and shared across crops by area. |
 | `sump` | Sump \| null |  |  |

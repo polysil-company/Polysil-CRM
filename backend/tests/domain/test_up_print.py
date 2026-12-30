@@ -65,7 +65,7 @@ def _stored(req: CalculateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
         installation_rate_per_ha=req.installation_rate_per_ha, nozzle=req.nozzle,
         pipe_size_mm=req.pipe_size_mm)
     result = sm.run(f"{req.scheme}/{req.system_type}", q, m=_parts(req.scheme) if sprinkler else None)
-    ids: Any = SimpleNamespace(formula_version="test", regular_matrix_id=None,
+    ids: Any = SimpleNamespace(formula_version="test", unit_cost_from=None, regular_matrix_id=None,
                                seven_year_matrix_id=None, quantity_matrix_id=None)
     return req.model_dump(mode="json"), _shape(req, result, ids, AS_OF).model_dump(mode="json")
 

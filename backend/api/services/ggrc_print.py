@@ -114,6 +114,9 @@ def page(*, request: dict[str, Any], calculation: dict[str, Any], category_code:
          header: Header, rates: Rates, as_of: dt.date, part: Part, mark: str = "",
          notes: tuple[str, ...] = (), scheme: str = "GGRC",
          held_subsidy: Decimal | None = None) -> str:
+    chosen = (calculation.get("masters") or {}).get("unit_cost_as_of")
+    if chosen and request.get("unit_cost_as_of"):      # FS-119
+        notes += (f"Unit cost table in force from {day(dt.date.fromisoformat(chosen))}.",)
     shared = {"h": header, "date": day(as_of), "part": part, "mark": mark, "notes": notes,
               "scheme": scheme,
               "logo": logo(), "money": money, "plain": plain, "rate": rate}

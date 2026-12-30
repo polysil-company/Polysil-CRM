@@ -47,7 +47,7 @@ def _stored(req: CalculateRequest) -> tuple[dict[str, Any], dict[str, Any]]:
         installation_rate_per_ha=req.installation_rate_per_ha, nozzle=req.nozzle)
     run = field_inspection if req.system_type == "sprinkler" else seven_block
     result = run(q, masters(req.system_type), policy(req.system_type))
-    ids: Any = SimpleNamespace(formula_version="test", regular_matrix_id=None,
+    ids: Any = SimpleNamespace(formula_version="test", unit_cost_from=None, regular_matrix_id=None,
                                seven_year_matrix_id=None, quantity_matrix_id=None)
     return (req.model_dump(mode="json"),
             _shape(req, result, ids, AS_OF).model_dump(mode="json"))
@@ -401,6 +401,16 @@ def test_the_parts_the_mark_and_markup_as_text() -> None:
     assert "Quotation Summary" in summary and "<h1>Quotation A</h1>" not in summary
     assert "<h1>Quotation A</h1>" in quote and "Quotation Summary" not in quote
     assert 'class="mark"' not in quote
+
+
+def test_a_chosen_unit_cost_date_is_printed() -> None:
+    """FS-119: the day the table started, and only when somebody chose it."""
+    request, calculation = _stored(_design(_crop(None, "1", ("Pipe", "10", "100")), head_lines=[]))
+    held = {**calculation, "masters": {"unit_cost_as_of": "2026-06-13"}}
+    says = "Unit cost table in force from 13-06-2026."
+    assert says in _page({**request, "unit_cost_as_of": "2026-07-01"}, held)
+    assert says not in _page(request, held)
+    assert "Unit cost table" not in _page({**request, "unit_cost_as_of": None}, calculation)
 
 
 def test_a_crop_with_an_inter_crop_and_the_water_source_area() -> None:

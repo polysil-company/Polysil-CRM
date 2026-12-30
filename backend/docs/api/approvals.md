@@ -874,6 +874,7 @@ One approval chain.
 | `subsidy` | string | yes |  |
 | `farmer_share` | string | yes | What the farmer pays. |
 | `as_of` | string | yes | The masters' date. |
+| `unit_cost_as_of` | string \| null |  | FS-119: the day the unit cost tables used started, a `date` of GET /subsidy/unit-cost-dates. Select it when the subsidy is edited, or the newest table replaces it. Null for AP drip. |
 | `formula_version` | string | yes |  |
 | `gst_paid_by_state` | string |  | AP: the state's half of the GST. subsidy + farmer_share + this = total_cost (FS-063). Default `0.00`. |
 

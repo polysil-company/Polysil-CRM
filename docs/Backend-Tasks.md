@@ -174,7 +174,7 @@ in the same shape. Never renumber or reuse a number.
 - [ ] **BE-063** · The sales order PDF prints its Totals row once, and the PDFs already made are made again · SO-002 · high · layout fixed 30 Dec, old PDFs to make again
 - [ ] **BE-064** · Correct a dealer's code · CHNL-012 · high · backend done 30 Dec, the edit form keeps the code locked
 - [ ] **BE-065** · Attach several files at once to a sales order · DOC-001, DOC-002 · high · frontend only, nothing needed from the backend
-- [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · **waits on the client**, spec drafted 30 Dec
+- [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · backend done 30 Dec, the screens have no select yet
 - [ ] **BE-067** · Attach RAR files to a sales order · DOC-001, DOC-002 · high · backend done 30 Dec, the picker does not offer them yet
 
 ---
@@ -1544,11 +1544,20 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-066 · Choose the unit cost table by its date
 
-- **Status:** ⬜ Open · **waits on the client**. The spec is drafted (FS-119).
-- **Asked:** 30 Dec 2026 · the client: "Price list selection option done but Unit cost effective date selection pending"
-- **What happens today:** the unit cost table is the one in force on the quotation's price date. On 29 Dec production got new Gujarat 7-year tables ("PDMC 04-Dec-2026"), so new calculations use them, and nobody can choose June's.
-- **Planned:** an optional `calculation.unit_cost_as_of`, and `GET /subsidy/unit-cost-dates` for a select beside the price list. The item prices do not move with it.
-- **Decisions needed (from the client, through the user):** is it a choice between the government's tables, and who may choose an older one. The December table counts from 29 December, as entered.
+- **Status:** ✅ Done on the backend. The screens are to change.
+- **Asked:** 30 Dec 2026 · the client: "Price list selection option done but Unit cost effective date selection pending". Settled the same day: staff choose the government's table by its date, and every employee may choose. BE-061 is probably the same request.
+- **Why it matters:** on 29 Dec production got new Gujarat 7-year tables ("PDMC 04-Dec-2026"), so every new calculation uses them. A farmer whose case belongs to June's table needs June's.
+- **Backend notes:**
+  1. `GET /subsidy/unit-cost-dates?scheme=GGRC&system_type=drip` lists the dates, newest first: `date`, `current`, and the `tables` that start on it, each with `variant` and `source`.
+  2. Send the chosen `date` as `calculation.unit_cost_as_of` to `POST /subsidy/calculate`, `POST /subsidy-applications` and `PUT /quotations/{id}/subsidy`. Left out, nothing changes from today.
+  3. `masters.unit_cost_as_of` on a calculation and `subsidy.unit_cost_as_of` on a quotation name the date used, always one from the list. Older quotations have it too.
+  4. Refused with 422 on that field: a future date, a date with no table, or a system with no table.
+  5. A quotation made from an application keeps the date chosen there. The state's printed sheet names it.
+- **Frontend then:** a "Unit cost date" select beside the price list, on the calculator, the application form and the quotation's subsidy step.
+  - A new design starts on the first row. **A saved one must start on its own `unit_cost_as_of`**, or the next save moves it to the newest table.
+  - Hide it when the list has fewer than two dates, and send nothing.
+  - Changing it calculates again. The item rates do not move.
+- **Done when:** on the test box, the same design on two dates gives two subsidies with the same item rates, and the saved quotation shows the chosen date again.
 
 ### BE-067 · Attach RAR files to a sales order
 

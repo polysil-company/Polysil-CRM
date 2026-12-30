@@ -81,6 +81,9 @@ async def test_the_quotation_is_saved_with_the_applications_subsidy(
                p=office.lateral, f=office.filter)
     # and the application has a date of its own
     await _run(sessions, OWN_DATE, a=app["id"])
+    # and a unit cost table of its own, which the quotation keeps (FS-119)
+    await _run(sessions, OWN_DATE.replace("{as_of}", "{unit_cost_as_of}").replace("2020-01-01", "2020-02-01"),
+               a=app["id"])
     lead = app["lead"]["id"]
     key = _key()
     r = await _post(client, fo, _body(office, lead, app["id"].upper()), key)
@@ -94,6 +97,7 @@ async def test_the_quotation_is_saved_with_the_applications_subsidy(
 
     ran = fake_engine[-1]
     assert ran.as_of == dt.date.fromisoformat(endpoints.AS_OF)
+    assert ran.unit_cost_as_of == dt.date(2020, 2, 1) and s["unit_cost_as_of"] == "2020-02-01"
     line = ran.crops[0].lines[0]
     assert (str(line.rate), str(line.qty), line.uom) == ("13.75", "100", "MTR")
     assert str(ran.head_lines[0].rate) == "3501.25"
