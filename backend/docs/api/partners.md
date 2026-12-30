@@ -171,7 +171,7 @@ null for a partner reading its own subtree.
 
 Correct a partner. Send only what changes. A partner editing its own subtree
 may change name, contact name, mobile, email, address, GSTIN and PAN; credit
-terms, the territory and the type are staff-only or never change.
+terms, the code, the territory and the type are staff-only or never change.
 
 Staff need partner edit permission, except a dealer's named employee
 (`you_look_after`), who may change the contact name, mobile, email and address of
@@ -191,6 +191,7 @@ that dealer from any area. Only an administrator changes `employee_ids`
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
+| `code` | string \| null |  | Staff only. Unique. Every screen, list and export shows the new code, old records included. The change is recorded with the old code; no screen shows that yet. |
 | `name` | string \| null |  |  |
 | `contact_name` | string \| null |  |  |
 | `mobile` | string \| null |  |  |
@@ -384,6 +385,7 @@ many, and each is reactivated through `PATCH /users/{id}`.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
+| `code` | string \| null |  | Staff only. Unique. Every screen, list and export shows the new code, old records included. The change is recorded with the old code; no screen shows that yet. |
 | `name` | string \| null |  |  |
 | `contact_name` | string \| null |  |  |
 | `mobile` | string \| null |  |  |

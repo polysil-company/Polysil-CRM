@@ -251,6 +251,12 @@ async def test_a_ggrc_quotation_subsidy_takes_the_list_rate_on_the_quotations_da
                          json={"category_code": "small_farmer", "calculation": dear})
     assert r.status_code == 422 and _code(r) == "rate_locked", r.text
     assert "calculation.head_lines[0].rate" in r.json()["error"]["fields"]
+    part = _calc(office)                          # BE-060
+    part["head_lines"][0]["qty"] = "1.19"
+    r = await client.put(f"{Q}/{q['id']}/subsidy", headers={**fo, **_key()},
+                         json={"category_code": "small_farmer", "calculation": part})
+    assert r.status_code == 422, r.text
+    assert "NOS. takes 0" in r.json()["error"]["fields"]["calculation.head_lines[0].qty"]
     r = await _put(client, fo, q["id"], office, as_of="2020-07-01")
     assert r.status_code == 422 and "calculation.as_of" in r.json()["error"]["fields"], r.text
     assert not fake_engine, "refused before the calculation"

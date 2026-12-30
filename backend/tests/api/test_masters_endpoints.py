@@ -210,6 +210,27 @@ async def test_staff_manage_partners_and_a_dealer_edits_only_its_contact_details
         "name": "Dup", "territory_id": admin.territory_id}, headers={**h, **_key()})
     assert dup.status_code == 422 and dup.json()["error"]["fields"] == {"code": "already in use"}
 
+    # a wrong code is put right; the history keeps the old one
+    async def recode(code: str | None, who: dict[str, str] = h) -> httpx.Response:
+        return await client.patch(f"{V1}/partners/{sub['id']}", json={"code": code},
+                                  headers={**who, **_key()})
+    moved = await recode(f" UP-{tag} ")
+    assert moved.status_code == 200 and moved.json()["data"]["code"] == f"UP-{tag}", moved.text
+    s = sessions()
+    payload = (await s.execute(text(
+        "SELECT payload FROM activity_event WHERE entity_id = CAST(:p AS uuid) "
+        "AND kind = 'partner.updated'"), {"p": sub["id"]})).scalar_one()
+    await s.close()
+    assert payload == {"fields": ["code"], "code": f"UP-{tag}", "old_code": f"SUB-{tag}"}
+    dealer = await client.get(f"{V1}/partners/{admin.dealer_id}", headers=h)
+    dealer_code = dealer.json()["data"]["code"]
+    for wrong_code, why in ((dealer_code.lower(), "already in use"), (None, "cannot be cleared")):
+        r = await recode(wrong_code)
+        assert r.status_code == 422 and r.json()["error"]["fields"] == {"code": why}, r.text
+    assert (await recode("  ")).status_code == 422
+    # the automatic numbers read their own prefix in capitals only
+    assert (await recode(f"dlr-zz-{tag.lower()}")).json()["data"]["code"] == f"DLR-ZZ-{tag}"
+
     # the dealer's user, created through People, signs in by OTP
     mobile = "97" + f"{uuid.uuid4().int % 10**8:08d}"
     dealer_user = (await _post(client, h, "/users", {
@@ -230,6 +251,10 @@ async def test_staff_manage_partners_and_a_dealer_edits_only_its_contact_details
     ok = await client.patch(f"{V1}/partners/{admin.dealer_id}", json={"contact_name": "Chirag"},
                             headers={**d, **_key()})
     assert ok.status_code == 200 and ok.json()["data"]["contact_name"] == "Chirag"
+    own_code = await client.patch(f"{V1}/partners/{admin.dealer_id}", json={"code": f"MINE-{tag}"},
+                                  headers={**d, **_key()})
+    assert own_code.status_code == 422 and own_code.json()["error"]["fields"] == {
+        "code": "a partner may edit its contact details only"}
     refused = await client.patch(f"{V1}/partners/{admin.dealer_id}", json={"credit_limit": "1"},
                                  headers={**d, **_key()})
     assert refused.status_code == 422

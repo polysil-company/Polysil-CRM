@@ -421,6 +421,13 @@ async def price_list_choices(db: AsyncSession, *, staff: bool, place_of_supply_t
 
 # ── the pricing preview ──────────────────────────────────────────────────────
 
+def decimals_problem(uom_code: str, decimals: int, qty: Decimal) -> str | None:
+    """Why a quantity does not fit its unit, or None. The one wording for every document."""
+    if not qty.is_finite() or qty == qty.quantize(Decimal(1).scaleb(-decimals)):
+        return None
+    return f"{uom_code} takes {decimals} decimal places; {qty:f} has more."
+
+
 def _check_quantity(product: Product, qty: Decimal, index: int, *, packs: bool = True) -> None:
     field = f"lines[{index}].qty"
     # Out-of-range quantities are the domain's refusal, with the domain's message.
@@ -429,10 +436,8 @@ def _check_quantity(product: Product, qty: Decimal, index: int, *, packs: bool =
     # decimal context.
     if not ZERO < qty <= MAX_QTY:
         return
-    if qty != qty.quantize(Decimal(1).scaleb(-product.uom_decimals)):
-        raise ValidationFailed(fields={field: (
-            f"{product.uom_code} takes {product.uom_decimals} decimal places; "
-            f"{qty:f} has more.")})
+    if problem := decimals_problem(product.uom_code, product.uom_decimals, qty):
+        raise ValidationFailed(fields={field: problem})
     if packs and product.pack_multiple is not None and qty % product.pack_multiple != 0:
         raise ValidationFailed(fields={field: (
             f"This product is sold in multiples of {product.pack_multiple:f} "
