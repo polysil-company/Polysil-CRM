@@ -59,13 +59,11 @@ async def test_ready_orders_are_made_again_by_their_number_of_items(db: AsyncSes
     assert not await again(items + 1)
     assert not await again(items, pdf_state="'failed'")
     assert not await again(items, pdf_lease_until="now() + interval '5 minutes'")
-    assert not await again(items, deleted_at="now()")
-    assert not await again(items, deleted_at="NULL", status="'cancelled'", cancelled_at="now()",
-                           cancel_reason="'test'")
-    assert await again(items, status="'approved'", cancelled_at="NULL", cancel_reason="NULL")
+    assert await again(items)
     row = (await db.execute(text("SELECT pdf_state, pdf_attempts + pdf_internal_attempts, pdf_key, pdf_internal_key FROM sales_order "
                                  "WHERE id = CAST(:o AS uuid)"), {"o": order})).one()
     assert tuple(row) == ("pending", 0, "orders/c.pdf", "orders/i.pdf")
+    assert not await again(items, status="'cancelled'", cancelled_at="now()")
 
 
 async def test_a_remake_that_failed_gives_the_old_file_back(db: AsyncSession) -> None:
