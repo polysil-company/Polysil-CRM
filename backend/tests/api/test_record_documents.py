@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.domain import office_files
-from api.domain.office_files import DOCX, XLSX
+from api.domain.office_files import DOCX, RAR, XLSX
 from tests.api import test_campaigns as camp
 from tests.api import test_complaints as complaints_t
 from tests.api import test_order_endpoints as endpoints
@@ -29,6 +29,7 @@ shop = endpoints.shop
 Shop = endpoints.Shop
 Sessions = Callable[[], AsyncSession]
 JPEG, PDF = complaints_t.JPEG, complaints_t.PDF
+RAR5 = b"Rar!\x1a\x07\x01\x00" + b"\x00" * 60
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -172,7 +173,7 @@ async def _add_file(client: httpx.AsyncClient, h: dict[str, str], record_type: s
                              data={"record_type": record_type, "record_id": record_id, "doc_type": "purchase_order"})
 
 
-async def test_a_sales_order_takes_word_and_excel_files(
+async def test_a_sales_order_takes_word_excel_and_rar_files(
         client: httpx.AsyncClient, shop: Shop, _clean: complaints_t._Counting, monkeypatch: pytest.MonkeyPatch) -> None:
     fo = await endpoints._as(client, shop, "field_officer")
     lead, order = await camp._won_lead(client, shop, fo, None)  # type: ignore[arg-type]
@@ -185,7 +186,8 @@ async def test_a_sales_order_takes_word_and_excel_files(
     monkeypatch.setattr(_clean, "presign_get", presign)
 
     letter = office_t.office()
-    for data, filename, kind in ((office_t.workbook(), "Order પાઇપ.xlsx", XLSX), (letter, "po", DOCX)):
+    for data, filename, kind in ((office_t.workbook(), "Order પાઇપ.xlsx", XLSX), (letter, "po", DOCX),
+                                 (RAR5, "drawings.rar", RAR)):
         r = await _add_file(client, fo, "sales_order", order["id"], data, filename)
         assert r.status_code == 201, r.text
         doc = r.json()["data"]
@@ -196,18 +198,20 @@ async def test_a_sales_order_takes_word_and_excel_files(
     again = await _add_file(client, fo, "sales_order", order["id"], letter, "po")
     assert again.status_code == 200, "the same file once"
     docs = (await client.get(f"{V1}/leads/{lead['id']}/documents", headers=fo)).json()["data"]
-    assert sorted(d["content_type"] for d in docs) == sorted((DOCX.content_type, XLSX.content_type)), "on the lead too"
+    assert sorted(d["content_type"] for d in docs) == sorted(
+        (DOCX.content_type, RAR.content_type, XLSX.content_type)), "on the lead too"
 
     puts = _clean.puts
-    r = await _add_file(client, fo, "lead", lead["id"], office_t.workbook(), "po.xlsx")
-    assert r.status_code == 422 and r.json()["error"]["message"] == "JPEG, PNG, WebP, HEIC or PDF only."
+    for data, filename in ((office_t.workbook(), "po.xlsx"), (RAR5, "drawings.rar")):
+        r = await _add_file(client, fo, "lead", lead["id"], data, filename)
+        assert r.status_code == 422 and r.json()["error"]["message"] == "JPEG, PNG, WebP, HEIC or PDF only."
     macros = office_t.office("xl/workbook.xml", office_t.SHEET, files=("xl/vbaProject.bin",))
     for data, filename, code, says in (
             (macros, "po.xlsx", "attachment_macros", "has macros"),
             (office_t.workbook()[:-200], "po.xlsx", "attachment_type", "damaged"),
             (office_files.OLE_MAGIC + b"\x00" * 600, "po.xls", "attachment_type", "Save As"),
             (b"<html><table>", "po.xls", "attachment_type", "Save As"),
-            (b"MZ\x90", "setup.exe", "attachment_type", "Word (.docx) or Excel (.xlsx) only")):
+            (b"MZ\x90", "drawings.rar", "attachment_type", "Excel (.xlsx) or RAR only")):
         r = await _add_file(client, fo, "sales_order", order["id"], data, filename)
         error = r.json()["error"]
         assert r.status_code == 422 and error["code"] == code and says in error["message"], r.text
@@ -221,8 +225,9 @@ async def test_an_order_out_of_sight_is_not_worth_reading_the_file(
     def never(data: bytes) -> None:
         raise AssertionError("inspected before who may add")
     monkeypatch.setattr("api.services.documents.office_files.inspect", never)
-    r = await _add_file(client, fo, "sales_order", str(uuid.uuid4()), office_t.workbook(), "po.xlsx")
-    assert r.status_code == 404 and _clean.puts == 0, r.text
+    for data, filename in ((office_t.workbook(), "po.xlsx"), (RAR5, "drawings.rar")):
+        r = await _add_file(client, fo, "sales_order", str(uuid.uuid4()), data, filename)
+        assert r.status_code == 404 and _clean.puts == 0, r.text
 
 
 async def test_the_database_keeps_office_files_to_sales_orders(sessions: Sessions, shop: Shop) -> None:
@@ -235,8 +240,12 @@ async def test_the_database_keeps_office_files_to_sales_orders(sessions: Session
             with pytest.raises(IntegrityError, match="ck_record_document_content_type"):
                 async with s.begin_nested():
                     await s.execute(add, {"t": kind, "c": XLSX.content_type, "u": shop.ids["field_officer"]})
+            with pytest.raises(IntegrityError, match="ck_record_document_content_type"):
+                async with s.begin_nested():
+                    await s.execute(add, {"t": kind, "c": RAR.content_type, "u": shop.ids["field_officer"]})
             await s.execute(add, {"t": kind, "c": "application/pdf", "u": shop.ids["field_officer"]})
-        await s.execute(add, {"t": "sales_order", "c": DOCX.content_type, "u": shop.ids["field_officer"]})
+        for kind in (DOCX, RAR):
+            await s.execute(add, {"t": "sales_order", "c": kind.content_type, "u": shop.ids["field_officer"]})
     finally:
         await s.rollback()
         await s.close()

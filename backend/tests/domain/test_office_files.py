@@ -18,7 +18,7 @@ import openpyxl
 import pytest
 
 from api.domain import complaints, office_files
-from api.domain.office_files import DOCX, XLSX, OfficeFileError, inspect, refusal
+from api.domain.office_files import DOCX, RAR, XLSX, OfficeFileError, inspect, rar, refusal
 
 WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
 SHEET = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
@@ -155,6 +155,13 @@ def test_an_old_protected_or_renamed_file_is_told_to_save_again() -> None:
     for name in ("Export.XLS", "letter.rtf", "po.csv", " po.xlsx "):
         assert refusal(b"<html><table>", name).reason == "convert", name
     assert refusal(b"MZ", "setup.exe").reason == "other" and refusal(b"x", None).reason == "other"
+
+
+def test_a_rar_is_known_by_its_first_bytes() -> None:
+    assert rar(b"Rar!\x1a\x07\x00" + b"\x00" * 9) == RAR and rar(b"Rar!\x1a\x07\x01\x00" + b"\x00" * 8) == RAR
+    for head in (b"", b"Rar!", b"Rar!\x1a\x07\x02", b"RE~^", b"PK\x03\x04", b"MZ" + b"Rar!\x1a\x07\x00"):
+        assert rar(head) is None, head
+    assert complaints.sniff(b"Rar!\x1a\x07\x00" + b"\x00" * 9) is None, "no other record takes one"
 
 
 def test_the_shared_check_still_refuses_office_files() -> None:

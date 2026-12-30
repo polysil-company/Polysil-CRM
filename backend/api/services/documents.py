@@ -97,7 +97,9 @@ async def add(db: AsyncSession, caller: Caller, *, record_type: str, record_id: 
     if name is not None and ("\x00" in name or len(name.strip()) > 80):
         raise ValidationFailed(fields={"name": "1 to 80 characters"})
     sniffed = files.sniff(data[:16])
-    # FS-113: a sales order takes .docx and .xlsx too, which need a closer look below
+    # FS-113: a sales order takes RAR too, and .docx and .xlsx, which need a closer look below
+    if sniffed is None and record_type == "sales_order":
+        sniffed = office_files.rar(data[:16])
     office = sniffed is None and record_type == "sales_order" and office_files.is_zip(data[:16])
     if sniffed is None and not office:
         if record_type == "sales_order":

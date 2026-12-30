@@ -71,7 +71,8 @@ async def add_document(db: DbSession, caller: CallerDep, claims: Claims, idem: I
                        name: Annotated[str | None, Form(max_length=80)] = None) -> Response:
     """Attach a file to a lead, quotation, sales order, dispatch or payment: JPEG,
     PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. A sales order also takes
-    Word (`.docx`) and Excel (`.xlsx`) files without macros. `name` is required
+    Word (`.docx`) and Excel (`.xlsx`) files without macros, and RAR files, whose
+    contents are not checked. `name` is required
     for `other`. The same file with the same type on the same record answers `200`
     with the one already there. Who may add depends on the record (FS-050)."""
     data = await file.read(files.MAX_UPLOAD_BYTES + 1)
