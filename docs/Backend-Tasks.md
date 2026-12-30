@@ -175,6 +175,7 @@ in the same shape. Never renumber or reuse a number.
 - [ ] **BE-064** · Correct a dealer's code · CHNL-012 · high · backend done 30 Dec, the edit form keeps the code locked
 - [ ] **BE-065** · Attach several files at once to a sales order · DOC-001, DOC-002 · high · frontend only, nothing needed from the backend
 - [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · **waits on the client**, spec drafted 30 Dec
+- [ ] **BE-067** · Attach RAR files to a sales order · DOC-001, DOC-002 · high · backend done 30 Dec, the picker does not offer them yet
 
 ---
 
@@ -1539,7 +1540,7 @@ in the same shape. Never renumber or reuse a number.
 - **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require"
 - **What works today:** Word and Excel on a sales order (BE-056, in production since 25 Dec). One file at a time, up to 50 on a record, 10 MB each.
 - **Frontend then:** let the picker take several files, with one type and note for all. Send one `POST /documents` for each, one after another, each with its own `Idempotency-Key`. Say which files were refused and why; the others stay attached.
-- **Not in this:** RAR and ZIP. We are asking the client what "RaA file" is.
+- **RAR:** the client did mean RAR files. See BE-067; both can go in one change.
 
 ### BE-066 · Choose the unit cost table by its date
 
@@ -1547,4 +1548,12 @@ in the same shape. Never renumber or reuse a number.
 - **Asked:** 30 Dec 2026 · the client: "Price list selection option done but Unit cost effective date selection pending"
 - **What happens today:** the unit cost table is the one in force on the quotation's price date. On 29 Dec production got new Gujarat 7-year tables ("PDMC 04-Dec-2026"), so new calculations use them, and nobody can choose June's.
 - **Planned:** an optional `calculation.unit_cost_as_of`, and `GET /subsidy/unit-cost-dates` for a select beside the price list. The item prices do not move with it.
-- **Decisions needed (from the client, through the user):** is it a choice between the government's tables, who may choose an older one, and from which date the December table counts.
+- **Decisions needed (from the client, through the user):** is it a choice between the government's tables, and who may choose an older one. The December table counts from 29 December, as entered.
+
+### BE-067 · Attach RAR files to a sales order
+
+- **Status:** ✅ Done on the backend. The picker is to change.
+- **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require". Confirmed as RAR.
+- **Backend notes:** `POST /documents` takes a RAR when `record_type` is `sales_order`. The answer has `content_type` `application/vnd.rar` and `preview: false`, and the link is a download. The content decides, not the name. Every other record refuses it. ZIP and 7z stay refused. Limits stay: 10 MB a file, 50 on a record.
+- **Frontend then:** offer `.rar` on a sales order only, beside `.docx` and `.xlsx`. Judge it by the extension, since browsers often name no type for it. Offer `.rar` only, not `.r00` or `.r01`. Add RAR to the dialog's line of accepted files. Show **Download**, not a preview.
+- **Done when:** on the test box, a RAR is attached to a sales order, downloads with its name, and shows on the lead's documents.

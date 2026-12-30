@@ -60,7 +60,8 @@ The documents on one record, newest first.
 
 Attach a file to a lead, quotation, sales order, dispatch or payment: JPEG,
 PNG, WebP, HEIC or PDF, up to 10 MB, judged by its content. A sales order also takes
-Word (`.docx`) and Excel (`.xlsx`) files without macros. `name` is required
+Word (`.docx`) and Excel (`.xlsx`) files without macros, and RAR files, whose
+contents are not checked. `name` is required
 for `other`. The same file with the same type on the same record answers `200`
 with the one already there. Who may add depends on the record (FS-050).
 
@@ -258,7 +259,7 @@ row names its record (`record_label`). Only records you can see.
 | `filename` | string | yes |  |
 | `content_type` | string | yes |  |
 | `size_bytes` | integer | yes |  |
-| `preview` | boolean | yes | False for HEIC, Word and Excel, which browsers cannot show: offer a download. |
+| `preview` | boolean | yes | False for HEIC, Word, Excel and RAR, which browsers cannot show: offer a download. |
 | `uploaded_by` | UserRef \| null | yes |  |
 | `uploaded_at` | string | yes |  |
 
