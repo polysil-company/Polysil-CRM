@@ -1,0 +1,49 @@
+# Weekly dependency updates, raised as pull requests into integration so they pass the
+# same checks as any other change.
+#
+# Dependabot reads this file from the default branch, integration. Security updates
+# open against it too, whatever target-branch says. See docs/CI-CD.md.
+
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /Frontend
+    target-branch: integration
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    # Wait a week after a release, so the community has time to catch a compromised one.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      frontend-minor-and-patch:
+        update-types: [minor, patch]
+
+  # Security updates only: 0 turns the weekly ones off. Dependabot raises each line of
+  # requirements.txt by itself, and many of them only work together. Use
+  # backend/scripts/lock_libraries.py, which works out the whole set.
+  - package-ecosystem: pip
+    directory: /backend
+    target-branch: integration
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: integration
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Kolkata
+    groups:
+      github-actions:
+        patterns: ["*"]

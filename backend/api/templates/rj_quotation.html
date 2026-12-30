@@ -1,0 +1,80 @@
+{% macro company() %}
+  <div class="top"><div><div class="co">POLYSIL IRRIGATION SYSTEMS LTD</div>
+    <div>Survey No-340/1, At-Post-Raniya, Sakarda-Bhadrava Road, Ta-Savli, Dist-Vadodara 391780, Gujarat.</div></div>
+    <img class="logo" src="{{ logo }}" alt="Polysil"></div>
+{% endmacro %}
+{% macro noted() %}{% for note in notes %}<p class="note">{{ note }}</p>{% endfor %}{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RJ quotation {{ h.number }}</title>
+<style>
+  /* FS-116: the client's RJ drip and mini sprinkler workbooks. Every value is escaped. */
+{% include "_state_sheet_style.html" %}
+</style>
+</head>
+<body>
+{% if mark %}<div class="mark">{{ mark }}</div>{% endif %}
+
+{% if part != "summary" %}
+<section class="part fit">
+  {{ company() }}
+  <h1>QUOTATION</h1>
+  <table>
+    <tr><td class="k">Quo. No</td><td>{{ h.number }}</td><td class="k">Date</td><td>{{ date }}</td></tr>
+    <tr><td class="k">Dealer Name</td><td>{{ h.dealer }}</td><td class="k">System</td><td>{{ system }}</td></tr>
+    <tr><td class="k">Name of Farmer</td><td>{{ h.name }}</td><td class="k">Sub-System</td><td></td></tr>
+    <tr><td class="k">Village</td><td>{{ h.village }}</td><td class="k">Crop</td><td>{{ s.crop }}</td></tr>
+    <tr><td class="k">Panchayat Samiti</td><td></td><td class="k">Area (Ha.)</td><td>{{ plain(s.area) }}</td></tr>
+    <tr><td class="k">Tehsil</td><td>{{ h.taluka }}</td><td class="k">Crop spacing (m)</td><td>{{ s.crop_spacing }}</td></tr>
+    <tr><td class="k">District</td><td>{{ h.district }}</td><td class="k">Row to Row Spacing (m)</td><td>{{ s.row_spacing }}</td></tr>
+    <tr><td class="k">State</td><td>{{ h.state }}</td><td class="k">UC Spacing</td><td>{{ s.unit_cost_spacing }}</td></tr>
+    <tr><td class="k">Farmer Category</td><td>{{ s.category }}</td><td class="k">Hydrocyclone Filter (m3)</td><td>{{ plain(s.hydrocyclone_m3) }}</td></tr>
+    <tr><td class="k">Head Unit Existing</td><td>{{ "Yes" if s.head_unit_existing else "No" }}</td><td class="k">Gravel Filter (m3)</td><td>{{ plain(s.gravel_filter_m3) }}</td></tr>
+    <tr><td class="k">PVC Existing</td><td>{{ "Yes" if s.pvc_existing else "No" }}</td><td class="k">Brand</td><td>POLYSIL</td></tr>
+  </table>
+  {{ noted() }}
+  <table>
+    <colgroup><col style="width:12mm"><col><col style="width:14mm"><col style="width:20mm"><col style="width:26mm"><col style="width:30mm"></colgroup>
+    <thead><tr><th>Code</th><th>Particular of Item</th><th>Unit</th><th class="n">Qty.</th><th class="n">Unit Cost (Rs.)</th><th class="n">Amount (Rs.)</th></tr></thead>
+    <tbody>
+    {% for x in s.sections %}
+      <tr class="band"><td>{{ x.letters }}</td><td colspan="5">{{ x.title }}</td></tr>
+      {% for r in x.items %}<tr><td></td><td>{{ r.description }}</td><td>{{ r.uom }}</td><td class="n">{{ plain(r.qty) }}</td><td class="n">{{ rate(r.rate) }}</td><td class="n">{{ money(r.amount) }}</td></tr>
+      {% else %}<tr><td></td><td colspan="5">No items</td></tr>{% endfor %}
+      <tr class="strong"><td></td><td colspan="4">Sub Total ({{ x.letters }})</td><td class="n">{{ money(x.total) }}</td></tr>
+    {% endfor %}
+      <tr class="strong"><td></td><td colspan="4">Gross Amount (A+B+C+D)</td><td class="n">{{ money(s.gross) }}</td></tr>
+      <tr><td></td><td colspan="4">{{ s.gst_label }}</td><td class="n">{{ whole(s.gst) }}</td></tr>
+      <tr class="strong"><td></td><td colspan="4">Grand Total (Round off)</td><td class="n">{{ whole(s.total) }}</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Each amount is rounded to paise by itself, and GST and the grand total to the rupee, so a column can differ from its total.</p>
+  <div class="keep sign">
+    <div><div class="line">Farmer's Signature</div></div>
+    <div><div class="line">Manufacturer Authorized Signature</div></div>
+  </div>
+</section>
+{% endif %}
+
+{% if part != "quotation-a" %}
+<section class="part">
+  {{ company() }}
+  <h1>Subsidy and Farmer Share Calculation</h1>
+  <table>
+    <tr><td class="k">Quo. No</td><td>{{ h.number }}</td><td class="k">Date</td><td>{{ date }}</td></tr>
+    <tr><td class="k">Name of Farmer</td><td>{{ h.name }}</td><td class="k">Farmer Category</td><td>{{ s.category }}</td></tr>
+  </table>
+  {{ noted() }}
+  <table>
+    <tbody>
+      <tr class="strong"><td>Subsidy (Rs.)</td><td class="n">{{ whole(s.subsidy) }}</td></tr>
+      <tr class="strong"><td>Farmer Share, Amt (Rs.)</td><td class="n">{{ whole(s.farmer_share) }}</td></tr>
+    </tbody>
+  </table>
+  {% for line in s.lines %}<p class="note"><b>{{ line }}</b></p>{% endfor %}
+</section>
+{% endif %}
+</body>
+</html>
