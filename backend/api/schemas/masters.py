@@ -222,11 +222,17 @@ class PartnerCreate(BaseModel):
 
 class PartnerPatch(BaseModel):
     """Send only what changes. A partner editing itself may send name, contact_name,
-    mobile, email, address, gstin and pan; the rest is refused by field name.
+    mobile, email, address, gstin and pan; the rest, `code` included, is refused by
+    field name.
     `partner_type` and `parent_id` never change (rules 21 and GAP-038)."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    code: Annotated[str | None, Field(
+        default=None, min_length=1, max_length=32,
+        description="Staff only. Unique. Every screen, list and export shows the new code, "
+        "old records included. The change is recorded with the old code; no screen shows "
+        "that yet.")]
     name: Annotated[str | None, Field(default=None, min_length=1, max_length=200)]
     contact_name: Annotated[str | None, Field(default=None, max_length=200)]
     mobile: Annotated[str | None, Field(default=None, max_length=32)]

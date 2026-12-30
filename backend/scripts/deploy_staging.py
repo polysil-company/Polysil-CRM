@@ -352,12 +352,23 @@ def migrate(env: dict[str, str]) -> None:
     sync_templates(env)
 
 
-def requeue_pdfs(env: dict[str, str]) -> None:
+def requeue_pdfs(env: dict[str, str], *, remake: int | None = None, restore: bool = False,
+                 dry_run: bool = False) -> None:
     """Failed quotation and order PDFs back in the render queue, once storage works
-    (ISS-094). Sends nothing by itself; see scripts/requeue_pdfs.py."""
+    (ISS-094), or ready orders made again (`--remake-orders N`), or put back on the
+    PDF they had (`--restore-orders`). Sends nothing by itself; see scripts/requeue_pdfs.py."""
     guard(env)
+    if remake is not None and restore:
+        die("requeue-pdfs takes one of --remake-orders and --restore-orders")
+    if dry_run and remake is None and not restore:
+        die("requeue-pdfs: --dry-run goes with --remake-orders or --restore-orders")
+    args = ["--restore-orders"] if restore else []
+    if remake is not None:
+        args = ["--remake-orders", str(remake)]
+    if dry_run:
+        args.append("--dry-run")
     run_remote(env, compose(env, "run", "--rm", "tools", "python",
-                            "scripts/requeue_pdfs.py", profile="tools"))
+                            "scripts/requeue_pdfs.py", *args, profile="tools"))
 
 
 def sync_templates(env: dict[str, str]) -> None:
@@ -720,8 +731,13 @@ def main(argv: list[str] | None = None) -> int:
                                                      "(default ADMIN_EMAIL on the box)")
     parser.add_argument("--all-districts", action="store_true",
                         help="district-offices: an office for every district")
+    parser.add_argument("--remake-orders", type=int, metavar="N",
+                        help="requeue-pdfs: make ready order PDFs with N items or more again")
+    parser.add_argument("--restore-orders", action="store_true",
+                        help="requeue-pdfs: orders whose remake failed, back on their old PDF")
     parser.add_argument("--dry-run", action="store_true",
-                        help="district-offices, talukas: do it all, report, roll back")
+                        help="district-offices, talukas, requeue-pdfs of orders: do it all, "
+                             "report, roll back")
     parser.add_argument("--csv", type=Path, default=Path("data/masters/talukas.csv"),
                         help="talukas: the cleaned taluka list (FS-087)")
     parser.add_argument("--target", choices=["staging", "prod"], default="staging",
@@ -790,7 +806,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.step == "templates":
         sync_templates(env)
     elif args.step == "requeue-pdfs":
-        requeue_pdfs(env)
+        requeue_pdfs(env, remake=args.remake_orders, restore=args.restore_orders,
+                     dry_run=args.dry_run)
     elif args.step == "status":
         status(env)
     elif args.step == "logs":

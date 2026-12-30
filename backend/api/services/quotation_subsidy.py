@@ -83,6 +83,7 @@ async def set_block(db: AsyncSession, row: Any, body: sch.QuotationSubsidyIn) ->
             partner_id=str(row.partner_id) if row.partner_id else None,
             chosen_list_id=str(row.chosen_price_list_id) if row.chosen_price_list_id else None,
             as_of=price_day)
+    await rate_lock.check_quantities(db, calc_req)
     try:
         calc = await engine.calculate(db, calc_req)
     except ValidationFailed as exc:
