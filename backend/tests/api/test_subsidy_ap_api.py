@@ -24,6 +24,7 @@ from api.services.subsidy import clear_cache
 from scripts import load_state_masters as loader
 from tests.api import test_subsidy_endpoints as endpoints_t
 from tests.api.conftest import V1, Admin, _auth, _key
+from tests.domain.state_masters import needs_state_samples
 
 pytestmark = pytest.mark.db
 
@@ -188,9 +189,25 @@ def second_table(ap: None) -> Iterator[dt.date]:
         clear_cache()
 
 
+async def _dates(client: httpx.AsyncClient, h: dict[str, str]) -> list[dict[str, Any]]:
+    r = await client.get(DATES, params={"scheme": "AP", "system_type": "sprinkler"}, headers=h)
+    assert r.status_code == 200, r.text
+    data: list[dict[str, Any]] = r.json()["data"]
+    return data
+
+
+async def test_the_unit_cost_dates_are_listed_newest_first(
+        client: httpx.AsyncClient, viewer: Admin, second_table: dt.date) -> None:
+    listed = await _dates(client, await _auth(client, viewer.user))
+    assert [(d["date"], d["current"]) for d in listed] == [(second_table.isoformat(), True), (listed[1]["date"], False)]
+    assert listed[0]["tables"] == [{"variant": "regular", "source": "FS-119 test"}]
+
+
+@needs_state_samples
 async def test_the_unit_cost_table_is_chosen_by_its_date(
         client: httpx.AsyncClient, viewer: Admin, second_table: dt.date) -> None:
-    """FS-119: the same design on both dates; only the unit cost moves."""
+    """FS-119: the same design on both dates; only the unit cost moves. The quantity table
+    comes from the withheld samples, so CI proves this in `tests/test_unit_cost_date.py`."""
     h = await _auth(client, viewer.user)
 
     async def run(**over: Any) -> dict[str, Any]:
@@ -199,12 +216,7 @@ async def test_the_unit_cost_table_is_chosen_by_its_date(
         data: dict[str, Any] = r.json()["data"]
         return data
 
-    dates = await client.get(DATES, params={"scheme": "AP", "system_type": "sprinkler"}, headers=h)
-    assert dates.status_code == 200, dates.text
-    listed = dates.json()["data"]
-    assert [(d["date"], d["current"]) for d in listed] == [(second_table.isoformat(), True), (listed[1]["date"], False)]
-    assert listed[0]["tables"] == [{"variant": "regular", "source": "FS-119 test"}]
-
+    listed = await _dates(client, h)
     # any day the old table was in force does; the answer names the day it started
     last = (second_table - dt.timedelta(days=1)).isoformat()
     today, old = await run(), await run(unit_cost_as_of=last)
