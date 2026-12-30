@@ -40,7 +40,10 @@
   th { background: #eee; font-weight: 600; text-align: left; }
   td.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   th.n { text-align: right; }
-  tfoot td { font-weight: 600; }
+  /* once, after the last line, and never alone on a page: a tfoot would repeat the
+     order total under every page's lines */
+  .totals tr { break-inside: avoid; break-before: avoid; }
+  .totals td { font-weight: 600; }
   /* FS-090: above ₹10 crore a figure has 17 characters, and ten of them do not fit
      A4 landscape at 7.5pt. A smaller face, and a figure may wrap inside its cell. */
   table.dense { font-size: 6.5pt; }
@@ -101,7 +104,7 @@
         <td class="n">₹189.00</td>
       </tr>
     </tbody>
-    <tfoot>
+    <tbody class="totals">
       <tr>
         <td colspan="6">Totals</td>
         <td class="n">2,057.42</td>
@@ -109,7 +112,7 @@
         <td class="n">44.20</td><td class="n">44.20</td>
         <td class="n">₹1,856.50</td>
       </tr>
-    </tfoot>
+    </tbody>
   </table>
   <div class="amounts">Amounts in Indian rupees (&#8377;).</div>
 
