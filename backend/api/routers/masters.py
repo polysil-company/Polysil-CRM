@@ -305,7 +305,7 @@ async def patch_partner(item_id: ItemId, body: PartnerPatch, db: DbSession, call
                         claims: Claims, idem: IdemKey) -> JSONResponse:
     """Correct a partner. Send only what changes. A partner editing its own subtree
     may change name, contact name, mobile, email, address, GSTIN and PAN; credit
-    terms, the territory and the type are staff-only or never change.
+    terms, the code, the territory and the type are staff-only or never change.
 
     Staff need partner edit permission, except a dealer's named employee
     (`you_look_after`), who may change the contact name, mobile, email and address of

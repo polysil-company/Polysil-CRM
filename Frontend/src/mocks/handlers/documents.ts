@@ -6,6 +6,7 @@ import {
   DOCUMENT_NAME_MAX,
   DOCUMENTS_PER_RECORD,
   OFFICE_CONTENT_TYPES,
+  RAR_CONTENT_TYPE,
   RECORD_TYPES,
   type RecordDocumentWire,
   type RecordType,
@@ -35,7 +36,7 @@ import { errorResponse, readMultipart } from "./shared";
  * quotations, staff only; dispatches, Dispatch or the order's editor. A merged lead and a
  * voided dispatch take no more (`409 record_closed`). The uploader, or staff who may add to
  * the record, removes one; on a partner's invoice, any of the partner's own users. The mock reads the content type the browser names, not the bytes.
- * A sales order also takes .docx and .xlsx (BE-056); one with "macro" in its name stands for a
+ * A sales order also takes .docx, .xlsx (BE-056) and .rar (BE-067); one with "macro" in its name stands for a
  * file that has them.
  */
 
@@ -149,7 +150,10 @@ function linkFor(documentId: string): string {
 }
 
 /** The backend reads the content; the mock goes by the extension. */
-function officeType(filename: string): (typeof OFFICE_CONTENT_TYPES)[number] | null {
+function officeType(
+  filename: string,
+): (typeof OFFICE_CONTENT_TYPES)[number] | typeof RAR_CONTENT_TYPE | null {
+  if (/\.rar$/i.test(filename)) return RAR_CONTENT_TYPE;
   if (/\.docx$/i.test(filename)) return OFFICE_CONTENT_TYPES[0];
   return /\.xlsx$/i.test(filename) ? OFFICE_CONTENT_TYPES[1] : null;
 }
@@ -312,7 +316,7 @@ export const documentHandlers = [
         return errorResponse(
           422,
           "attachment_type",
-          "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx) only.",
+          "JPEG, PNG, WebP, HEIC, PDF, Word (.docx), Excel (.xlsx) or RAR only.",
           { file: "not an allowed type" },
         );
       }

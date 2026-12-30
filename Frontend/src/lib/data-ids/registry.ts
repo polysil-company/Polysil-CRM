@@ -1858,6 +1858,20 @@ export const DATA_IDS = {
     notes:
       "FS-117 / BE-059 (#324). `existing_pvc` [{size_mm, qty, rate}] with `pvc_existing` on; metres x rate comes off the unit cost (jantri.deductions). The switch without the table takes a standard amount off, with the warning existing_pvc_standard, so the form never sends that. Shown where the config's inputs list pvc_existing.",
   },
+  "SUBS-027": {
+    domain: "SUBS",
+    title: "Choose the government's unit cost table by its date",
+    owner: "shared",
+    status: "in-progress",
+    endpoints: [
+      "GET /subsidy/unit-cost-dates",
+      "POST /subsidy/calculate",
+      "POST /subsidy-applications",
+      "PUT /quotations/{id}/subsidy",
+    ],
+    notes:
+      "FS-119 / BE-066 (#341). The chosen `date` goes as calculation.unit_cost_as_of; item rates stay on the price date. A new design starts on the newest table, a saved subsidy on its own (`subsidy.unit_cost_as_of`). Hidden, and nothing sent, with fewer than two dates.",
+  },
 
   "REPO-001": {
     domain: "REPO",

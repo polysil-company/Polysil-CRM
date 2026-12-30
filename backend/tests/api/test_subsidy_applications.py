@@ -28,8 +28,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.authz.predicate import Caller
+from api.errors import ValidationFailed
 from api.schemas import subsidy_applications as sch
-from api.schemas.subsidy import CalculateRequest, CalculateResponse
+from api.schemas.subsidy import CalculateRequest, CalculateResponse, Line
+from api.services import rate_lock
 from api.services import subsidy_applications as service
 from api.services.clock import today_ist
 from api.storage import UnconfiguredStorage
@@ -185,6 +187,7 @@ def _fake_response(req: CalculateRequest) -> CalculateResponse:
     return CalculateResponse.model_validate({
         "system_type": req.system_type, "scheme": "GGRC",
         "masters": {"as_of": "2020-06-15", "formula_version": "test-1",
+                    "unit_cost_as_of": req.unit_cost_as_of and req.unit_cost_as_of.isoformat(),
                     "regular_matrix_id": str(uuid.uuid4()), "seven_year_matrix_id": str(uuid.uuid4()),
                     "quantity_matrix_id": None},
         "crops": [
@@ -413,7 +416,6 @@ async def test_forwarding_refuses_a_lead_that_cannot_carry_an_application(
 
 async def test_engine_refusals_come_back_under_calculation(
         client: httpx.AsyncClient, office: Office, monkeypatch: pytest.MonkeyPatch) -> None:
-    from api.errors import ValidationFailed
 
     async def refuse(db: AsyncSession, req: CalculateRequest) -> CalculateResponse:
         raise ValidationFailed(fields={"crops.0.area": "outside the matrix"})
@@ -1044,6 +1046,14 @@ async def test_a_ggrc_application_takes_only_price_list_items_at_their_rate_and_
     r = await send(roll)
     assert r.status_code == 422 and r.json()["error"]["code"] == "uom_mismatch", r.text
 
+    # BE-060: the quantity fits the unit, as on the quotation made from the design
+    part = _calc(office)
+    part["head_lines"][0]["qty"] = "1.19"
+    part["crops"][0]["lines"][0]["qty"] = "100.125"      # MTR takes three
+    r = await send(part)
+    assert r.status_code == 422 and _fields(r) == {
+        "calculation.head_lines[0].qty": "NOS. takes 0 decimal places; 1.19 has more."}, r.text
+
     old = _calc(office)
     old["as_of"] = "2025-06-01"   # before the list began
     r = await send(old)
@@ -1052,3 +1062,26 @@ async def test_a_ggrc_application_takes_only_price_list_items_at_their_rate_and_
 
     r = await send(_calc(office))
     assert r.status_code == 201, r.text
+
+
+async def test_a_quantity_in_another_unit_or_with_no_item_is_not_checked(
+        office: Office, sessions: Sessions) -> None:
+    """BE-060, the schemes whose rates are typed: 1.5 rolls of an item kept in NOS. is the
+    designer's own unit. The same quantity in the item's unit is refused."""
+
+    def design(**change: Any) -> CalculateRequest:
+        req = CalculateRequest.model_validate({**_calc(office), "scheme": "CG"})
+        line = {**req.head_lines[0].model_dump(), "qty": "1.5", **change}
+        return req.model_copy(update={"head_lines": [Line.model_validate(line)]})
+
+    s = sessions()
+    try:
+        await rate_lock.check_quantities(s, design(uom="Roll"))
+        await rate_lock.check_quantities(s, design(product_id=None))
+        await rate_lock.check_quantities(s, design(qty="2"))
+        for own in ("NOS.", "Nos"):
+            with pytest.raises(ValidationFailed) as refused:
+                await rate_lock.check_quantities(s, design(uom=own))
+            assert list(refused.value.fields or {}) == ["calculation.head_lines[0].qty"]
+    finally:
+        await s.close()

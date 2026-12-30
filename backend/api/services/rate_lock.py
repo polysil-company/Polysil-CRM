@@ -35,6 +35,32 @@ def _lines(req: CalculateRequest) -> list[tuple[str, Line]]:
     return out
 
 
+async def check_quantities(db: AsyncSession, req: CalculateRequest) -> None:
+    """BE-060: a saved design's quantity fits the decimals of its item's unit, as a
+    quotation's does. Every scheme. A line with no item, or in a unit other than the
+    item's own, is left alone: its quantity is not in the item's unit."""
+    lines = [(path, ln) for path, ln in _lines(req) if ln.product_id]
+    if not lines:
+        return
+    units = {r.id: r for r in (await db.execute(text(
+        "SELECT p.id::text AS id, u.code::text AS uom, u.decimals FROM product p "
+        "JOIN uom u ON u.id = p.uom_id WHERE p.id = ANY(CAST(:i AS uuid[]))"),
+        {"i": sorted({str(ln.product_id).lower() for _, ln in lines})})).all()}
+    bad: dict[str, str] = {}
+    for path, ln in lines:
+        unit = units.get(str(ln.product_id).lower())
+        if unit is None or _unit(ln.uom) != _unit(unit.uom):
+            continue
+        if problem := pricing.decimals_problem(unit.uom, unit.decimals, Decimal(ln.qty)):
+            bad[f"{path}.qty"] = problem
+    if bad:
+        raise ValidationFailed(fields=bad)
+
+
+def _unit(code: str) -> str:
+    return code.strip().rstrip(".").lower()
+
+
 async def _listed(db: AsyncSession, req: CalculateRequest, *, place_territory_id: str,
                   partner_id: str | None, chosen_list_id: str | None,
                   as_of: dt.date) -> dict[str, Rate]:

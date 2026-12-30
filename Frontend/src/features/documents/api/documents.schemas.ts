@@ -37,6 +37,8 @@ export const OFFICE_CONTENT_TYPES = [
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 ] as const;
+/** BE-067 · A sales order also takes RAR files; nobody checks what is inside. */
+export const RAR_CONTENT_TYPE = "application/vnd.rar";
 export const DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 export const DOCUMENTS_PER_RECORD = 50;
 /** A document's own name: required for "other", a note otherwise. */

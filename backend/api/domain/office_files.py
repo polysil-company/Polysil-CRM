@@ -1,7 +1,8 @@
-"""Word and Excel files on a sales order (FS-113): `.docx` and `.xlsx`, no macros.
+"""Word, Excel and RAR files on a sales order (FS-113): `.docx` and `.xlsx`, no macros.
 
 The bytes come from outside, a dealer's order included. Only the zip's directory
-and `[Content_Types].xml` are read, both capped; no other part is unpacked."""
+and `[Content_Types].xml` are read, both capped; no other part is unpacked. A RAR is
+known by its first bytes and never opened here (GAP-708)."""
 
 from __future__ import annotations
 
@@ -14,6 +15,8 @@ from xml.etree import ElementTree
 from api.domain.complaints import Sniffed
 
 ZIP_MAGIC: Final = b"PK\x03\x04"
+# RAR 1.5 to 4, and RAR 5
+RAR_MAGIC: Final = (b"Rar!\x1a\x07\x00", b"Rar!\x1a\x07\x01\x00")
 OLE_MAGIC: Final = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 OFFICE_NAMES: Final = (".doc", ".docx", ".docm", ".dot", ".dotx", ".rtf", ".odt",
                        ".xls", ".xlsx", ".xlsm", ".xlsb", ".xlt", ".xltx", ".ods", ".csv")
@@ -26,7 +29,8 @@ DOCX: Final = Sniffed(
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx", False)
 XLSX: Final = Sniffed(
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx", False)
-CONTENT_TYPES: Final = (DOCX.content_type, XLSX.content_type)
+RAR: Final = Sniffed("application/vnd.rar", "rar", False)
+CONTENT_TYPES: Final = (DOCX.content_type, XLSX.content_type, RAR.content_type)
 
 _MAIN: Final = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml": DOCX,
@@ -38,7 +42,7 @@ _MACROS: Final = ("macroenabled", "vbaproject", "macrosheet")
 
 Reason = Literal["other", "convert", "damaged", "macros"]
 MESSAGES: Final[dict[Reason, str]] = {
-    "other": "JPEG, PNG, WebP, HEIC, PDF, Word (.docx) or Excel (.xlsx) only.",
+    "other": "JPEG, PNG, WebP, HEIC, PDF, Word (.docx), Excel (.xlsx) or RAR only.",
     "convert": "This Word or Excel file can't be added: it is an old format, has a password, or "
                "isn't one inside. Open it, use Save As, choose .docx or .xlsx without a password, "
                "and add it again.",
@@ -58,6 +62,10 @@ class OfficeFileError(ValueError):
 
 def is_zip(head: bytes) -> bool:
     return head.startswith(ZIP_MAGIC)
+
+
+def rar(head: bytes) -> Sniffed | None:
+    return RAR if head.startswith(RAR_MAGIC) else None
 
 
 def refusal(head: bytes, filename: str | None) -> OfficeFileError:

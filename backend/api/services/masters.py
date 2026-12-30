@@ -792,7 +792,8 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
     if not (await db.execute(text("SELECT app_has_permission('partners', 'edit')"))).scalar_one():
         raise ForbiddenError()
     row = (await db.execute(text(
-        "SELECT id, deleted_at FROM channel_partner WHERE id = CAST(:id AS uuid) FOR UPDATE"),
+        "SELECT id, deleted_at, code::text AS code FROM channel_partner "
+        "WHERE id = CAST(:id AS uuid) FOR UPDATE"),
         {"id": partner_id})).one_or_none()
     if row is None:
         raise NotFoundError("No such partner.")
@@ -809,6 +810,14 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
             sets.append(clause)
             params[f] = value
             changed[f] = value
+    if "code" in fields:
+        if body.code is None:
+            raise ValidationFailed(fields={"code": "cannot be cleared"})
+        # the automatic numbers (078) read DLR- and DIST- in capitals only (GAP-709)
+        code = body.code.upper() if body.code.upper().startswith(("DLR-", "DIST-")) else body.code
+        sets.append("code = CAST(:code AS citext)")
+        params["code"] = code
+        changed["code"] = code
     if "mobile" in fields:
         sets.append("mobile = :mobile")
         params["mobile"] = _mobile(body.mobile)
@@ -855,7 +864,8 @@ async def patch_partner(db: AsyncSession, caller: Caller, partner_id: str,
             raise NotFoundError("No such partner.")
         await _emit(db, entity_type="channel_partner", entity_id=partner_id,
                     kind="partner.updated", actor_id=caller.user_id, partner_id=partner_id,
-                    fields=sorted(changed), **changed)
+                    fields=sorted(changed), **changed,
+                    **({"old_code": row.code} if "code" in changed else {}))
     if employees:
         # an employees-only patch is valid; the row lock above and the definer's own
         # FOR UPDATE serialise two saves (FS-109 EC-19)

@@ -24,6 +24,7 @@ from api.schemas.subsidy import (
     ConfigOut,
     CropItem,
     SystemType,
+    UnitCostDate,
 )
 from api.services import subsidy as service
 
@@ -105,3 +106,17 @@ async def categories(db: DbSession, system_type: SystemType, scheme: SchemeQuery
     wants to show the list, or the labels, before anything has been calculated.
     """
     return Envelope(data=await service.categories(db, scheme, system_type, as_of))
+
+
+@router.get("/unit-cost-dates", response_model=Envelope[list[UnitCostDate]],
+            responses={404: {"model": ErrorResponse, "description": "No such system."}})
+async def unit_cost_dates(db: DbSession, system_type: SystemType,
+                          scheme: SchemeQuery = "GGRC") -> Envelope[list[UnitCostDate]]:
+    """The government's unit cost tables to choose from, by date, newest first.
+
+    Fill the "Unit cost date" select from this, beside the price list. Start on the first row
+    and send its `date` as `calculation.unit_cost_as_of` to the calculator, the application or
+    the quotation's subsidy. Item prices do not move with it. An empty list means the system
+    has no table (AP drip): hide the select and send nothing.
+    """
+    return Envelope(data=await service.unit_cost_dates(db, scheme, system_type))

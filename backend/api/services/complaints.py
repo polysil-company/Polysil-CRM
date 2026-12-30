@@ -923,7 +923,7 @@ def _download_name(stored: str, content_type: str) -> str:
     extension = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
                  "image/heic": "heic", "application/pdf": "pdf",
                  # a sales order's documents only (FS-113)
-                 **{o.content_type: o.extension for o in (office_files.DOCX, office_files.XLSX)},
+                 **{o.content_type: o.extension for o in (office_files.DOCX, office_files.XLSX, office_files.RAR)},
                  }.get(content_type, "bin")
     stem = stored.rsplit(".", 1)[0] if "." in stored else stored
     cleaned = _HEADER_UNSAFE.sub("-", stem).strip("-.")[:100]

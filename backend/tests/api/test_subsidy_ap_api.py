@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from decimal import Decimal
 from typing import Any
 
@@ -24,12 +24,14 @@ from api.services.subsidy import clear_cache
 from scripts import load_state_masters as loader
 from tests.api import test_subsidy_endpoints as endpoints_t
 from tests.api.conftest import V1, Admin, _auth, _key
+from tests.domain.state_masters import needs_state_samples
 
 pytestmark = pytest.mark.db
 
 viewer = endpoints_t.viewer
 ON = dt.date(2026, 9, 15)
 CALC = f"{V1}/subsidy/calculate"
+DATES = f"{V1}/subsidy/unit-cost-dates"
 
 
 def _dsn() -> str:
@@ -148,3 +150,98 @@ async def test_the_loader_reruns_and_refuses_an_earlier_date(ap: None) -> None:
                 loader.load(conn, effective_from=ON + dt.timedelta(days=10), states=("AP",))
         finally:
             conn.rollback()
+
+
+def _sprinkler(**over: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "scheme": "AP", "system_type": "sprinkler", "pipe_size_mm": 75,
+        "crops": [{"area": "1", "lateral_spacing": "1"}]}
+    body.update(over)
+    return body
+
+
+@pytest.fixture
+def second_table(ap: None) -> Iterator[dt.date]:
+    """The AP sprinkler table closed and one twice as dear in its place."""
+    cut = dt.date(2026, 11, 1)
+    with psycopg.connect(_dsn()) as conn:
+        old = conn.execute(
+            "SELECT m.id FROM unit_cost_matrix m JOIN subsidy_scheme s ON s.id = m.scheme_id WHERE s.code = 'AP' "
+            "AND m.system_type = 'sprinkler' AND m.variant = 'regular' AND m.effective_to IS NULL").fetchone()[0]
+        conn.execute("UPDATE unit_cost_matrix SET effective_to = %s WHERE id = %s", (cut, old))
+        new = conn.execute(
+            "INSERT INTO unit_cost_matrix (scheme_id, system_type, variant, dimensionality, effective_from, source) "
+            "SELECT scheme_id, system_type, variant, dimensionality, %s, 'FS-119 test' FROM unit_cost_matrix "
+            "WHERE id = %s RETURNING id", (cut, old)).fetchone()[0]
+        conn.execute("INSERT INTO unit_cost_cell (matrix_id, lateral_spacing, row_label, area_breakpoint, unit_cost) "
+                     "SELECT %s, lateral_spacing, row_label, area_breakpoint, unit_cost * 2 FROM unit_cost_cell "
+                     "WHERE matrix_id = %s", (new, old))
+        conn.commit()
+    clear_cache()
+    try:
+        yield cut
+    finally:
+        with psycopg.connect(_dsn()) as conn:
+            conn.execute("DELETE FROM unit_cost_cell WHERE matrix_id = %s", (new,))
+            conn.execute("DELETE FROM unit_cost_matrix WHERE id = %s", (new,))
+            conn.execute("UPDATE unit_cost_matrix SET effective_to = NULL WHERE id = %s", (old,))
+            conn.commit()
+        clear_cache()
+
+
+async def _dates(client: httpx.AsyncClient, h: dict[str, str]) -> list[dict[str, Any]]:
+    r = await client.get(DATES, params={"scheme": "AP", "system_type": "sprinkler"}, headers=h)
+    assert r.status_code == 200, r.text
+    data: list[dict[str, Any]] = r.json()["data"]
+    return data
+
+
+async def test_the_unit_cost_dates_are_listed_newest_first(
+        client: httpx.AsyncClient, viewer: Admin, second_table: dt.date) -> None:
+    listed = await _dates(client, await _auth(client, viewer.user))
+    assert [(d["date"], d["current"]) for d in listed] == [(second_table.isoformat(), True), (listed[1]["date"], False)]
+    assert listed[0]["tables"] == [{"variant": "regular", "source": "FS-119 test"}]
+
+
+@needs_state_samples
+async def test_the_unit_cost_table_is_chosen_by_its_date(
+        client: httpx.AsyncClient, viewer: Admin, second_table: dt.date) -> None:
+    """FS-119: the same design on both dates; only the unit cost moves. The quantity table
+    comes from the withheld samples, so CI proves this in `tests/test_unit_cost_date.py`."""
+    h = await _auth(client, viewer.user)
+
+    async def run(**over: Any) -> dict[str, Any]:
+        r = await client.post(CALC, json=_sprinkler(**over), headers=h)
+        assert r.status_code == 200, r.text
+        data: dict[str, Any] = r.json()["data"]
+        return data
+
+    listed = await _dates(client, h)
+    # any day the old table was in force does; the answer names the day it started
+    last = (second_table - dt.timedelta(days=1)).isoformat()
+    today, old = await run(), await run(unit_cost_as_of=last)
+    chosen = await run(unit_cost_as_of=listed[0]["date"])
+    unit = [Decimal(x["crops"][0]["jantri"]["regular"]) for x in (today, old, chosen)]
+    assert unit[0] == unit[2] == unit[1] * 2 and unit[1] > 0, unit
+    assert old["total"] == today["total"], "the cost of the material does not move"
+    masters = old["masters"]
+    assert masters["unit_cost_as_of"] == listed[1]["date"] and masters["as_of"] == today["masters"]["as_of"]
+    assert masters["regular_matrix_id"] != today["masters"]["regular_matrix_id"]
+    assert today["masters"]["unit_cost_as_of"] == listed[0]["date"], "left out: the table in force"
+    # and the other way round: an older calculation on the newer table
+    early = await run(as_of=(second_table - dt.timedelta(days=1)).isoformat(), unit_cost_as_of=second_table.isoformat())
+    assert Decimal(early["crops"][0]["jantri"]["regular"]) == unit[0]
+
+
+async def test_a_unit_cost_date_that_cannot_be_used_names_the_field(
+        client: httpx.AsyncClient, viewer: Admin, ap: None) -> None:
+    h = await _auth(client, viewer.user)
+    for body, says in (
+            (_sprinkler(unit_cost_as_of="2020-01-01"), "in force on 2020-01-01"),
+            (_sprinkler(unit_cost_as_of=(dt.date.today() + dt.timedelta(days=2)).isoformat()), "future"),
+            (_drip(unit_cost_as_of=ON.isoformat()), "no unit cost table")):
+        r = await client.post(CALC, json=body, headers=h)
+        assert r.status_code == 422 and says in r.json()["error"]["fields"]["unit_cost_as_of"], r.text
+    r = await client.get(DATES, params={"scheme": "AP", "system_type": "drip"}, headers=h)
+    assert r.status_code == 200 and r.json()["data"] == [], "nothing to choose"
+    assert (await client.post(CALC, json=_drip(), headers=h)).json()["data"]["masters"]["unit_cost_as_of"] is None

@@ -36,12 +36,17 @@ export function usePatchPartner(): UseMutationResult<
   Error,
   Parameters<typeof patchPartner>[0]
 > {
+  const queryClient = useQueryClient();
   const refresh = useRefresh();
   return useMutation({
     mutationKey: [...partnerKeys.all, "patch"],
     mutationFn: patchPartner,
     meta: { dataId: "CHNL-003" },
-    onSuccess: refresh,
+    onSuccess: (_partner, { body }) => {
+      // BE-064 · Leads, quotations, orders and lists show the code, so all of them read again.
+      if (body.code === undefined) refresh();
+      else void queryClient.invalidateQueries();
+    },
   });
 }
 

@@ -191,6 +191,8 @@ export interface CreatePartnerRequest {
 
 /** PATCH /partners/{id}: only what changes. The type and the parent never change. */
 export interface PatchPartnerRequest {
+  /** BE-064 · Staff only; unique. Every record of the partner shows the new code. */
+  readonly code?: string;
   readonly name?: string;
   readonly contact_name?: string | null;
   readonly mobile?: string | null;

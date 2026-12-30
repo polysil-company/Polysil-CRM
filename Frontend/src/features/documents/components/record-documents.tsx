@@ -4,15 +4,15 @@ import {
   Delete02Icon,
   Doc01Icon,
   File01Icon,
-  FileAttachmentIcon,
   FileSpreadsheetIcon,
   Image01Icon,
   Pdf01Icon,
+  Rar01Icon,
   Upload04Icon,
 } from "@hugeicons/core-free-icons";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type * as React from "react";
 import { toast } from "sonner";
 
@@ -32,32 +32,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useDeleteDocument, useUploadDocument } from "@/features/documents/api/documents.mutations";
+import { useDeleteDocument } from "@/features/documents/api/documents.mutations";
 import {
   documentLinkQueryOptions,
   documentsQueryOptions,
-  documentTypesQueryOptions,
 } from "@/features/documents/api/documents.queries";
 import {
-  DOCUMENT_NAME_MAX,
   DOCUMENTS_PER_RECORD,
   OFFICE_CONTENT_TYPES,
+  RAR_CONTENT_TYPE,
   type DocumentsScope,
   type RecordDocument,
   type RecordType,
 } from "@/features/documents/api/documents.schemas";
-import { acceptFor, fileProblem, fileTypesLine } from "@/features/documents/lib/document-files";
+import { documentTitle, takesSeveralFiles } from "@/features/documents/lib/document-files";
 import { documentRefusal } from "@/features/documents/lib/document-refusals";
 import { useSession } from "@/features/session/hooks/use-session";
 import { useAsyncAction } from "@/hooks/use-async-action";
@@ -65,6 +55,8 @@ import { useIdempotencyKey } from "@/hooks/use-idempotency-key";
 import { formatFileSize } from "@/lib/format";
 import { createLogger } from "@/lib/logger";
 import { cn } from "@/lib/utils";
+
+import { AttachForm } from "./attach-form";
 
 const log = createLogger({
   file: "features/documents/components/record-documents.tsx",
@@ -108,19 +100,16 @@ function iconFor(document: RecordDocument): typeof File01Icon {
   if (document.contentType.startsWith("image/")) return Image01Icon;
   if (document.contentType === OFFICE_CONTENT_TYPES[0]) return Doc01Icon;
   if (document.contentType === OFFICE_CONTENT_TYPES[1]) return FileSpreadsheetIcon;
+  if (document.contentType === RAR_CONTENT_TYPE) return Rar01Icon;
   return File01Icon;
-}
-
-function titleOf(document: RecordDocument): string {
-  return document.name ?? document.docTypeLabel;
 }
 
 /**
  * DOC-001…003 · The documents on a record — purchase orders, payment slips, invoices, site
- * photos — newest first, each opened through a ten-minute link (a HEIC photo, a Word or an
- * Excel file, which browsers can't show, is offered as a download). On a lead, everything made from it shows too, each
+ * photos — newest first, each opened through a ten-minute link (a HEIC photo, a Word, Excel
+ * or RAR file, which browsers can't show, is offered as a download). On a lead, everything made from it shows too, each
  * naming its record. Whoever may add to the record attaches a file with its type, and a name
- * for "Other"; whoever added one, or staff who may add, removes it.
+ * for "Other" (several at once on a sales order, BE-065); whoever added one, or staff who may add, removes it.
  */
 export function RecordDocuments({
   scope,
@@ -137,6 +126,7 @@ export function RecordDocuments({
   const meId = session.data?.user.id ?? null;
   const staff = session.data?.userType === "staff";
   const [adding, setAdding] = useState(false);
+  const [sending, setSending] = useState(false);
   const [removing, setRemoving] = useState<RecordDocument | null>(null);
   const record =
     scope.kind === "lead"
@@ -146,6 +136,7 @@ export function RecordDocuments({
     (document) => document.recordType === record.type && document.recordId === record.id,
   );
   const full = own.length >= DOCUMENTS_PER_RECORD;
+  const attachLabel = takesSeveralFiles(record.type) ? "Attach files" : "Attach a file";
   const mayAdd = canAdd && !closed;
 
   /** The uploader, or staff who may add to the record it sits on (this one). */
@@ -159,13 +150,13 @@ export function RecordDocuments({
       variant="outline"
       size="sm"
       disabled={full}
-      aria-label={recordName === undefined ? undefined : `Attach a file to ${recordName}`}
+      aria-label={recordName === undefined ? undefined : `${attachLabel} to ${recordName}`}
       onClick={() => {
         setAdding(true);
       }}
     >
       <Icon icon={Upload04Icon} />
-      Attach a file
+      {attachLabel}
     </Button>
   ) : null;
 
@@ -205,14 +196,23 @@ export function RecordDocuments({
 
   const dialogs = (
     <>
-      <Dialog open={adding} onOpenChange={setAdding}>
+      <Dialog
+        open={adding}
+        onOpenChange={(open) => {
+          // Files on their way: closing would hide which ones were refused.
+          if (!sending) setAdding(open);
+        }}
+      >
         <DialogContent size="md">
           {adding ? (
             <AttachForm
               recordType={record.type}
               recordId={record.id}
               existing={query.data ?? []}
+              room={DOCUMENTS_PER_RECORD - own.length}
+              onSending={setSending}
               onClose={() => {
+                setSending(false);
                 setAdding(false);
               }}
             />
@@ -299,7 +299,7 @@ function DocumentRow({
   onRemove: () => void;
 }): React.JSX.Element {
   const link = useQuery(documentLinkQueryOptions(document.id));
-  const title = titleOf(document);
+  const title = documentTitle(document);
   const record = `${RECORD_TYPE_LABELS[document.recordType]}${document.recordLabel === null ? "" : ` ${document.recordLabel}`}`;
   const href = recordHref(document);
 
@@ -372,237 +372,6 @@ function DocumentRow({
   );
 }
 
-/** DOC-002 · The type, a name for "Other" (a note otherwise) and one file, checked here first. */
-function AttachForm({
-  recordType,
-  recordId,
-  existing,
-  onClose,
-}: {
-  recordType: RecordType;
-  recordId: string;
-  existing: readonly RecordDocument[];
-  onClose: () => void;
-}): React.JSX.Element {
-  const types = useQuery(documentTypesQueryOptions(recordType));
-  const upload = useUploadDocument();
-  const idempotency = useIdempotencyKey();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [docType, setDocType] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [shown, setShown] = useState(false);
-  const [refusal, setRefusal] = useState<{ message: string | null; name: string | null }>({
-    message: null,
-    name: null,
-  });
-  const chosen = (types.data ?? []).find((type) => type.code === docType) ?? null;
-  const needsName = chosen?.needsName ?? false;
-
-  const problems = {
-    type: docType === null ? "Choose what it is." : null,
-    name:
-      needsName && name.trim() === ""
-        ? "Name the document."
-        : name.trim().length > DOCUMENT_NAME_MAX
-          ? `At most ${String(DOCUMENT_NAME_MAX)} characters.`
-          : null,
-    file: file === null ? "Choose a file." : fileProblem(file, recordType),
-  };
-  const visible = shown
-    ? { ...problems, name: refusal.name ?? problems.name }
-    : { type: null, name: refusal.name, file: null };
-  const blocked = problems.type !== null || problems.name !== null || problems.file !== null;
-
-  const submit = useAsyncAction({
-    action: () => {
-      const body = {
-        recordType,
-        recordId,
-        docType: docType ?? "",
-        name: name.trim() === "" ? null : name.trim(),
-      };
-      if (file === null) return Promise.reject(new Error("No file chosen"));
-      return upload.mutateAsync({
-        ...body,
-        file,
-        idempotencyKey: idempotency.keyFor({ ...body, file: `${file.name}:${String(file.size)}` }),
-      });
-    },
-    logger: log,
-    fn: "handleAttachDocument",
-    dataId: "DOC-002",
-    onSuccess: (document) => {
-      idempotency.reset();
-      const already = existing.some((item) => item.id === document.id);
-      toast.success(already ? "That file is already attached" : "Attached", {
-        description: titleOf(document),
-      });
-      onClose();
-    },
-    onError: (error) => {
-      const view = documentRefusal(error, recordType);
-      if (view.stale) {
-        toast.error(view.message ?? "This record changed");
-        onClose();
-        return;
-      }
-      setRefusal({ message: view.message, name: view.name });
-    },
-  });
-
-  return (
-    <form
-      noValidate
-      aria-label="Attach a file"
-      className="flex min-h-0 flex-1 flex-col"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setShown(true);
-        setRefusal({ message: null, name: null });
-        if (blocked) return;
-        void submit.run();
-      }}
-    >
-      <DialogHeader>
-        <DialogTitle>Attach a file</DialogTitle>
-        <DialogDescription>{fileTypesLine(recordType)}</DialogDescription>
-      </DialogHeader>
-      <DialogBody className="flex flex-col gap-4">
-        <Field data-invalid={visible.type === null ? undefined : true}>
-          <FieldLabel htmlFor="document-type">What it is</FieldLabel>
-          <Select
-            items={(types.data ?? []).map((type) => ({ value: type.code, label: type.label }))}
-            value={docType}
-            onValueChange={(next) => {
-              setDocType(next);
-            }}
-          >
-            <SelectTrigger
-              id="document-type"
-              className="w-full"
-              aria-invalid={visible.type === null ? undefined : true}
-              aria-describedby={visible.type === null ? undefined : "document-type-error"}
-            >
-              <SelectValue
-                placeholder={
-                  types.isPending
-                    ? "Loading the types…"
-                    : types.isError
-                      ? "The types couldn't be loaded"
-                      : "Choose a type"
-                }
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {(types.data ?? []).map((type) => (
-                <SelectItem key={type.code} value={type.code}>
-                  {type.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {types.isError ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="self-start"
-              onClick={() => {
-                void types.refetch();
-              }}
-            >
-              Load the types again
-            </Button>
-          ) : null}
-          <FieldError id="document-type-error">{visible.type}</FieldError>
-        </Field>
-
-        <Field data-invalid={visible.name === null ? undefined : true}>
-          <FieldLabel htmlFor="document-name">{needsName ? "Name" : "Note (optional)"}</FieldLabel>
-          <Input
-            id="document-name"
-            autoComplete="off"
-            maxLength={DOCUMENT_NAME_MAX}
-            value={name}
-            aria-invalid={visible.name === null ? undefined : true}
-            aria-describedby={visible.name === null ? "document-name-help" : "document-name-error"}
-            onChange={(event) => {
-              setName(event.target.value);
-              setRefusal((current) => ({ ...current, name: null }));
-            }}
-          />
-          {visible.name === null ? (
-            <FieldDescription id="document-name-help">
-              {needsName
-                ? "What this file is, in a few words."
-                : "Shown instead of the type, such as “PO 4471 from Patel Farms”."}
-            </FieldDescription>
-          ) : null}
-          <FieldError id="document-name-error">{visible.name}</FieldError>
-        </Field>
-
-        <Field data-invalid={visible.file === null ? undefined : true}>
-          <FieldLabel htmlFor="document-file-button">File</FieldLabel>
-          <input
-            ref={inputRef}
-            type="file"
-            data-testid="document-file-input"
-            accept={acceptFor(recordType)}
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={(event) => {
-              setFile(event.target.files?.[0] ?? null);
-              event.target.value = "";
-            }}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              id="document-file-button"
-              type="button"
-              variant="outline"
-              aria-describedby={visible.file === null ? undefined : "document-file-error"}
-              onClick={() => {
-                inputRef.current?.click();
-              }}
-            >
-              <Icon icon={FileAttachmentIcon} />
-              {file === null ? "Choose a file" : "Choose another"}
-            </Button>
-            {file === null ? null : (
-              <span className="min-w-0 truncate text-sm text-foreground" title={file.name}>
-                {file.name} · {formatFileSize(file.size)}
-              </span>
-            )}
-          </div>
-          <FieldError id="document-file-error">{visible.file}</FieldError>
-        </Field>
-
-        {refusal.message === null ? null : (
-          <p role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger">
-            {refusal.message}
-          </p>
-        )}
-      </DialogBody>
-      <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" disabled={submit.isBusy} />}>
-          Cancel
-        </DialogClose>
-        <Button
-          type="submit"
-          state={submit.state}
-          loadingLabel="Attaching…"
-          successLabel="Attached"
-          errorLabel="Not attached"
-        >
-          Attach
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
-
 /** DOC-003 · Remove a document; it stays on record for the audit trail. */
 function RemoveForm({
   document,
@@ -624,7 +393,7 @@ function RemoveForm({
     fn: "handleRemoveDocument",
     dataId: "DOC-003",
     onSuccess: () => {
-      toast.success("Document removed", { description: titleOf(document) });
+      toast.success("Document removed", { description: documentTitle(document) });
       onClose();
     },
     onError: (error) => {
@@ -643,8 +412,8 @@ function RemoveForm({
       <DialogHeader>
         <DialogTitle>Remove this document?</DialogTitle>
         <DialogDescription className="wrap-break-word">
-          {titleOf(document)} ({document.filename}). It leaves the list; the record keeps it for the
-          audit trail.
+          {documentTitle(document)} ({document.filename}). It leaves the list; the record keeps it
+          for the audit trail.
         </DialogDescription>
       </DialogHeader>
       <DialogBody>

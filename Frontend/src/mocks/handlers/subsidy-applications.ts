@@ -33,7 +33,7 @@ import { mockTerritoryLineage } from "@/mocks/data/territories";
 import { mockDb } from "@/mocks/db";
 
 import { askPartnerToConfirmWin, recordLeadEvent } from "./lead-events";
-import { rateLockRefusal } from "./rate-lock";
+import { quantityRefusal, rateLockRefusal } from "./rate-lock";
 import { applyScenario } from "./scenario";
 import { decodeCursor, encodeCursor, errorResponse, mockPdf, mockWorkbook } from "./shared";
 import { calculate, checkCalculation, type CalculateBody } from "./subsidy";
@@ -752,6 +752,8 @@ export const subsidyApplicationHandlers = [
       const locked = rateLockRefusal(parsed.data.calculation);
       if (locked !== null) return locked;
     }
+    const badQuantity = quantityRefusal(parsed.data.calculation);
+    if (badQuantity !== null) return badQuantity;
     const result = calculate(checked.body);
     const notApplying = result.crops.find(
       (crop) =>

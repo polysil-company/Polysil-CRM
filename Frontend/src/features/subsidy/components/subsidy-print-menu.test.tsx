@@ -96,6 +96,7 @@ async function quotationWith(
             flatCharge: "0.00",
             gstPaidByState: "0.00",
             asOf: "2026-12-22",
+            unitCostAsOf: null,
             formulaVersion: "1",
           },
   };

@@ -135,6 +135,7 @@ async def create(db: AsyncSession, caller: Caller, body: sch.ApplicationCreate) 
             db, body.calculation, place_territory_id=q.place if q else lead.territory,
             partner_id=q.partner if q else None, chosen_list_id=q.chosen if q else None,
             as_of=body.calculation.as_of or (q.day if q else None) or today_ist())
+    await rate_lock.check_quantities(db, body.calculation)
     try:
         calc = await engine.calculate(db, body.calculation)
     except ValidationFailed as exc:

@@ -168,10 +168,14 @@ in the same shape. Never renumber or reuse a number.
 - [x] **BE-057** · Print Quotation A and the Quotation Summary (Gujarat, Uttar Pradesh, Rajasthan) · SUBS-024 · high · checked on the test box 27 Dec
 - [x] **BE-058** · Pick the section of a field item on a Rajasthan design · SUBS-025 · medium · checked on the test box 27 Dec
 - [x] **BE-059** · The farmer's existing PVC as a table on a Rajasthan design · SUBS-026 · high · checked on the test box 28 Dec
-- [ ] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high
+- [x] **BE-060** · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals · QUOT-004, SUBS-005 · high · to check on the test box
 - [ ] **BE-061** · Change an item's unit cost on a quotation made from a subsidy application · QUOT-004, SUBS-023 · normal · **waits on the client**
 - [ ] **BE-062** · Installation with GST on a subsidised quotation and its order (Gujarat, Uttar Pradesh) · QUOT-014, SUBS-023 · high · screens built 29 Dec, to check on the test box
 - [ ] **BE-063** · The sales order PDF prints its Totals row once, and the PDFs already made are made again · SO-002 · high · layout fixed 30 Dec, old PDFs to make again
+- [ ] **BE-064** · Correct a dealer's code · CHNL-012 · high · form built 30 Dec, to check on the test box
+- [ ] **BE-065** · Attach several files at once to a sales order · DOC-001, DOC-002 · high · built 30 Dec, to check on the test box
+- [ ] **BE-066** · Choose the unit cost table by its date · SUBS-005, SUBS-023 · high · screens built 30 Dec, to check on the test box
+- [ ] **BE-067** · Attach RAR files to a sales order · DOC-001, DOC-002 · high · picker built 30 Dec, to check on the test box
 
 ---
 
@@ -1451,7 +1455,7 @@ in the same shape. Never renumber or reuse a number.
 
 ### BE-060 · Per-hectare items are sold per hectare, and a subsidy application checks the unit's decimals
 
-- **Status:** ⬜ Open
+- **Status:** ✅ Done, to check on the test box
 - **Asked:** 29 Dec 2026 · the client's screenshot of a new quotation: item 24, SECONDARY TRANSPORTATION (GGRC/UPMIP), quantity 1.19, refused with "NOS. takes 0 decimal places". The client reports the same for PVC / HDPE FITTINGS.
 - **What happens today:** the item's unit is `NOS.`, which takes whole numbers. Its quantity is the area in hectares. A subsidy application takes 1.19 of it, and the quotation made from that application refuses it.
 - **What is asked:**
@@ -1459,12 +1463,15 @@ in the same shape. Never renumber or reuse a number.
   2. **The check:** `POST /subsidy-applications` and `PUT /quotations/{id}/subsidy` refuse a line with a `product_id` whose quantity has more decimals than its unit takes, on `...lines[i].qty`, as a quotation does. Then the user learns it on the design, not on the quotation.
 - **To know:** a GGRC design saved with the old unit is refused with `uom_mismatch` when a quotation takes its subsidy. The draft is still saved, and the subsidy step opens with the list's unit, to be checked and saved there.
 - **Done when:** on the test box, a design with 1.19 of both items becomes a quotation with its subsidy.
-- **Done in:** —
-- **Backend notes:** —
+- **Done in:** this list's pull request of 30 Dec
+- **Backend notes:**
+  1. The data is right on both. Production: an admin set the four items to `HA` on 29 Dec. The test box had them so already.
+  2. Both saves refuse it with 422 `validation_failed` on `calculation.crops[i].lines[j].qty` or `calculation.head_lines[i].qty`, in the same words as a quotation: "NOS. takes 0 decimal places; 1.19 has more." Every scheme. A line with no item, or in another unit than the item's own, is not checked. The calculator page saves nothing, so it does not check.
 
 ### BE-061 · Change an item's unit cost on a quotation made from a subsidy application
 
 - **Status:** ⬜ Open · **waits on the client**
+- **Read BE-066 first:** the client wrote on 30 Dec "Unit cost effective date selection pending". This is probably the same request.
 - **Asked:** 29 Dec 2026 · the client: "Unit cost change option in quotation while creating the quotation from subsidy application".
 - **What happens today:** a quotation line takes no rate (`QuotationLineIn`): it always comes from the price list. On a GGRC design a rate other than the list's is `422 rate_locked`, from the client's answers of 19 Dec (FS-110 Part A). The scheme's own unit cost comes from its table (Subsidy masters).
 - **Decisions needed (from the client, through the user):**
@@ -1517,3 +1524,48 @@ in the same shape. Never renumber or reuse a number.
   2. Make the PDFs of approved orders again where the items run over one page. An approved order's PDF is stored, so it keeps the extra row until then. Drafts and orders waiting for approval are made on each open, so they are right after the deploy.
 - **Fixed by the frontend (30 Dec):** `worker/templates/order.html` has the totals in a `<tbody class="totals">` that stays with the last item, as `quotation.html` does. The two golden files follow, and a test prints long orders in both copies.
 - **Done when:** an approved order with items on two pages has Totals on the last of them only.
+- **Backend notes (30 Dec):** the deploy step `requeue-pdfs --remake-orders N` makes the PDFs of ready orders with N items or more again. It sends no message, and the figures stay as stored. For some seconds the order says its PDF is being made. `--dry-run` lists the orders. `--restore-orders` puts the old file back if a remake fails. To run after the deploy that has the new layout.
+
+### BE-064 · Correct a dealer's code
+
+- **Status:** ✅ Done on the backend. The form is built (30 Dec, on mocks), to check on the test box.
+- **Asked:** 30 Dec 2026 · the client, on Kriti Enterprises (POLYSIL-MH-208, in Lalitpur, Uttar Pradesh): "POLYSIL-UP-9 please change dealer code".
+- **Backend notes:** `PATCH /partners/{id}` takes `code`, 1 to 32 characters, from staff with partner edit permission. In use already: 422 on `code`, "already in use". A dealer sending it is refused. Every list, lead, quotation and order shows the new code. A code that starts with `DLR-` or `DIST-` is saved in capitals.
+- **Frontend then:** open the Code field on the edit form for staff with edit permission, and change the help text "The code never changes."
+- **Done when:** on the test box, an admin changes a dealer's code and the lead's page shows the new one.
+
+### BE-065 · Attach several files at once to a sales order
+
+- **Status:** ✅ Built (30 Dec, on mocks), to check on the test box
+- **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require"
+- **What works today:** Word and Excel on a sales order (BE-056, in production since 25 Dec). One file at a time, up to 50 on a record, 10 MB each.
+- **Frontend then:** let the picker take several files, with one type and note for all. Send one `POST /documents` for each, one after another, each with its own `Idempotency-Key`. Say which files were refused and why; the others stay attached.
+- **Built (30 Dec):** on sales orders only. Attached files leave the dialog and refused ones stay with their reason, to be left out or tried again.
+- **RAR:** the client did mean RAR files. See BE-067; both can go in one change.
+
+### BE-066 · Choose the unit cost table by its date
+
+- **Status:** ✅ Done on the backend. The screens are built (30 Dec, on mocks), to check on the test box.
+- **Asked:** 30 Dec 2026 · the client: "Price list selection option done but Unit cost effective date selection pending". Settled the same day: staff choose the government's table by its date, and every employee may choose. BE-061 is probably the same request.
+- **Why it matters:** on 29 Dec production got new Gujarat 7-year tables ("PDMC 04-Dec-2026"), so every new calculation uses them. A farmer whose case belongs to June's table needs June's.
+- **Backend notes:**
+  1. `GET /subsidy/unit-cost-dates?scheme=GGRC&system_type=drip` lists the dates, newest first: `date`, `current`, and the `tables` that start on it, each with `variant` and `source`.
+  2. Send the chosen `date` as `calculation.unit_cost_as_of` to `POST /subsidy/calculate`, `POST /subsidy-applications` and `PUT /quotations/{id}/subsidy`. Left out, nothing changes from today.
+  3. `masters.unit_cost_as_of` on a calculation and `subsidy.unit_cost_as_of` on a quotation name the date used, always one from the list. Older quotations have it too.
+  4. Refused with 422 on that field: a future date, a date with no table, or a system with no table.
+  5. A quotation made from an application keeps the date chosen there. The state's printed sheet names it.
+- **Frontend then:** a "Unit cost date" select beside the price list, on the calculator, the application form and the quotation's subsidy step.
+  - A new design starts on the first row. **A saved one must start on its own `unit_cost_as_of`**, or the next save moves it to the newest table.
+  - Hide it when the list has fewer than two dates, and send nothing.
+  - Changing it calculates again. The item rates do not move.
+- **Built (30 Dec):** all three places. The quotation's saved date wins over the application's when the subsidy step is filled from an application.
+- **To know:** a design saved without a date (before this change, or where there was one table) has none in `calculation-request`. A quotation made from it after a new table arrives uses the new one, in the backend and on the step alike. `masters.unit_cost_as_of` on the application's calculation has the date, if the backend wants to keep it.
+- **Done when:** on the test box, the same design on two dates gives two subsidies with the same item rates, and the saved quotation shows the chosen date again.
+
+### BE-067 · Attach RAR files to a sales order
+
+- **Status:** ✅ Done on the backend. The picker is built (30 Dec, on mocks), to check on the test box.
+- **Asked:** 30 Dec 2026 · the client: "Sales order.. RaA file, ms office files (excel, word) and multiple file upload ... require". Confirmed as RAR.
+- **Backend notes:** `POST /documents` takes a RAR when `record_type` is `sales_order`. The answer has `content_type` `application/vnd.rar` and `preview: false`, and the link is a download. The content decides, not the name. Every other record refuses it. ZIP and 7z stay refused. Limits stay: 10 MB a file, 50 on a record.
+- **Frontend then:** offer `.rar` on a sales order only, beside `.docx` and `.xlsx`. Judge it by the extension, since browsers often name no type for it. Offer `.rar` only, not `.r00` or `.r01`. Add RAR to the dialog's line of accepted files. Show **Download**, not a preview.
+- **Done when:** on the test box, a RAR is attached to a sales order, downloads with its name, and shows on the lead's documents.

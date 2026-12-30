@@ -483,11 +483,18 @@ export function CalculationFigures({
       <p className="text-xs text-muted-foreground">
         Formula {result.formulaVersion}
         {stored
-          ? `, masters of ${formatFullDate(result.asOf)}. Stored when the application started.`
+          ? `, masters of ${formatFullDate(result.asOf)}${unitCostNote(result)}. Stored when the application started.`
           : ". A preview: nothing is saved."}
       </p>
     </>
   );
+}
+
+/** SUBS-027 · Which unit cost table the figures are on; nothing where it isn't known. */
+function unitCostNote(result: SubsidyCalculation): string {
+  return result.unitCostAsOf === null
+    ? ""
+    : `, unit costs of ${formatFullDate(result.unitCostAsOf)}`;
 }
 
 // ── the panel ─────────────────────────────────────────────────────────────────────
@@ -531,7 +538,7 @@ export function CalculatorResults({
   const status = calculating
     ? "Calculating…"
     : result !== null && upToDate
-      ? `Figures from the masters in force on ${formatFullDate(result.asOf)}.`
+      ? `Figures from the masters in force on ${formatFullDate(result.asOf)}${unitCostNote(result)}.`
       : waitingFor;
 
   return (
